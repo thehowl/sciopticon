@@ -846,22 +846,27 @@
     const style = document.createElement("style");
     style.id = "silo-tvnav-style";
     style.textContent = [
-      // Lift the whole tile, but draw the ring around the artwork only; a ring
-      // around the caption cuts through the title and metadata.
+      // Lift the whole tile, but draw the ring as an overlay on the artwork so
+      // no card image can paint over it.
       'html[data-silo-tv-nav="on"] .media-card:focus-within,',
       'html[data-silo-tv-nav="on"] .media-card-longpress:focus-within,',
       'html[data-silo-tv-nav="on"] [class~="group/card"]:focus-within {',
       "  transform: translateY(-2px) scale(1.02);",
+      "  box-shadow: 0 12px 32px rgba(0, 0, 0, .45);",
       "  transition: transform 140ms ease-out, box-shadow 140ms ease-out;",
       "  z-index: 2;",
       "}",
-      'html[data-silo-tv-nav="on"] .media-card:focus-within [class~="group/media"],',
-      'html[data-silo-tv-nav="on"] .media-card-longpress:focus-within [class~="group/media"],',
-      'html[data-silo-tv-nav="on"] [class~="group/card"]:focus-within [class~="group/media"] {',
-      "  outline: 3px solid #fff !important;",
-      "  outline-offset: -3px !important;",
+      'html[data-silo-tv-nav="on"] .media-card:focus-within [class~="group/media"]::after,',
+      'html[data-silo-tv-nav="on"] .media-card-longpress:focus-within [class~="group/media"]::after,',
+      'html[data-silo-tv-nav="on"] [class~="group/card"]:focus-within [class~="group/media"]::after {',
+      '  content: "";',
+      "  position: absolute;",
+      "  inset: 0;",
+      "  z-index: 30;",
+      "  border: 3px solid #fff;",
       "  border-radius: 14px;",
-      "  box-shadow: 0 0 0 1px rgba(0, 0, 0, .7), 0 12px 32px rgba(0, 0, 0, .45);",
+      "  box-shadow: 0 0 0 1px rgba(0, 0, 0, .7);",
+      "  pointer-events: none;",
       "}",
       'html[data-silo-tv-nav="on"] .media-card :focus-visible,',
       'html[data-silo-tv-nav="on"] .media-card-longpress :focus-visible,',
