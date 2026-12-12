@@ -189,12 +189,20 @@ try {
     });
     await wait(1500);
     const pausedBefore = await page.evaluate(() => document.querySelector("video")?.paused);
+    check(
+      results,
+      page.url().includes("/watch/") && typeof pausedBefore === "boolean",
+      "player video is present in Electron",
+      page.url(),
+    );
     await press("A");
     await wait(900);
     const pausedAfter = await page.evaluate(() => document.querySelector("video")?.paused);
     check(
       results,
-      pausedBefore !== pausedAfter,
+      typeof pausedBefore === "boolean" &&
+        typeof pausedAfter === "boolean" &&
+        pausedBefore !== pausedAfter,
       "A toggles playback in Electron",
       `${pausedBefore} -> ${pausedAfter}`,
     );

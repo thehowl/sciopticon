@@ -846,17 +846,22 @@
     const style = document.createElement("style");
     style.id = "silo-tvnav-style";
     style.textContent = [
-      // The focused card is the unit, not the poster link inside it.
+      // Lift the whole tile, but draw the ring around the artwork only; a ring
+      // around the caption cuts through the title and metadata.
       'html[data-silo-tv-nav="on"] .media-card:focus-within,',
       'html[data-silo-tv-nav="on"] .media-card-longpress:focus-within,',
       'html[data-silo-tv-nav="on"] [class~="group/card"]:focus-within {',
-      "  outline: 3px solid #fff !important;",
-      "  outline-offset: -3px !important;",
-      "  border-radius: 18px;",
-      "  box-shadow: 0 0 0 1px rgba(0, 0, 0, .7), 0 12px 32px rgba(0, 0, 0, .45);",
       "  transform: translateY(-2px) scale(1.02);",
       "  transition: transform 140ms ease-out, box-shadow 140ms ease-out;",
       "  z-index: 2;",
+      "}",
+      'html[data-silo-tv-nav="on"] .media-card:focus-within [class~="group/media"],',
+      'html[data-silo-tv-nav="on"] .media-card-longpress:focus-within [class~="group/media"],',
+      'html[data-silo-tv-nav="on"] [class~="group/card"]:focus-within [class~="group/media"] {',
+      "  outline: 3px solid #fff !important;",
+      "  outline-offset: -3px !important;",
+      "  border-radius: 14px;",
+      "  box-shadow: 0 0 0 1px rgba(0, 0, 0, .7), 0 12px 32px rgba(0, 0, 0, .45);",
       "}",
       'html[data-silo-tv-nav="on"] .media-card :focus-visible,',
       'html[data-silo-tv-nav="on"] .media-card-longpress :focus-visible,',

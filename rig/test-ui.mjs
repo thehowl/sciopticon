@@ -156,10 +156,21 @@ try {
     });
     await wait(1500);
     const before = await page.evaluate(() => document.querySelector("video")?.paused);
+    check(
+      results,
+      page.url().includes("/watch/") && typeof before === "boolean",
+      "player video is present",
+      page.url(),
+    );
     await press("A");
     await wait(900);
     const after = await page.evaluate(() => document.querySelector("video")?.paused);
-    check(results, before !== after, "A toggles play/pause in the player", `${before} -> ${after}`);
+    check(
+      results,
+      typeof before === "boolean" && typeof after === "boolean" && before !== after,
+      "A toggles play/pause in the player",
+      `${before} -> ${after}`,
+    );
     await shot(page, "ui-player");
 
     await press("B");
