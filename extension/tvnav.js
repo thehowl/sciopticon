@@ -419,6 +419,59 @@
     }
   }
 
+  function appMenu() {
+    return document.getElementById("silo-deck-menu");
+  }
+
+  function closeAppMenu() {
+    appMenu()?.remove();
+    updateDebug("app menu: closed");
+  }
+
+  function toggleAppMenu() {
+    if (!window.siloDeck?.isApp) return false;
+    if (appMenu()) {
+      closeAppMenu();
+      return true;
+    }
+    const overlay = document.createElement("div");
+    overlay.id = "silo-deck-menu";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("data-state", "open");
+    overlay.setAttribute("aria-label", "Silo Deck menu");
+    overlay.innerHTML = `
+      <div class="silo-deck-menu-panel">
+        <h2>Silo Deck</h2>
+        <p>Resume watching, point the app at another server, or close it.</p>
+        <button type="button" data-action="resume">Resume</button>
+        <button type="button" data-action="setup">Change server</button>
+        <button type="button" data-action="exit">Exit Silo</button>
+      </div>`;
+    overlay.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeAppMenu();
+    });
+    overlay.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const button = event.target.closest?.("button[data-action]");
+      if (!button) return;
+      if (button.dataset.action === "resume") {
+        closeAppMenu();
+      } else if (button.dataset.action === "setup") {
+        closeAppMenu();
+        window.siloDeck?.openSetup?.();
+      } else if (button.dataset.action === "exit") {
+        window.siloDeck?.exit?.();
+      }
+    });
+    document.body.appendChild(overlay);
+    overlay.querySelector('button[data-action="resume"]')?.focus();
+    updateDebug("app menu: opened");
+    return true;
+  }
+
   function goBack() {
     if (inBack) return;
     inBack = true;
@@ -458,6 +511,12 @@
       gamepadEnabled = !gamepadEnabled;
       console.info(`[silo-tvnav] gamepad ${gamepadEnabled ? "enabled" : "disabled"}`);
       event.preventDefault();
+      return;
+    }
+
+    if (event.key === "F10" && window.siloDeck?.isApp) {
+      event.preventDefault();
+      toggleAppMenu();
       return;
     }
 
@@ -564,7 +623,7 @@
     left: ["ArrowLeft", "ArrowLeft"],
     right: ["ArrowRight", "ArrowRight"],
   };
-  const gamepadButtonsHeld = { 0: false, 1: false };
+  const gamepadButtonsHeld = { 0: false, 1: false, start: false };
 
   function gamepadKey(key, code, down) {
     const target = document.activeElement ?? document.body;
@@ -586,7 +645,9 @@
   }
 
   function releaseGamepadButtons() {
-    for (const index of [0, 1]) gamepadButtonsHeld[index] = false;
+    gamepadButtonsHeld[0] = false;
+    gamepadButtonsHeld[1] = false;
+    gamepadButtonsHeld.start = false;
   }
 
   /** A: activate the focused control, or play/pause in the player. */
@@ -673,6 +734,14 @@
       else gamepadBack();
     }
 
+    // Chrome reports a virtual Xbox pad's Start as 10; a Deck's Steam pad
+    // normally reports Start as 9. Treat either as the app menu.
+    const startDown = Boolean(pad.buttons[9]?.pressed || pad.buttons[10]?.pressed);
+    if (startDown !== gamepadButtonsHeld.start) {
+      gamepadButtonsHeld.start = startDown;
+      if (startDown) toggleAppMenu();
+    }
+
     const direction = readGamepadDirection(pad);
     if (direction !== gamepadHeldDirection) {
       releaseGamepadDirection();
@@ -735,6 +804,30 @@
       "  outline-offset: 2px !important;",
       "  box-shadow: 0 0 0 4px rgba(0, 0, 0, .55);",
       "  transition: outline-color 120ms ease-out, box-shadow 120ms ease-out;",
+      "}",
+      '#silo-deck-menu {',
+      "  position: fixed; inset: 0; z-index: 2147483000;",
+      "  display: grid; place-items: center;",
+      "  background: rgba(0, 0, 0, .72); backdrop-filter: blur(10px);",
+      "}",
+      "#silo-deck-menu .silo-deck-menu-panel {",
+      "  width: min(390px, calc(100vw - 48px));",
+      "  padding: 26px; border: 1px solid rgba(255,255,255,.14);",
+      "  border-radius: 18px; background: #15151d;",
+      "  box-shadow: 0 28px 80px rgba(0,0,0,.6);",
+      "}",
+      "#silo-deck-menu h2 { margin: 0 0 8px; font-size: 28px; font-weight: 700; }",
+      "#silo-deck-menu p { margin: 0 0 22px; color: #a2a2b2; line-height: 1.5; font-size: 15px; }",
+      "#silo-deck-menu button {",
+      "  display: block; width: 100%; margin-top: 10px; padding: 14px 16px;",
+      "  border: 1px solid rgba(255,255,255,.14); border-radius: 11px;",
+      "  background: #20202b; color: #ededed; font: inherit; font-size: 16px;",
+      "  font-weight: 600; text-align: left;",
+      "}",
+      "#silo-deck-menu button[data-action=exit] { color: #ff9b9b; }",
+      "#silo-deck-menu button:focus-visible {",
+      "  outline: 3px solid #fff !important; outline-offset: 2px !important;",
+      "  background: #fff; color: #08080c !important;",
       "}",
     ].join("\n");
     document.head?.appendChild(style);

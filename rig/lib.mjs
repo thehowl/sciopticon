@@ -64,24 +64,19 @@ export async function loginIfNeeded(page) {
     await page.fill("#username", SILO_USER);
     await page.fill("#password", SILO_PASS);
     await page.keyboard.press("Enter");
-    await page.waitForFunction(() => !location.pathname.startsWith("/login"), {
-      timeout: 15_000,
-    });
-    await wait(1200);
+    await page.waitForFunction(
+      () => location.pathname === "/" || location.pathname.startsWith("/profiles"),
+      { timeout: 20_000 },
+    );
+    await wait(600);
   }
   if (page.url().includes("/profiles")) {
-    const profile = page
-      .locator("button, a")
-      .filter({ hasText: new RegExp(`^R?\\s*${SILO_USER}\\b`, "i") })
-      .first();
-    if (await profile.count()) {
-      await profile.click();
-    } else {
-      await page.locator("button").filter({ hasText: SILO_USER }).first().click();
+    const profile = page.locator("button").filter({ hasText: new RegExp(SILO_USER, "i") }).first();
+    if (!(await profile.count())) {
+      throw new Error("profile picker has no profile button");
     }
-    await page.waitForFunction(() => !location.pathname.startsWith("/profiles"), {
-      timeout: 15_000,
-    });
+    await profile.click();
+    await page.waitForFunction(() => location.pathname === "/", { timeout: 20_000 });
     await wait(1200);
   }
 }

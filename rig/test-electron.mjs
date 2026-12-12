@@ -62,6 +62,20 @@ try {
   const pad = await page.evaluate(() => window.__siloTvNav.gamepad);
   check(results, pad.connected, "gamepad connected in Electron", JSON.stringify(pad));
 
+  // Start opens the app menu; Resume is focused, A closes it again.
+  await press("START");
+  await page.waitForTimeout(500);
+  check(results, Boolean(await page.$("#silo-deck-menu")), "Start opens the app menu");
+  await shot(page, "electron-menu");
+  await press("A");
+  await page.waitForTimeout(400);
+  check(results, !(await page.$("#silo-deck-menu")), "A chooses Resume and closes the menu");
+  await press("START");
+  await page.waitForTimeout(500);
+  await press("B");
+  await page.waitForTimeout(400);
+  check(results, !(await page.$("#silo-deck-menu")), "B closes the app menu");
+
   await page.evaluate(() => {
     document.activeElement?.blur();
     window.scrollTo(0, 0);
