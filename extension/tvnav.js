@@ -419,6 +419,40 @@
     }
   }
 
+  /**
+   * A title page has no focused control after the route change, so the first
+   * D-pad press would land on a star or favorite instead of Play. Focus Play
+   * once the page has rendered; leave focus alone if anything else already has it.
+   */
+  function focusTitlePlay() {
+    if (!enabled || !window.location.pathname.startsWith("/item/")) return false;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body && active.isConnected) {
+      return false;
+    }
+    const scope = document.querySelector("main") ?? document;
+    const play = Array.from(scope.querySelectorAll(INTERACTIVE_SELECTOR))
+      .filter(isVisible)
+      .find((element) => /^play\b/i.test((element.textContent ?? "").trim()));
+    play?.focus({ preventScroll: true });
+    return Boolean(play);
+  }
+
+  function watchRouteFocus() {
+    let lastPath = window.location.pathname;
+    let attempts = 0;
+    setInterval(() => {
+      const path = window.location.pathname;
+      if (path !== lastPath) {
+        lastPath = path;
+        attempts = 0;
+      }
+      if (!path.startsWith("/item/") || attempts > 8) return;
+      if (focusTitlePlay()) attempts = 9;
+      else attempts += 1;
+    }, 250);
+  }
+
   function appMenu() {
     return document.getElementById("silo-deck-menu");
   }
@@ -860,6 +894,7 @@
     };
     installDebug();
     startGamepad();
+    watchRouteFocus();
     console.info("[silo-tvnav] enabled (F8 or ?tvnav=off to disable)");
   }
 

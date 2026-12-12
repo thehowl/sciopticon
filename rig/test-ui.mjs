@@ -94,6 +94,13 @@ try {
   await wait(1500);
   check(results, page.url().includes("/item/"), "A opens the title page", page.url());
   await shot(page, "ui-detail");
+  const detailFocus = await activeInfo(page);
+  check(
+    results,
+    /^play\b/i.test(detailFocus.text),
+    "title page focuses Play",
+    JSON.stringify(detailFocus),
+  );
 
   // Star rating leaves on up/down.
   const stars = await page.locator(".star-rating [role=radio]").count();

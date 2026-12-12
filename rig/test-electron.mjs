@@ -122,6 +122,13 @@ try {
   await wait(1200);
   check(results, page.url().includes("/item/"), "A opens a title in Electron", page.url());
   await shot(page, "electron-detail");
+  const detailFocus = await activeInfo(page);
+  check(
+    results,
+    /^play\b/i.test(detailFocus.text),
+    "title page focuses Play in Electron",
+    JSON.stringify(detailFocus),
+  );
 
   if (await page.locator(".star-rating [role=radio]").count()) {
     await page.evaluate(() =>
