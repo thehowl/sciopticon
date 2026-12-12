@@ -1,5 +1,9 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
+// Prevent Chromium restoring the previous session's scroll offset when the app
+// opens; the app should always start at the top of Home.
+window.history.scrollRestoration = "manual";
+
 contextBridge.exposeInMainWorld("siloDeck", {
   isApp: true,
   saveServer: (url) => ipcRenderer.invoke("silo-deck:save-server", url),

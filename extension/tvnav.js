@@ -721,10 +721,17 @@
   /** A: activate the focused control, or play/pause in the player. */
   function gamepadActivate() {
     const active = document.activeElement;
+    const playPauseLabel = (
+      active instanceof HTMLElement
+        ? active.getAttribute("aria-label") ?? active.textContent ?? ""
+        : ""
+    )
+      .trim()
+      .replace(/\s+/g, " ");
     const playPause =
       active instanceof HTMLElement &&
       (active.classList.contains("hud-play-btn") ||
-        /^(play|pause)$/i.test(active.getAttribute("aria-label") ?? ""));
+        /^(play|pause)$/i.test(playPauseLabel));
     if (inPlayerRoute() && !playerUiOpen() && (!activeIsClickable() || playPause)) {
       togglePlayback();
       updateDebug(playPause ? "pad A: play/pause button" : "pad A: play/pause");
