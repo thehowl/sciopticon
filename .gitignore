@@ -15,4 +15,7 @@ rig/silo/data/
 rig/media/
 app/node_modules/
 app/dist/
-rig/vm/
+rig/vm/qemu/
+rig/vm/*.zip
+rig/vm/*.img
+rig/vm/*.qcow2
