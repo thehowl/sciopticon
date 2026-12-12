@@ -5,8 +5,11 @@ rig/node_modules/
 rig/profile/
 rig/profile-test/
 rig/logs/
-rig/screenshots/
+rig/screenshots/*
 !rig/screenshots/.gitkeep
+!rig/screenshots/steamos-*.png
+!rig/screenshots/electron-*.png
+!rig/screenshots/ui-*.png
 rig/silo/.env
 rig/silo/admin.json
 rig/silo/access_token
