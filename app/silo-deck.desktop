@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Silo Deck
+Comment=Silo media server client with controller navigation
+Exec=/home/deck/Applications/Silo Deck/run-silo-deck.sh
+Icon=video-display
+Terminal=false
+Categories=AudioVideo;Video;Player;

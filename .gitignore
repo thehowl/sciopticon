@@ -19,3 +19,4 @@ rig/vm/qemu/
 rig/vm/*.zip
 rig/vm/*.img
 rig/vm/*.qcow2
+rig/vm/*.tar.gz
