@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Silo (mock)</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: system-ui, sans-serif;
+        background: #0b0b0f;
+        color: #ededed;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        box-sizing: border-box;
+      }
+      .sidebar-surface {
+        position: fixed;
+        inset: 0 auto 0 0;
+        width: 200px;
+        padding: 24px 16px;
+        box-sizing: border-box;
+        background: #111118;
+        border-right: 1px solid #2a2a35;
+      }
+      .sidebar-surface a {
+        display: block;
+        color: #cfcfd8;
+        text-decoration: none;
+        padding: 10px 12px;
+        border-radius: 8px;
+      }
+      .sidebar-surface a:focus-visible {
+        background: #2a2a35;
+      }
+      main {
+        margin-left: 200px;
+        padding: 28px 32px;
+      }
+      h1 {
+        font-size: 26px;
+        margin: 0 0 8px;
+      }
+      p,
+      li {
+        color: #b9b9c3;
+        line-height: 1.5;
+      }
+      .media-carousel {
+        margin: 28px 0;
+      }
+      .row-head {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 12px;
+      }
+      .row-head h2 {
+        font-size: 20px;
+        margin: 0;
+      }
+      .row-head a {
+        color: #ededed;
+        text-decoration: none;
+      }
+      .row-head .all {
+        margin-left: auto;
+        color: #9a9aa8;
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+      .embla__viewport {
+        overflow: hidden;
+        padding: 4px;
+      }
+      .embla__container {
+        display: flex;
+        gap: 18px;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .embla__slide {
+        flex: 0 0 auto;
+      }
+      .media-card {
+        width: 160px;
+        transition: transform 120ms ease-out;
+      }
+      .media-card .group\/media {
+        position: relative;
+      }
+      .media-card img {
+        display: block;
+        width: 160px;
+        height: 240px;
+        object-fit: cover;
+        border-radius: 12px;
+        background: #23232e;
+      }
+      .media-card .play,
+      .media-card .menu {
+        position: absolute;
+        border: 0;
+        border-radius: 999px;
+        background: #ededed;
+        color: #000;
+        font: inherit;
+        font-size: 11px;
+        padding: 4px 8px;
+        opacity: 0;
+      }
+      .media-card .play {
+        left: 8px;
+        top: 8px;
+      }
+      .media-card .menu {
+        right: 8px;
+        top: 8px;
+      }
+      .media-card:focus-within .play,
+      .media-card:focus-within .menu {
+        opacity: 1;
+      }
+      .media-card .caption {
+        padding: 8px 2px 0;
+        font-size: 13px;
+      }
+      .media-card .caption a {
+        color: #ededed;
+        text-decoration: none;
+      }
+      .media-card .caption .meta {
+        display: block;
+        color: #8f8f9d;
+        font-size: 12px;
+        margin-top: 3px;
+      }
+      button.absolute {
+        position: absolute;
+        opacity: 0.2;
+      }
+      .carousel-wrap {
+        position: relative;
+      }
+      #player {
+        display: block;
+        margin-top: 24px;
+        padding: 20px;
+        background: #101018;
+        border: 1px dashed #555566;
+        border-radius: 12px;
+        max-width: 560px;
+      }
+      .star-rating {
+        display: inline-flex;
+        gap: 4px;
+        margin: 8px 0 16px;
+        padding: 6px 10px;
+        border: 1px solid #33333f;
+        border-radius: 999px;
+      }
+      .star-rating button {
+        border: 0;
+        background: transparent;
+        color: #ffd166;
+        font-size: 22px;
+        padding: 0;
+      }
+      #log {
+        white-space: pre-wrap;
+        font-family: ui-monospace, monospace;
+        font-size: 13px;
+        color: #9fd3a7;
+        max-width: 720px;
+        min-height: 4em;
+      }
+      dialog {
+        background: #15151d;
+        color: #ededed;
+        border: 1px solid #454555;
+        border-radius: 12px;
+        padding: 24px;
+        max-width: 420px;
+      }
+      input {
+        font: inherit;
+        color: #ededed;
+        background: #101018;
+        border: 1px solid #444455;
+        border-radius: 8px;
+        padding: 10px 12px;
+        width: 320px;
+      }
+      .hint {
+        font-size: 14px;
+        color: #8b8b98;
+      }
+    </style>
+  </head>
+  <body>
+    <nav class="sidebar-surface" aria-label="Main">
+      <a href="#home" id="nav-home">Home</a>
+      <a href="#libraries" id="nav-libraries">Libraries</a>
+      <a href="#search" id="nav-search">Search</a>
+      <a href="#settings" id="nav-settings">Settings</a>
+    </nav>
+
+    <main>
+      <h1>Silo TV-navigation mock</h1>
+      <p>
+        A miniature of Silo's card DOM: a focusable carousel viewport, row-title links, and
+        cards containing several links and buttons. Open with <code>?tvnav=1</code> or
+        <code>?tvnav=debug</code>.
+      </p>
+
+      <section class="media-carousel" id="row-one">
+        <div class="row-head">
+          <a href="#row-one" id="row1-title"><h2>Row one</h2></a>
+          <a href="#row-one-all" class="all" id="row1-all">Explore all</a>
+          <button id="row1-pin" style="margin-left: 8px">Pin</button>
+        </div>
+        <div class="carousel-wrap">
+          <div class="embla__viewport" id="row1-viewport" tabindex="0" aria-label="Row one carousel">
+            <ul class="embla__container" role="list">
+              <li class="embla__slide">
+                <div class="media-card media-card-longpress group/card" id="card-a1">
+                  <div class="group/media relative">
+                    <a href="#detail-a1" id="a1-poster" aria-label="Card A1">
+                      <img
+                        alt="Card A1"
+                        src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+                      />
+                    </a>
+                    <a href="#play-a1" class="media-card-play-trigger play" id="a1-play" aria-label="Play A1">Play</a>
+                    <button class="media-card-action-trigger menu" id="a1-menu" aria-label="More A1">Menu</button>
+                  </div>
+                  <div class="caption">
+                    <a href="#detail-a1" id="a1-title">Card A1</a>
+                    <a href="#meta-a1" class="meta" id="a1-meta">2024 · Movie</a>
+                  </div>
+                </div>
+              </li>
+              <li class="embla__slide">
+                <div class="media-card media-card-longpress group/card" id="card-a2">
+                  <div class="group/media relative">
+                    <a href="#detail-a2" id="a2-poster" aria-label="Card A2">
+                      <img
+                        alt="Card A2"
+                        src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+                      />
+                    </a>
+                    <a href="#play-a2" class="media-card-play-trigger play" id="a2-play" aria-label="Play A2">Play</a>
+                    <button class="media-card-action-trigger menu" id="a2-menu" aria-label="More A2">Menu</button>
+                  </div>
+                  <div class="caption">
+                    <a href="#detail-a2" id="a2-title">Card A2</a>
+                    <a href="#meta-a2" class="meta" id="a2-meta">2023 · Series</a>
+                  </div>
+                </div>
+              </li>
+              <li class="embla__slide">
+                <div class="media-card media-card-longpress group/card" id="card-a3">
+                  <div class="group/media relative">
+                    <a href="#detail-a3" id="a3-poster" aria-label="Card A3">
+                      <img
+                        alt="Card A3"
+                        src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+                      />
+                    </a>
+                    <a href="#play-a3" class="media-card-play-trigger play" id="a3-play" aria-label="Play A3">Play</a>
+                    <button class="media-card-action-trigger menu" id="a3-menu" aria-label="More A3">Menu</button>
+                  </div>
+                  <div class="caption">
+                    <a href="#detail-a3" id="a3-title">Card A3</a>
+                    <a href="#meta-a3" class="meta" id="a3-meta">2022 · Movie</a>
+                  </div>
+                </div>
+              </li>
+            </ul>
+          </div>
+          <button type="button" class="absolute" id="row1-prev" aria-label="Scroll left">‹</button>
+          <button type="button" class="absolute" id="row1-next" aria-label="Scroll right">›</button>
+        </div>
+      </section>
+
+      <section class="media-carousel" id="row-two">
+        <div class="row-head">
+          <a href="#row-two" id="row2-title"><h2>Row two</h2></a>
+          <a href="#row-two-all" class="all" id="row2-all">Explore all</a>
+        </div>
+        <div class="carousel-wrap">
+          <div class="embla__viewport" id="row2-viewport" tabindex="0" aria-label="Row two carousel">
+            <ul class="embla__container" role="list">
+              <li class="embla__slide">
+                <div class="media-card media-card-longpress group/card" id="card-b1">
+                  <div class="group/media relative">
+                    <a href="#detail-b1" id="b1-poster" aria-label="Card B1">
+                      <img
+                        alt="Card B1"
+                        src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+                      />
+                    </a>
+                    <a href="#play-b1" class="media-card-play-trigger play" id="b1-play" aria-label="Play B1">Play</a>
+                    <button class="media-card-action-trigger menu" id="b1-menu" aria-label="More B1">Menu</button>
+                  </div>
+                  <div class="caption">
+                    <a href="#detail-b1" id="b1-title">Card B1</a>
+                    <a href="#meta-b1" class="meta" id="b1-meta">2021 · Movie</a>
+                  </div>
+                </div>
+              </li>
+              <li class="embla__slide">
+                <div class="media-card media-card-longpress group/card" id="card-b2">
+                  <div class="group/media relative">
+                    <a href="#detail-b2" id="b2-poster" aria-label="Card B2">
+                      <img
+                        alt="Card B2"
+                        src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+                      />
+                    </a>
+                    <a href="#play-b2" class="media-card-play-trigger play" id="b2-play" aria-label="Play B2">Play</a>
+                    <button class="media-card-action-trigger menu" id="b2-menu" aria-label="More B2">Menu</button>
+                  </div>
+                  <div class="caption">
+                    <a href="#detail-b2" id="b2-title">Card B2</a>
+                    <a href="#meta-b2" class="meta" id="b2-meta">2020 · Movie</a>
+                  </div>
+                </div>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <p>
+        <button id="open-dialog">Open a dialog</button>
+        <button id="focus-input">Focus the text field</button>
+        <button id="player-control">Player control</button>
+      </p>
+      <p><input id="name" placeholder="Text field: arrows should edit the caret" /></p>
+
+      <div class="star-rating" id="star-rating" role="radiogroup" aria-label="Rating">
+        <button type="button" role="radio" aria-checked="true" tabindex="0" data-rating="1" aria-label="0.5 stars">★</button>
+        <button type="button" role="radio" aria-checked="false" tabindex="-1" data-rating="2" aria-label="1 star">★</button>
+        <button type="button" role="radio" aria-checked="false" tabindex="-1" data-rating="3" aria-label="1.5 stars">★</button>
+        <button type="button" role="radio" aria-checked="false" tabindex="-1" data-rating="4" aria-label="2 stars">★</button>
+        <button type="button" role="radio" aria-checked="false" tabindex="-1" data-rating="5" aria-label="2.5 stars">★</button>
+      </div>
+
+      <div id="player" tabindex="0" role="region" aria-label="Mock player">
+        Mock player: arrow keys here should seek/volume, not move focus.
+      </div>
+
+      <h2>Log</h2>
+      <pre id="log">(empty)</pre>
+      <p><button id="clear-log">Clear log</button></p>
+
+      <dialog id="dialog">
+        <h2>Mock dialog</h2>
+        <p>Escape closes this and must not leave the page.</p>
+        <button id="close-dialog">Close</button>
+      </dialog>
+    </main>
+
+    <script>
+      const logEl = document.getElementById("log");
+      const log = (line) => {
+        logEl.textContent =
+          logEl.textContent === "(empty)" ? line : logEl.textContent + "\n" + line;
+      };
+      window.__log = [];
+
+      const record = (line) => {
+        window.__log.push(line);
+        log(line);
+      };
+
+      document.getElementById("open-dialog").addEventListener("click", () => {
+        const dialog = document.getElementById("dialog");
+        if (typeof dialog.showModal === "function") dialog.showModal();
+        else dialog.setAttribute("open", "");
+      });
+      document.getElementById("close-dialog").addEventListener("click", () => {
+        document.getElementById("dialog").close();
+      });
+      document.getElementById("dialog").addEventListener("cancel", () => {
+        record("dialog: native Escape close");
+      });
+      document.getElementById("focus-input").addEventListener("click", () => {
+        document.getElementById("name").focus();
+      });
+      document.getElementById("clear-log").addEventListener("click", () => {
+        window.__log = [];
+        logEl.textContent = "(empty)";
+      });
+
+      const player = document.getElementById("player");
+      player.addEventListener("keydown", (event) => {
+        if (event.key.startsWith("Arrow")) {
+          event.preventDefault();
+          record("player: handled " + event.key);
+        }
+      });
+
+      // The real carousel listens on the viewport, so keys bubbling from a
+      // card would scroll the row unless the extension intercepts them.
+      document.querySelectorAll(".embla__viewport").forEach((viewport) => {
+        viewport.addEventListener("keydown", (event) => {
+          if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+            record("viewport: scroll " + event.key);
+          }
+        });
+      });
+
+      // The real star rating handles all four arrows and calls preventDefault.
+      document.getElementById("star-rating").addEventListener("keydown", (event) => {
+        if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
+          event.preventDefault();
+          record("rating: " + event.key);
+        }
+      });
+
+      document.getElementById("player-control").addEventListener("click", () => {
+        record("player-control: clicked");
+      });
+
+      // The real player listens for Space, not Enter, for play/pause.
+      document.addEventListener("keydown", (event) => {
+        if (event.key === " " && location.pathname.startsWith("/watch/")) {
+          event.preventDefault();
+          record("playback: toggle");
+        }
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (event.key.startsWith("Arrow") || event.key === "Enter") {
+          record("key: " + event.key + " on " + (event.target.id || event.target.tagName));
+        }
+      });
+
+      window.addEventListener("load", () => {
+        record("ready: title=" + document.title + ", tvnav=" + Boolean(window.__siloTvNav));
+      });
+    </script>
+  </body>
+</html>

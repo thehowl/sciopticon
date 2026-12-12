@@ -1,0 +1,14 @@
+{
+  "name": "silo-deck-rig",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "./with-display.sh node test-ui.mjs",
+    "browser": "./start-browser.sh",
+    "pad": "./pad.sh",
+    "pretest": "./silo/start.sh >/dev/null && ./ensure-pad.sh"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
+  }
+}

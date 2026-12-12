@@ -1,0 +1,771 @@
+// Arrow-key spatial navigation and Back handling for the Silo web app.
+//
+// Adapted for the Steam Deck / a desktop browser from the TV navigation in
+// cavnfox-lab/silo-server, commits 9057c555 and 9696a31cd (web/src/lib/tvNavigation.ts),
+// which is part of Silo and licensed AGPL-3.0-or-later. See ../NOTICE.md.
+//
+// Changes from the original:
+//   - runs on any user agent, not only when detectFormFactor() says "tv";
+//   - groups each Silo card into one focus unit instead of stopping on the
+//     poster link, play link, menu button, title link and meta link separately;
+//   - skips the carousel viewport (tabIndex=0), row-title links and carousel
+//     arrows, which made the "whole row" look focused;
+//   - keeps left/right in one visual row and prefers the current landmark
+//     (main/sidebar), so focus no longer ping-pongs between them;
+//   - adds Escape/Backspace/BrowserBack as Back keys for Steam Input;
+//   - blurs a focused text field on Escape instead of navigating away;
+//   - adds a card ring, an F8 toggle and a `?tvnav=debug` HUD.
+(() => {
+  "use strict";
+
+  const NS = "__siloTvNav";
+  if (window[NS]) return;
+
+  const params = new URLSearchParams(window.location.search);
+  const tvnav = params.get("tvnav");
+  const forced = tvnav === "1" || tvnav === "debug";
+  const debug = tvnav === "debug";
+  if (tvnav === "off") return;
+
+  // A Silo card root. SectionItemCard/ItemCard use .media-card; ContinueWatching
+  // uses .media-card-longpress; most card roots also carry Tailwind's group/card.
+  const CARD_SELECTOR = '.media-card, .media-card-longpress, [class~="group/card"]';
+  // Only real controls. A bare [tabindex] element (the carousel viewport, a
+  // scroll container) must never become a spatial target.
+  const INTERACTIVE_SELECTOR = [
+    "a[href]",
+    "button",
+    'input:not([type="hidden"])',
+    "select",
+    "textarea",
+    "summary",
+    '[role="button"]',
+    '[role="link"]',
+    '[role="menuitem"]',
+    '[role="menuitemcheckbox"]',
+    '[role="menuitemradio"]',
+    '[role="option"]',
+    '[role="tab"]',
+    '[role="checkbox"]',
+    '[role="switch"]',
+    '[role="radio"]',
+    '[role="slider"]',
+    '[role="combobox"]',
+    '[role="textbox"]',
+  ]
+    .map((selector) => `${selector}:not([tabindex="-1"])`)
+    .join(",");
+  const MODAL =
+    '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], dialog[open]';
+  const CLOSED_POPUP_BUTTON =
+    'button[aria-expanded="false"][aria-haspopup], button[aria-expanded="false"][role="combobox"]';
+  // The remote's Back button on webOS. Tizen and others send a key name.
+  const WEBOS_BACK_KEYCODE = 461;
+  // How much a sideways miss costs against distance travelled, so the control
+  // straight ahead wins over a nearer one off to the side.
+  const SIDEWAYS_COST = 3;
+
+  const KEY_DIRECTION = {
+    ArrowUp: "up",
+    ArrowDown: "down",
+    ArrowLeft: "left",
+    ArrowRight: "right",
+  };
+  const BACK_KEYS = new Set(["Escape", "Backspace", "BrowserBack", "GoBack"]);
+
+  let enabled = true;
+  let inBack = false;
+  let installed = false;
+  let debugEl = null;
+  let syntheticSpace = false;
+  let lastHumanKeyAt = 0;
+  let gamepadEnabled = true;
+  let gamepadConnected = false;
+  let gamepadHeldDirection = null;
+  let gamepadNextRepeat = 0;
+
+  /**
+   * The index of the box to move to from `origin`, or -1 when nothing lies that
+   * way. A box qualifies when both its centre and its far edge are past the
+   * origin's; the nearest wins, with a sideways gap costing more than distance.
+   */
+  function pickInDirection(origin, boxes, direction) {
+    const horizontal = direction === "left" || direction === "right";
+    const forward = direction === "right" || direction === "down";
+    const along = (b) => {
+      const [start, end] = horizontal ? [b.left, b.right] : [b.top, b.bottom];
+      return forward ? { near: start, far: end } : { near: -end, far: -start };
+    };
+    const across = (b) =>
+      horizontal ? { start: b.top, end: b.bottom } : { start: b.left, end: b.right };
+
+    const from = along(origin);
+    const fromSide = across(origin);
+    let best = -1;
+    let bestScore = Infinity;
+    boxes.forEach((box, index) => {
+      const to = along(box);
+      if (to.far <= from.far || to.near + to.far <= from.near + from.far) return;
+      const side = across(box);
+      const sideways = Math.max(0, side.start - fromSide.end, fromSide.start - side.end);
+      const score = Math.max(0, to.near - from.far) + sideways * SIDEWAYS_COST;
+      if (score < bestScore) {
+        bestScore = score;
+        best = index;
+      }
+    });
+    return best;
+  }
+
+  function isVisible(element) {
+    if (element.closest('[inert], [aria-hidden="true"]')) return false;
+    if (element.disabled) return false;
+    if (typeof element.checkVisibility === "function") {
+      return element.checkVisibility({ visibilityProperty: true });
+    }
+    return element.getClientRects().length > 0;
+  }
+
+  function cardOf(element) {
+    return element.closest(CARD_SELECTOR);
+  }
+
+  function regionOf(element) {
+    if (!element) return null;
+    if (element.closest(MODAL)) return "dialog";
+    if (element.closest("main")) return "main";
+    if (element.closest('.sidebar-surface, nav, aside, [role="navigation"]')) return "sidebar";
+    return "page";
+  }
+
+  function scopeFor() {
+    const modals = document.querySelectorAll(MODAL);
+    return modals[modals.length - 1] ?? document;
+  }
+
+  // The row heading link wraps the <h2>; focusing it made the whole row look
+  // selected and it is redundant with "Explore all".
+  function isRowTitle(element) {
+    return Boolean(
+      element.matches("a") && element.closest(".media-carousel") && element.querySelector("h2"),
+    );
+  }
+
+  // The previous/next overlay arrows; they are reachable by pointer and the row
+  // viewport's own keyboard scrolling, but not useful as spatial stops.
+  function isCarouselArrow(element) {
+    return Boolean(
+      element.matches("button") &&
+      element.classList.contains("absolute") &&
+      element.closest(".media-carousel"),
+    );
+  }
+
+  /**
+   * The one control a card contributes to spatial navigation: its poster link.
+   * Play/menu overlays and the caption/title/meta links stay reachable by mouse
+   * and Tab, but not as separate D-pad stops inside the same card.
+   */
+  function primaryFocusable(card) {
+    const media = card.querySelector('[class~="group/media"]') ?? card;
+    const controls = Array.from(media.querySelectorAll(INTERACTIVE_SELECTOR)).filter(isVisible);
+    return (
+      controls.find((element) => element.matches("a[href]") && element.querySelector("img")) ??
+      controls.find(
+        (element) => element.matches("a[href]") && !element.matches(".media-card-play-trigger"),
+      ) ??
+      controls.find(
+        (element) =>
+          !element.matches(".media-card-action-trigger, .media-card-play-trigger"),
+      ) ??
+      controls[0] ??
+      null
+    );
+  }
+
+  function sameVisualRow(unitBox, currentBox) {
+    const overlap =
+      Math.min(unitBox.bottom, currentBox.bottom) - Math.max(unitBox.top, currentBox.top);
+    const shortest = Math.min(unitBox.height, currentBox.height);
+    return overlap > Math.max(16, shortest * 0.5);
+  }
+
+  /**
+   * All spatial stops: one per card, plus controls that are not inside a card.
+   * `currentCard` is removed so moving never re-focuses the card you are on.
+   */
+  function buildUnits(scope, currentCard, active) {
+    const controls = Array.from(scope.querySelectorAll(INTERACTIVE_SELECTOR)).filter(isVisible);
+    const seenCards = new Set();
+    const units = [];
+    for (const element of controls) {
+      if (isRowTitle(element) || isCarouselArrow(element)) continue;
+      const card = cardOf(element);
+      if (card) {
+        if (seenCards.has(card) || card === currentCard) continue;
+        seenCards.add(card);
+        const primary = primaryFocusable(card);
+        if (!primary || primary === active) continue;
+        units.push({ el: primary, card, box: card.getBoundingClientRect(), kind: "card" });
+      } else {
+        if (element === active) continue;
+        units.push({ el: element, card: null, box: element.getBoundingClientRect(), kind: "control" });
+      }
+    }
+    return units;
+  }
+
+  function pick(origin, units, direction) {
+    const index = pickInDirection(
+      origin,
+      units.map((unit) => unit.box),
+      direction,
+    );
+    return index >= 0 ? units[index] : null;
+  }
+
+  function move(direction) {
+    if (!enabled) return false;
+    const active =
+      document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+        ? document.activeElement
+        : null;
+    if (keepsArrow(active, direction)) return false;
+
+    const currentCard = active ? cardOf(active) : null;
+    const currentUnit = active
+      ? {
+          el: active,
+          card: currentCard,
+          box: (currentCard ?? active).getBoundingClientRect(),
+          kind: currentCard ? "card" : "control",
+        }
+      : null;
+
+    const scope = scopeFor();
+    const units = buildUnits(scope, currentCard, active);
+    if (units.length === 0) return false;
+
+    let origin;
+    let pool = units;
+    if (!currentUnit) {
+      // Nothing focused yet: come in from the screen edge the arrow points away
+      // from, and prefer cards over page chrome.
+      const { innerWidth: width, innerHeight: height } = window;
+      const x = direction === "right" ? 0 : direction === "left" ? width : width / 2;
+      const y = direction === "down" ? 0 : direction === "up" ? height : height / 2;
+      origin = { left: x, right: x, top: y, bottom: y };
+      pool = units.filter((unit) => {
+        const box = unit.box;
+        return box.bottom > 0 && box.top < height && box.right > 0 && box.left < width;
+      });
+      const cards = pool.filter((unit) => unit.card);
+      if (cards.length > 0) pool = cards;
+    } else {
+      origin = currentUnit.box;
+      // Left/right on a card stays in that card's visual row (works for both
+      // carousels and grids). If there is nothing that way, do not jump to the
+      // sidebar or another row.
+      if (currentUnit.card && (direction === "left" || direction === "right")) {
+        const row = pool.filter(
+          (unit) => unit.card && sameVisualRow(unit.box, currentUnit.box),
+        );
+        if (row.length === 0) return false;
+        pool = row;
+      }
+    }
+
+    if (!pool.length) return false;
+
+    // Prefer the current landmark (main content or sidebar) so a sideways press
+    // does not ping-pong across the layout; fall back when nothing lies that way.
+    const currentRegion = active ? regionOf(active) : null;
+    const sameRegion = currentRegion
+      ? pool.filter((unit) => regionOf(unit.el) === currentRegion)
+      : [];
+    const preferred = sameRegion.length > 0 ? sameRegion : pool;
+    let next = pick(origin, preferred, direction);
+    if (!next && preferred !== pool) next = pick(origin, pool, direction);
+    if (!next) return false;
+
+    next.el.focus({ preventScroll: true });
+    next.el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    updateDebug(`move ${direction}: ${describe(next.el)}`);
+    return true;
+  }
+
+  /** Whether the focused control uses this arrow itself: a caret, a list, a slider. */
+  function keepsArrow(element, direction) {
+    if (!(element instanceof HTMLElement)) return false;
+    if (element.isContentEditable) return true;
+    if (element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) return true;
+    if (element instanceof HTMLInputElement) {
+      if (
+        element.type === "checkbox" ||
+        element.type === "radio" ||
+        element.type === "button" ||
+        element.type === "submit" ||
+        element.type === "reset" ||
+        element.type === "file" ||
+        element.type === "color"
+      ) {
+        return false;
+      }
+      return direction === "left" || direction === "right" || element.type === "range";
+    }
+    return false;
+  }
+
+  function editsText(element) {
+    if (!(element instanceof HTMLElement)) return false;
+    if (element.isContentEditable) return true;
+    if (element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) return true;
+    if (element instanceof HTMLInputElement) {
+      return !(
+        element.type === "checkbox" ||
+        element.type === "radio" ||
+        element.type === "button" ||
+        element.type === "submit" ||
+        element.type === "reset" ||
+        element.type === "file" ||
+        element.type === "color" ||
+        element.type === "range"
+      );
+    }
+    return false;
+  }
+
+  function modalOpen() {
+    return document.querySelector(MODAL) !== null;
+  }
+
+  function inPlayerRoute() {
+    return window.location.pathname.startsWith("/watch/");
+  }
+
+  function playerUiOpen() {
+    return Boolean(
+      document.querySelector(
+        'dialog[open], [role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"][data-state="open"], [data-player-menu]',
+      ),
+    );
+  }
+
+  function activeIsClickable() {
+    const active = document.activeElement;
+    return Boolean(
+      active instanceof HTMLElement &&
+        active.matches(
+          'a[href], button, input, select, textarea, summary, [role="button"], [role="link"], [role="menuitem"], [role="option"], [role="tab"], [role="checkbox"], [role="switch"], [role="radio"], [role="slider"]',
+        ),
+    );
+  }
+
+  /**
+   * A = Enter normally. In the player, Enter has no playback meaning; the
+   * app listens for Space there. Synthesize one so A pauses/resumes.
+   */
+  function togglePlayback() {
+    if (syntheticSpace) return;
+    syntheticSpace = true;
+    try {
+      const target = document.activeElement ?? document.body;
+      const init = { key: " ", code: "Space", bubbles: true, cancelable: true };
+      target.dispatchEvent(new KeyboardEvent("keydown", init));
+      target.dispatchEvent(new KeyboardEvent("keyup", init));
+      updateDebug("player: toggle play/pause");
+    } finally {
+      syntheticSpace = false;
+    }
+  }
+
+  /**
+   * Runs before the app's own handlers. Two controls otherwise trap the
+   * arrows: the carousel viewport scrolls for keys bubbling from its cards,
+   * and a star rating handles all four arrows to change the score.
+   */
+  function onKeyDownCapture(event) {
+    if (!enabled || inBack || syntheticSpace || event.defaultPrevented || event.isComposing) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const direction = KEY_DIRECTION[event.key];
+    if (!direction) return;
+    const active =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!active) return;
+
+    // A star rating owns left/right (change score); up/down must leave it.
+    if (active.closest(".star-rating")) {
+      if (direction === "up" || direction === "down") {
+        if (!move(direction)) active.blur();
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
+
+    // A focused card inside a carousel: move focus, never scroll the row.
+    // The viewport keeps its own arrow scrolling only when it is itself the
+    // focused element.
+    const viewport = active.closest(".embla__viewport");
+    if (
+      viewport &&
+      viewport !== active &&
+      (direction === "left" || direction === "right") &&
+      !keepsArrow(active, direction)
+    ) {
+      move(direction);
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+
+  function goBack() {
+    if (inBack) return;
+    inBack = true;
+    try {
+      const nativeDialog = document.querySelector("dialog[open]");
+      if (nativeDialog) {
+        nativeDialog.close();
+        return;
+      }
+      const hadModal = modalOpen();
+      const target = document.activeElement ?? document.body;
+      const unclaimed = target.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+      if (unclaimed && !hadModal && window.history.length > 1) window.history.back();
+    } finally {
+      inBack = false;
+    }
+  }
+
+  function onKeyDown(event) {
+    if (inBack || syntheticSpace || event.defaultPrevented || event.isComposing) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    // A real keyboard (including Steam Input's keyboard mapping) pauses the
+    // gamepad bridge for a moment so the same press is not handled twice.
+    if (event.isTrusted) lastHumanKeyAt = performance.now();
+
+    if (event.key === "F8") {
+      enabled = !enabled;
+      document.documentElement.dataset.siloTvNav = enabled ? "on" : "off";
+      console.info(`[silo-tvnav] ${enabled ? "enabled" : "disabled"}`);
+      event.preventDefault();
+      return;
+    }
+
+    if (event.key === "F9") {
+      gamepadEnabled = !gamepadEnabled;
+      console.info(`[silo-tvnav] gamepad ${gamepadEnabled ? "enabled" : "disabled"}`);
+      event.preventDefault();
+      return;
+    }
+
+    if (!enabled) return;
+
+    // Let the browser close a native modal dialog with its own Escape default.
+    if (event.key === "Escape" && document.querySelector("dialog[open]")) return;
+
+    // A = Enter normally. In the player, with no open menu and no focused
+    // control, Enter is a play/pause request; the player listens for Space.
+    if (event.key === "Enter" && inPlayerRoute() && !playerUiOpen() && !activeIsClickable()) {
+      event.preventDefault();
+      event.stopPropagation();
+      togglePlayback();
+      return;
+    }
+
+    if (event.keyCode === WEBOS_BACK_KEYCODE || BACK_KEYS.has(event.key)) {
+      if (editsText(document.activeElement)) {
+        if (event.key === "Escape" || event.key === "GoBack" || event.key === "BrowserBack") {
+          document.activeElement.blur();
+          event.preventDefault();
+        }
+        return;
+      }
+      event.preventDefault();
+      goBack();
+      return;
+    }
+
+    const direction = KEY_DIRECTION[event.key];
+    if (direction && move(direction)) event.preventDefault();
+  }
+
+  function passClosedPopupButton(event) {
+    if (!enabled || inBack || event.defaultPrevented || event.isComposing) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const direction = KEY_DIRECTION[event.key];
+    if (!direction || !document.activeElement?.matches(CLOSED_POPUP_BUTTON)) return;
+    if (move(direction)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+
+  function describe(element) {
+    if (!element) return "none";
+    if (element === document.body) return `${regionOf(element) ?? "?"}/body`;
+    const card = cardOf(element);
+    const target = card ?? element;
+    const label = (target.getAttribute("aria-label") || target.textContent || "")
+      .trim()
+      .replace(/\s+/g, " ")
+      .slice(0, 72);
+    return `${regionOf(element) ?? "?"}/${card ? "card" : element.tagName.toLowerCase()} ${label}`;
+  }
+
+  function updateDebug(line) {
+    if (!debugEl) return;
+    const active = document.activeElement;
+    debugEl.textContent = [
+      `focus: ${describe(active)}`,
+      `pad: ${gamepadConnected ? (gamepadEnabled ? "on" : "off") : "none"}`,
+      line ?? "",
+      "F8: nav · F9: pad · ?tvnav=off",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  function installDebug() {
+    if (!debug || debugEl) return;
+    debugEl = document.createElement("div");
+    debugEl.id = "silo-tvnav-debug";
+    debugEl.style.cssText = [
+      "position:fixed",
+      "left:8px",
+      "bottom:8px",
+      "z-index:2147483647",
+      "max-width:70vw",
+      "padding:8px 10px",
+      "border-radius:8px",
+      "background:rgba(0,0,0,.86)",
+      "color:#9fe3a7",
+      "font:12px/1.4 ui-monospace,monospace",
+      "white-space:pre-wrap",
+      "pointer-events:none",
+      "box-shadow:0 0 0 1px rgba(255,255,255,.25)",
+    ].join(";");
+    document.body?.appendChild(debugEl);
+    document.addEventListener("focusin", () => updateDebug(), true);
+    updateDebug();
+  }
+
+  function looksLikeSilo() {
+    if (forced) return true;
+    if (document.title.trim().startsWith("Silo")) return true;
+    return Boolean(document.querySelector('link[rel="manifest"][href$="site.webmanifest"]'));
+  }
+
+  const PAD_DIRECTION_KEYS = {
+    up: ["ArrowUp", "ArrowUp"],
+    down: ["ArrowDown", "ArrowDown"],
+    left: ["ArrowLeft", "ArrowLeft"],
+    right: ["ArrowRight", "ArrowRight"],
+  };
+  const gamepadButtonsHeld = { 0: false, 1: false };
+
+  function gamepadKey(key, code, down) {
+    const target = document.activeElement ?? document.body;
+    target.dispatchEvent(
+      new KeyboardEvent(down ? "keydown" : "keyup", {
+        key,
+        code,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  }
+
+  function releaseGamepadDirection() {
+    if (!gamepadHeldDirection) return;
+    const [key, code] = PAD_DIRECTION_KEYS[gamepadHeldDirection];
+    gamepadKey(key, code, false);
+    gamepadHeldDirection = null;
+  }
+
+  function releaseGamepadButtons() {
+    for (const index of [0, 1]) gamepadButtonsHeld[index] = false;
+  }
+
+  /** A: activate the focused control, or play/pause in the player. */
+  function gamepadActivate() {
+    const active = document.activeElement;
+    if (inPlayerRoute() && !playerUiOpen() && !activeIsClickable()) {
+      togglePlayback();
+      updateDebug("pad A: play/pause");
+      return;
+    }
+    if (active instanceof HTMLElement) {
+      active.click();
+      updateDebug(`pad A: click ${describe(active)}`);
+    } else if (inPlayerRoute() && !playerUiOpen()) {
+      togglePlayback();
+      updateDebug("pad A: play/pause");
+    }
+  }
+
+  /** B: close the keyboard if it is open, otherwise go back. */
+  function gamepadBack() {
+    const active = document.activeElement;
+    if (editsText(active)) {
+      active.blur();
+      updateDebug("pad B: blur text field");
+      return;
+    }
+    goBack();
+    updateDebug("pad B: back");
+  }
+
+  function readGamepadDirection(pad) {
+    const b = pad.buttons;
+    if (b[12]?.pressed) return "up";
+    if (b[13]?.pressed) return "down";
+    if (b[14]?.pressed) return "left";
+    if (b[15]?.pressed) return "right";
+    // Some backends expose a D-pad hat as axes 6/7 instead of buttons.
+    const hatX = pad.axes[6] ?? 0;
+    const hatY = pad.axes[7] ?? 0;
+    if (hatY < -0.5) return "up";
+    if (hatY > 0.5) return "down";
+    if (hatX < -0.5) return "left";
+    if (hatX > 0.5) return "right";
+    const x = pad.axes[0] ?? 0;
+    const y = pad.axes[1] ?? 0;
+    if (Math.abs(x) > Math.abs(y) && Math.abs(x) > 0.55) return x < 0 ? "left" : "right";
+    if (Math.abs(y) > 0.55) return y < 0 ? "up" : "down";
+    return null;
+  }
+
+  function gamepadTick() {
+    const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
+    const pad = pads.find((candidate) => candidate && candidate.connected) ?? null;
+    if (!pad) {
+      releaseGamepadDirection();
+      releaseGamepadButtons();
+      gamepadConnected = false;
+      return;
+    }
+    gamepadConnected = true;
+
+    if (!gamepadEnabled) {
+      releaseGamepadDirection();
+      releaseGamepadButtons();
+      return;
+    }
+
+    // Steam Input can also deliver the same press as keyboard events. When a
+    // real keyboard event just arrived, the gamepad steps aside for a moment.
+    const now = performance.now();
+    if (now - lastHumanKeyAt < 250) {
+      releaseGamepadDirection();
+      return;
+    }
+
+    // A = activate, B = back. Edge-triggered; no repeat.
+    for (const index of [0, 1]) {
+      const down = Boolean(pad.buttons[index]?.pressed);
+      if (down === gamepadButtonsHeld[index]) continue;
+      gamepadButtonsHeld[index] = down;
+      if (!down) continue;
+      if (index === 0) gamepadActivate();
+      else gamepadBack();
+    }
+
+    const direction = readGamepadDirection(pad);
+    if (direction !== gamepadHeldDirection) {
+      releaseGamepadDirection();
+      if (direction) {
+        const [key, code] = PAD_DIRECTION_KEYS[direction];
+        gamepadKey(key, code, true);
+        gamepadHeldDirection = direction;
+        gamepadNextRepeat = now + 420;
+      }
+    } else if (direction && now >= gamepadNextRepeat) {
+      const [key, code] = PAD_DIRECTION_KEYS[direction];
+      gamepadKey(key, code, true);
+      gamepadNextRepeat = now + 110;
+    }
+  }
+
+  function startGamepad() {
+    if (params.get("tvnav") === "nopad") {
+      gamepadEnabled = false;
+      return;
+    }
+    window.addEventListener("gamepadconnected", () => {
+      gamepadConnected = true;
+      updateDebug("gamepad connected");
+    });
+    window.addEventListener("gamepaddisconnected", () => {
+      gamepadConnected = false;
+      releaseGamepadDirection();
+      releaseGamepadButtons();
+      updateDebug("gamepad disconnected");
+    });
+    setInterval(gamepadTick, 50);
+  }
+
+  function addFocusStyle() {    if (document.getElementById("silo-tvnav-style")) return;
+    const style = document.createElement("style");
+    style.id = "silo-tvnav-style";
+    style.textContent = [
+      // The focused card is the unit, not the poster link inside it.
+      'html[data-silo-tv-nav="on"] .media-card:focus-within,',
+      'html[data-silo-tv-nav="on"] .media-card-longpress:focus-within,',
+      'html[data-silo-tv-nav="on"] [class~="group/card"]:focus-within {',
+      "  outline: 3px solid #fff !important;",
+      "  outline-offset: -3px !important;",
+      "  border-radius: 18px;",
+      "}",
+      'html[data-silo-tv-nav="on"] .media-card :focus-visible,',
+      'html[data-silo-tv-nav="on"] .media-card-longpress :focus-visible,',
+      'html[data-silo-tv-nav="on"] [class~="group/card"] :focus-visible {',
+      "  outline: none !important;",
+      "}",
+      // Everything else keeps the strong ring.
+      'html[data-silo-tv-nav="on"] :focus-visible {',
+      "  outline: 3px solid #fff !important;",
+      "  outline-offset: 2px !important;",
+      "}",
+    ].join("\n");
+    document.head?.appendChild(style);
+  }
+
+  function install() {
+    if (installed) return;
+    if (!looksLikeSilo()) return;
+    installed = true;
+    addFocusStyle();
+    document.documentElement.dataset.siloTvNav = "on";
+    window.addEventListener("keydown", passClosedPopupButton, true);
+    window.addEventListener("keydown", onKeyDownCapture, true);
+    window.addEventListener("keydown", onKeyDown);
+    window[NS] = {
+      get enabled() {
+        return enabled;
+      },
+      set enabled(value) {
+        enabled = Boolean(value);
+        document.documentElement.dataset.siloTvNav = enabled ? "on" : "off";
+      },
+      move,
+      back: goBack,
+      pickInDirection,
+      describe,
+      get gamepad() {
+        return { enabled: gamepadEnabled, connected: gamepadConnected };
+      },
+    };
+    installDebug();
+    startGamepad();
+    console.info("[silo-tvnav] enabled (F8 or ?tvnav=off to disable)");
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", install, { once: true });
+  } else {
+    install();
+  }
+})();

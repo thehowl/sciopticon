@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Silo TV navigation",
+  "version": "0.2.1",
+  "description": "Arrow-key spatial navigation and Back handling for the Silo web app on a Steam Deck or desktop browser.",
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "tvnav.js"
+      ],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    }
+  ]
+}
