@@ -6,7 +6,8 @@
     "test": "./with-display.sh node test-ui.mjs",
     "browser": "./start-browser.sh",
     "pad": "./pad.sh",
-    "pretest": "./silo/start.sh >/dev/null && ./ensure-pad.sh"
+    "pretest": "./silo/start.sh >/dev/null && ./ensure-pad.sh",
+    "test:electron": "./with-display.sh node test-electron.mjs"
   },
   "devDependencies": {
     "playwright": "1.66.0"

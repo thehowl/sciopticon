@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Silo Deck</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: Inter, system-ui, sans-serif;
+        background: #08080c;
+        color: #ededed;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background:
+          radial-gradient(ellipse at 50% -20%, rgba(75, 75, 190, 0.28), transparent 55%),
+          #08080c;
+      }
+      main {
+        width: min(560px, calc(100vw - 48px));
+      }
+      .mark {
+        width: 46px;
+        height: 46px;
+        border-radius: 14px;
+        display: grid;
+        place-items: center;
+        background: #ededed;
+        color: #08080c;
+        font-weight: 800;
+        font-size: 22px;
+        margin-bottom: 28px;
+      }
+      h1 { font-size: 34px; letter-spacing: -0.02em; margin: 0 0 10px; }
+      p { color: #a2a2b2; font-size: 16px; line-height: 1.55; margin: 0 0 28px; }
+      label { display: block; font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #8c8c9d; margin-bottom: 9px; }
+      input {
+        width: 100%;
+        font: inherit;
+        font-size: 18px;
+        padding: 15px 16px;
+        color: #ededed;
+        background: #111119;
+        border: 1px solid #30303d;
+        border-radius: 12px;
+        outline: none;
+      }
+      input:focus-visible, button:focus-visible {
+        outline: 3px solid #ffffff;
+        outline-offset: 2px;
+      }
+      .row { display: flex; gap: 12px; align-items: center; margin-top: 22px; }
+      button {
+        font: inherit;
+        font-size: 16px;
+        font-weight: 650;
+        color: #08080c;
+        background: #ededed;
+        border: 0;
+        border-radius: 11px;
+        padding: 14px 22px;
+        cursor: pointer;
+      }
+      button:disabled { opacity: 0.55; }
+      .hint { font-size: 13px; color: #77778a; margin-top: 18px; }
+      .error { color: #ff8f8f; font-size: 14px; min-height: 20px; margin-top: 14px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="mark">S</div>
+      <h1>Connect to Silo</h1>
+      <p>Enter the address of your Silo server. This is the normal web address, including http:// or https:// and the port if it has one.</p>
+      <form id="form">
+        <label for="server">Server address</label>
+        <input id="server" name="server" type="url" placeholder="https://silo.example.com" required autocomplete="url" />
+        <div class="row">
+          <button id="connect" type="submit">Connect</button>
+        </div>
+        <div id="error" class="error" role="alert"></div>
+      </form>
+      <p class="hint">You can change this later from the app.</p>
+    </main>
+    <script>
+      const form = document.getElementById("form");
+      const input = document.getElementById("server");
+      const button = document.getElementById("connect");
+      const error = document.getElementById("error");
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        button.disabled = true;
+        error.textContent = "";
+        try {
+          const result = await window.siloDeck.saveServer(input.value);
+          if (!result?.ok) {
+            error.textContent = result?.error ?? "Could not open that server.";
+            button.disabled = false;
+          }
+        } catch (cause) {
+          error.textContent = String(cause);
+          button.disabled = false;
+        }
+      });
+      window.addEventListener("load", () => input.focus());
+    </script>
+  </body>
+</html>

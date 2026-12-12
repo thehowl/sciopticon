@@ -1,0 +1,193 @@
+import { app, BrowserWindow, ipcMain, Menu, shell } from "electron";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SETUP_PAGE = path.join(__dirname, "setup.html");
+const CONFIG_NAME = "config.json";
+
+if (process.env.SILO_DECK_USER_DATA) {
+  app.setPath("userData", path.resolve(process.env.SILO_DECK_USER_DATA));
+}
+
+let mainWindow = null;
+let setupWindow = null;
+let serverUrl = null;
+let navSource = null;
+
+function configPath() {
+  return path.join(app.getPath("userData"), CONFIG_NAME);
+}
+
+function readConfig() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(configPath(), "utf8"));
+    if (typeof parsed.serverUrl === "string" && /^https?:\/\//i.test(parsed.serverUrl)) {
+      return parsed;
+    }
+  } catch {
+    // First run or a corrupt config: fall through to setup.
+  }
+  return {};
+}
+
+function writeConfig(patch) {
+  const current = readConfig();
+  const next = { ...current, ...patch };
+  fs.mkdirSync(path.dirname(configPath()), { recursive: true });
+  fs.writeFileSync(configPath(), `${JSON.stringify(next, null, 2)}\n`);
+}
+
+function validServerUrl(value) {
+  try {
+    const url = new URL(String(value).trim());
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function navPath() {
+  const development = path.resolve(__dirname, "../extension/tvnav.js");
+  if (fs.existsSync(development)) return development;
+  return path.join(process.resourcesPath, "extension", "tvnav.js");
+}
+
+function loadNavSource() {
+  if (!navSource) navSource = fs.readFileSync(navPath(), "utf8");
+  return navSource;
+}
+
+async function injectNavigation() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const current = mainWindow.webContents.getURL();
+  if (!serverUrl || !current.startsWith(serverUrl)) return;
+  try {
+    await mainWindow.webContents.executeJavaScript(loadNavSource(), true);
+  } catch (error) {
+    console.error("failed to inject navigation:", error);
+  }
+}
+
+function createMainWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    backgroundColor: "#000000",
+    autoHideMenuBar: true,
+    fullscreen: process.env.SILO_DECK_FULLSCREEN === "1",
+    title: "Silo Deck",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
+  });
+
+  mainWindow.webContents.on("did-finish-load", () => {
+    void injectNavigation();
+  });
+  mainWindow.webContents.on("did-navigate", () => {
+    void injectNavigation();
+  });
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url) && !url.startsWith(serverUrl ?? "\0")) {
+      void shell.openExternal(url);
+      return { action: "deny" };
+    }
+    return { action: "allow" };
+  });
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+  });
+}
+
+async function loadServer(url) {
+  const valid = validServerUrl(url);
+  if (!valid) throw new Error("Server URL must be http:// or https://");
+  serverUrl = valid;
+  writeConfig({ serverUrl: valid });
+  if (!mainWindow) createMainWindow();
+  await mainWindow.loadURL(serverUrl);
+}
+
+function showSetup() {
+  if (setupWindow) {
+    setupWindow.focus();
+    return;
+  }
+  setupWindow = new BrowserWindow({
+    width: 720,
+    height: 500,
+    resizable: false,
+    backgroundColor: "#08080c",
+    autoHideMenuBar: true,
+    title: "Silo Deck",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
+  });
+  setupWindow.loadFile(SETUP_PAGE);
+  setupWindow.on("closed", () => {
+    setupWindow = null;
+  });
+}
+
+app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+if (process.env.SILO_DECK_X11 === "1") {
+  app.commandLine.appendSwitch("ozone-platform", "x11");
+}
+if (process.env.SILO_DECK_DEBUG_PORT) {
+  app.commandLine.appendSwitch("remote-debugging-port", process.env.SILO_DECK_DEBUG_PORT);
+}
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+
+  app.whenReady().then(async () => {
+    Menu.setApplicationMenu(null);
+    ipcMain.handle("silo-deck:save-server", async (_event, value) => {
+      const valid = validServerUrl(value);
+      if (!valid) return { ok: false, error: "Enter an http:// or https:// server address." };
+      try {
+        if (setupWindow) {
+          setupWindow.close();
+          setupWindow = null;
+        }
+        await loadServer(valid);
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error: String(error) };
+      }
+    });
+    ipcMain.on("silo-deck:exit", () => app.quit());
+    ipcMain.on("silo-deck:open-setup", () => showSetup());
+
+    const configured = process.env.SILO_URL || readConfig().serverUrl;
+    if (configured) {
+      try {
+        await loadServer(configured);
+      } catch {
+        showSetup();
+      }
+    } else {
+      showSetup();
+    }
+  });
+
+  app.on("window-all-closed", () => app.quit());
+}

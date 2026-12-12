@@ -13,3 +13,6 @@ rig/silo/access_token
 rig/silo/refresh_token
 rig/silo/data/
 rig/media/
+app/node_modules/
+app/dist/
+rig/vm/

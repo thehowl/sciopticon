@@ -718,16 +718,23 @@
       "  outline: 3px solid #fff !important;",
       "  outline-offset: -3px !important;",
       "  border-radius: 18px;",
+      "  box-shadow: 0 0 0 1px rgba(0, 0, 0, .7), 0 12px 32px rgba(0, 0, 0, .45);",
+      "  transform: translateY(-2px) scale(1.02);",
+      "  transition: transform 140ms ease-out, box-shadow 140ms ease-out;",
+      "  z-index: 2;",
       "}",
       'html[data-silo-tv-nav="on"] .media-card :focus-visible,',
       'html[data-silo-tv-nav="on"] .media-card-longpress :focus-visible,',
       'html[data-silo-tv-nav="on"] [class~="group/card"] :focus-visible {',
       "  outline: none !important;",
       "}",
-      // Everything else keeps the strong ring.
+      // Everything else keeps the strong ring, with a dark halo so it reads
+      // over bright artwork and the player OSD.
       'html[data-silo-tv-nav="on"] :focus-visible {',
       "  outline: 3px solid #fff !important;",
       "  outline-offset: 2px !important;",
+      "  box-shadow: 0 0 0 4px rgba(0, 0, 0, .55);",
+      "  transition: outline-color 120ms ease-out, box-shadow 120ms ease-out;",
       "}",
     ].join("\n");
     document.head?.appendChild(style);
