@@ -6,7 +6,7 @@
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
-    "package": "electron-packager . silo-deck --platform=linux --arch=x64 --out=dist --overwrite --extra-resource=../extension --ignore=\"^/dist($|/)\""
+    "package": "./package.sh"
   },
   "devDependencies": {
     "@electron/packager": "^18.4.4",

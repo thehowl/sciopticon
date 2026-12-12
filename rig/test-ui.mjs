@@ -35,6 +35,13 @@ try {
   const tvnav = await page.evaluate(() => Boolean(window.__siloTvNav));
   check(results, tvnav, "extension active on the real Silo app");
   check(results, page.url().startsWith(SILO_URL), "logged in", page.url());
+  const homeFocus = await activeInfo(page);
+  check(
+    results,
+    homeFocus.card,
+    "home starts with a card focused",
+    JSON.stringify(homeFocus),
+  );
 
   await connectPad(page);
   const pad = await page.evaluate(() => window.__siloTvNav.gamepad);

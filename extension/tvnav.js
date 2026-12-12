@@ -83,6 +83,7 @@
   let gamepadConnected = false;
   let gamepadHeldDirection = null;
   let gamepadNextRepeat = 0;
+  let menuReturnFocus = null;
 
   /**
    * The index of the box to move to from `origin`, or -1 when nothing lies that
@@ -420,22 +421,44 @@
   }
 
   /**
-   * A title page has no focused control after the route change, so the first
-   * D-pad press would land on a star or favorite instead of Play. Focus Play
-   * once the page has rendered; leave focus alone if anything else already has it.
+   * Give a newly opened route a sensible starting focus. Home starts on the
+   * first card; a title page starts on Play. Without this the first D-pad press
+   * arrives with nothing focused and can land on a star, favorite or the
+   * sidebar instead of the primary action.
    */
-  function focusTitlePlay() {
-    if (!enabled || !window.location.pathname.startsWith("/item/")) return false;
+  function focusRoutePrimary() {
+    if (!enabled) return false;
+    const path = window.location.pathname;
+    if (path !== "/" && !path.startsWith("/item/")) return false;
     const active = document.activeElement;
     if (active instanceof HTMLElement && active !== document.body && active.isConnected) {
       return false;
     }
+
+    if (path.startsWith("/item/")) {
+      const scope = document.querySelector("main") ?? document;
+      const play = Array.from(scope.querySelectorAll(INTERACTIVE_SELECTOR))
+        .filter(isVisible)
+        .find((element) => /^play\b/i.test((element.textContent ?? "").trim()));
+      play?.focus({ preventScroll: true });
+      return Boolean(play);
+    }
+
     const scope = document.querySelector("main") ?? document;
-    const play = Array.from(scope.querySelectorAll(INTERACTIVE_SELECTOR))
+    const card = Array.from(scope.querySelectorAll(CARD_SELECTOR))
       .filter(isVisible)
-      .find((element) => /^play\b/i.test((element.textContent ?? "").trim()));
-    play?.focus({ preventScroll: true });
-    return Boolean(play);
+      .find((element) => {
+        const box = element.getBoundingClientRect();
+        return (
+          box.bottom > 0 &&
+          box.top < window.innerHeight &&
+          box.right > 0 &&
+          box.left < window.innerWidth
+        );
+      });
+    const target = card ? primaryFocusable(card) : null;
+    target?.focus({ preventScroll: true });
+    return Boolean(target);
   }
 
   function watchRouteFocus() {
@@ -447,8 +470,9 @@
         lastPath = path;
         attempts = 0;
       }
-      if (!path.startsWith("/item/") || attempts > 8) return;
-      if (focusTitlePlay()) attempts = 9;
+      if (path !== "/" && !path.startsWith("/item/")) return;
+      if (attempts > 12) return;
+      if (focusRoutePrimary()) attempts = 13;
       else attempts += 1;
     }, 250);
   }
@@ -458,7 +482,12 @@
   }
 
   function closeAppMenu() {
+    const target = menuReturnFocus;
+    menuReturnFocus = null;
     appMenu()?.remove();
+    if (target instanceof HTMLElement && target.isConnected) {
+      target.focus({ preventScroll: true });
+    }
     updateDebug("app menu: closed");
   }
 
@@ -468,6 +497,9 @@
       closeAppMenu();
       return true;
     }
+    const active = document.activeElement;
+    menuReturnFocus =
+      active instanceof HTMLElement && active !== document.body ? active : null;
     const overlay = document.createElement("div");
     overlay.id = "silo-deck-menu";
     overlay.setAttribute("role", "dialog");

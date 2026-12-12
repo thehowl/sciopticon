@@ -99,6 +99,9 @@ export async function dismissTour(page) {
 export async function connectPad(page) {
   await resetPad();
   await page.bringToFront();
+  // The app focuses a card on load; blur it so this A is only the gesture
+  // Chrome needs to expose the virtual gamepad, not an activation.
+  await page.evaluate(() => document.activeElement?.blur());
   await page.evaluate(() => navigator.getGamepads());
   await wait(900);
   await press("A");

@@ -57,6 +57,13 @@ try {
   check(results, await page.evaluate(() => Boolean(window.__siloTvNav)), "navigation injected in Electron");
   check(results, page.url().startsWith(SILO_URL), "Silo loaded in the app", page.url());
   await shot(page, "electron-home");
+  const homeFocus = await activeInfo(page);
+  check(
+    results,
+    homeFocus.card,
+    "home starts with a card focused in Electron",
+    JSON.stringify(homeFocus),
+  );
 
   await connectPad(page);
   const pad = await page.evaluate(() => window.__siloTvNav.gamepad);
@@ -116,6 +123,19 @@ try {
     JSON.stringify(beforeScroll) === JSON.stringify(afterScroll),
     "carousel stays put in Electron",
     `${JSON.stringify(beforeScroll)} -> ${JSON.stringify(afterScroll)}`,
+  );
+
+  const cardBeforeMenu = await activeInfo(page);
+  await press("START");
+  await page.waitForTimeout(500);
+  await press("B");
+  await page.waitForTimeout(500);
+  const cardAfterMenu = await activeInfo(page);
+  check(
+    results,
+    Boolean(cardAfterMenu.card) && cardAfterMenu.cardHref === cardBeforeMenu.cardHref,
+    "B closes the menu and restores card focus",
+    `${cardBeforeMenu.cardHref} -> ${cardAfterMenu.cardHref}`,
   );
 
   await press("A");
