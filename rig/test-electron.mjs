@@ -206,6 +206,22 @@ try {
       "A toggles playback in Electron",
       `${pausedBefore} -> ${pausedAfter}`,
     );
+    const buttonFocused = await page.evaluate(() => {
+      const button = document.querySelector(".hud-play-btn");
+      button?.focus();
+      return document.activeElement === button;
+    });
+    await press("A");
+    await wait(900);
+    const afterButton = await page.evaluate(() => document.querySelector("video")?.paused);
+    check(
+      results,
+      buttonFocused &&
+        typeof afterButton === "boolean" &&
+        afterButton !== pausedAfter,
+      "A toggles playback with the player button focused in Electron",
+      `focused=${buttonFocused} ${pausedAfter} -> ${afterButton}`,
+    );
     await shot(page, "electron-player");
     await press("B");
     await wait(1200);

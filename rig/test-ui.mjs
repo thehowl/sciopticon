@@ -171,6 +171,22 @@ try {
       "A toggles play/pause in the player",
       `${before} -> ${after}`,
     );
+    const buttonFocused = await page.evaluate(() => {
+      const button = document.querySelector(".hud-play-btn");
+      button?.focus();
+      return document.activeElement === button;
+    });
+    await press("A");
+    await wait(900);
+    const afterButton = await page.evaluate(() => document.querySelector("video")?.paused);
+    check(
+      results,
+      buttonFocused &&
+        typeof afterButton === "boolean" &&
+        afterButton !== after,
+      "A toggles play/pause with the player button focused",
+      `focused=${buttonFocused} ${after} -> ${afterButton}`,
+    );
     await shot(page, "ui-player");
 
     await press("B");

@@ -88,6 +88,11 @@ function createMainWindow() {
   });
 
   mainWindow.webContents.on("did-finish-load", () => {
+    // Start a fresh app launch at the top of Home; Chromium otherwise restores
+    // the scroll offset from the previous session.
+    void mainWindow.webContents
+      .executeJavaScript("window.scrollTo(0, 0)")
+      .catch(() => {});
     void injectNavigation();
   });
   mainWindow.webContents.on("did-navigate", () => {

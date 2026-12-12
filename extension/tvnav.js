@@ -370,7 +370,9 @@
     if (syntheticSpace) return;
     syntheticSpace = true;
     try {
-      const target = document.activeElement ?? document.body;
+      // Dispatch on the body: a synthetic Space on a focused <button> can also
+      // activate that button, toggling playback twice.
+      const target = document.body;
       const init = { key: " ", code: "Space", bubbles: true, cancelable: true };
       target.dispatchEvent(new KeyboardEvent("keydown", init));
       target.dispatchEvent(new KeyboardEvent("keyup", init));
@@ -719,9 +721,13 @@
   /** A: activate the focused control, or play/pause in the player. */
   function gamepadActivate() {
     const active = document.activeElement;
-    if (inPlayerRoute() && !playerUiOpen() && !activeIsClickable()) {
+    const playPause =
+      active instanceof HTMLElement &&
+      (active.classList.contains("hud-play-btn") ||
+        /^(play|pause)$/i.test(active.getAttribute("aria-label") ?? ""));
+    if (inPlayerRoute() && !playerUiOpen() && (!activeIsClickable() || playPause)) {
       togglePlayback();
-      updateDebug("pad A: play/pause");
+      updateDebug(playPause ? "pad A: play/pause button" : "pad A: play/pause");
       return;
     }
     if (active instanceof HTMLElement) {
