@@ -431,8 +431,14 @@
   function focusRoutePrimary() {
     if (!enabled) return false;
     const path = window.location.pathname;
-    if (path !== "/" && !path.startsWith("/item/")) return false;
+    if (path !== "/" && !path.startsWith("/item/") && !path.startsWith("/watch/")) return false;
     const active = document.activeElement;
+    if (path.startsWith("/watch/")) {
+      const play = document.querySelector(".hud-play-btn");
+      if (!(play instanceof HTMLElement) || !isVisible(play)) return false;
+      if (active !== play) play.focus({ preventScroll: true });
+      return true;
+    }
     if (active instanceof HTMLElement && active !== document.body && active.isConnected) {
       return false;
     }
@@ -472,7 +478,7 @@
         lastPath = path;
         attempts = 0;
       }
-      if (path !== "/" && !path.startsWith("/item/")) return;
+      if (path !== "/" && !path.startsWith("/item/") && !path.startsWith("/watch/")) return;
       if (attempts > 12) return;
       if (focusRoutePrimary()) attempts = 13;
       else attempts += 1;
