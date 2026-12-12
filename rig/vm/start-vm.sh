@@ -19,9 +19,20 @@ if ! curl -fsS --max-time 1 http://127.0.0.1:8092/steamos-recovery.zip >/dev/nul
 fi
 
 docker rm -f silo-steamos-vm >/dev/null 2>&1 || true
+PAD_ARGS=()
+if [[ -e /dev/input/event16 ]]; then
+  PAD_ARGS=(
+    --device /dev/input/event16
+    -e ARGUMENTS="-device virtio-input-host-pci,evdev=/dev/input/event16"
+  )
+else
+  echo "warning: /dev/input/event16 not found; the guest will have no passed-through pad" >&2
+fi
 docker run -d --name silo-steamos-vm \
   --device /dev/kvm \
   --device /dev/net/tun \
+  --device /dev/dri \
+  "${PAD_ARGS[@]}" \
   --cap-add NET_ADMIN \
   --add-host=host.docker.internal:host-gateway \
   -p 8006:8006 \
@@ -37,7 +48,8 @@ docker run -d --name silo-steamos-vm \
   -e DISPLAY=web \
   -e WEB_PORT=8006 \
   -e VGA=virtio \
-  -e GPU=N \
+  -e GPU=Y \
+  -e RENDERNODE=/dev/dri/renderD128 \
   -e USER_PORTS=2222:22 \
   -v "$DIR/qemu:/storage" \
   qemux/qemu:latest >/dev/null
