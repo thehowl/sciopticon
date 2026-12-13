@@ -54,10 +54,24 @@ try {
   await wait(300);
   const scrollsBefore = await viewportScrolls(page);
 
-  await axis("y", 0.9);
+  await axis("ry", 0.9);
   const focused = await activeInfo(page);
-  check(results, focused.card, "left stick down focuses a card", JSON.stringify(focused));
+  check(results, focused.card, "right stick down focuses a card", JSON.stringify(focused));
   await shot(page, "ui-home-focus");
+
+  const scrollBeforeLeftStick = await page.evaluate(() => window.scrollY);
+  const focusBeforeLeftStick = await activeInfo(page);
+  await axis("y", 0.9);
+  const scrollAfterLeftStick = await page.evaluate(() => window.scrollY);
+  const focusAfterLeftStick = await activeInfo(page);
+  check(
+    results,
+    scrollAfterLeftStick > scrollBeforeLeftStick &&
+      focusAfterLeftStick.cardHref === focusBeforeLeftStick.cardHref,
+    "left stick scrolls without moving focus",
+    `${scrollBeforeLeftStick} -> ${scrollAfterLeftStick}`,
+  );
+  await page.evaluate(() => window.scrollTo(0, 0));
 
   // Target a row that actually has two cards; the page also has single-card
   // rows, where left/right correctly stays put.
@@ -73,18 +87,18 @@ try {
   await wait(500);
   const first = await activeInfo(page);
   const scrollsBeforeRow = await viewportScrolls(page);
-  await axis("x", 0.9);
+  await axis("rx", 0.9);
   await wait(500);
   let right = await activeInfo(page);
   if (right.cardHref === first.cardHref) {
-    await axis("x", 0.9);
+    await axis("rx", 0.9);
     await wait(500);
     right = await activeInfo(page);
   }
   check(
     results,
     right.cardHref !== first.cardHref,
-    "left/right moves between cards",
+    "right stick moves between cards",
     `${first.cardLabel} (${first.cardHref}) -> ${right.cardLabel} (${right.cardHref})`,
   );
 
@@ -118,7 +132,7 @@ try {
     const before = await page.evaluate(() =>
       Boolean(document.activeElement?.closest(".star-rating")),
     );
-    await axis("y", 0.9);
+    await axis("ry", 0.9);
     const after = await page.evaluate(() =>
       Boolean(document.activeElement?.closest(".star-rating")),
     );

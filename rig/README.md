@@ -43,7 +43,8 @@ Each suite starts a fresh browser profile on Xvfb, logs in, connects the virtual
 pad, and checks:
 
 - extension active on the real Silo app and Home starts with a card focused;
-- left stick focus and card-to-card movement;
+- right stick focus and card-to-card movement;
+- left stick scrolls the page without moving focus;
 - carousel does not scroll while a card is focused;
 - A opens a title, the title page focuses Play, B goes back;
 - star rating is left with up/down;
@@ -100,13 +101,13 @@ The daemon is `gamepad.py`; control it with `pad.sh`:
 ./pad.sh state
 ```
 
-Current test mapping: left stick moves focus, A activates/plays/pauses, B goes
-back. The gamepad bridge ignores direct input while real keyboard events arrive,
-so a Steam Input keyboard layout still works and is not double-handled.
+Current test mapping: right stick moves focus, left stick scrolls, A
+activates/plays/pauses, B goes back. The gamepad bridge ignores direct input
+while real keyboard events arrive, so a Steam Input keyboard layout still works
+and is not double-handled.
 
-Chrome on Linux exposes a virtual Xbox pad's buttons and sticks, but not its hat
-D-pad; use the left stick in the rig. The extension also reads D-pad buttons
-12–15, which is what Steam's virtual pad presents on the Deck.
+The rig can send the D-pad as buttons 12–15, which is what Steam's virtual pad
+presents on the Deck; the Chrome Gamepad API sees those as directional buttons.
 
 ## Silo server lifecycle
 

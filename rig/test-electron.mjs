@@ -109,9 +109,23 @@ try {
     document.activeElement?.blur();
     window.scrollTo(0, 0);
   });
-  await axis("y", 0.9);
+  await axis("ry", 0.9);
   const focused = await activeInfo(page);
-  check(results, focused.card, "stick focuses a card in Electron", JSON.stringify(focused));
+  check(results, focused.card, "right stick focuses a card in Electron", JSON.stringify(focused));
+
+  const scrollBeforeLeftStick = await page.evaluate(() => window.scrollY);
+  const focusBeforeLeftStick = await activeInfo(page);
+  await axis("y", 0.9);
+  const scrollAfterLeftStick = await page.evaluate(() => window.scrollY);
+  const focusAfterLeftStick = await activeInfo(page);
+  check(
+    results,
+    scrollAfterLeftStick > scrollBeforeLeftStick &&
+      focusAfterLeftStick.cardHref === focusBeforeLeftStick.cardHref,
+    "left stick scrolls without moving focus in Electron",
+    `${scrollBeforeLeftStick} -> ${scrollAfterLeftStick}`,
+  );
+  await page.evaluate(() => window.scrollTo(0, 0));
 
   await page.evaluate(() => {
     const row = Array.from(document.querySelectorAll(".media-carousel")).find(
@@ -125,18 +139,18 @@ try {
   await wait(400);
   const first = await activeInfo(page);
   const beforeScroll = await viewportScrolls(page);
-  await axis("x", 0.9);
+  await axis("rx", 0.9);
   await wait(500);
   let right = await activeInfo(page);
   if (right.cardHref === first.cardHref) {
-    await axis("x", 0.9);
+    await axis("rx", 0.9);
     await wait(500);
     right = await activeInfo(page);
   }
   check(
     results,
     right.cardHref !== first.cardHref,
-    "stick moves card-to-card in Electron",
+    "right stick moves card-to-card in Electron",
     `${first.cardLabel} (${first.cardHref}) -> ${right.cardLabel} (${right.cardHref})`,
   );
   const afterScroll = await viewportScrolls(page);
@@ -195,7 +209,7 @@ try {
     const inStar = await page.evaluate(() =>
       Boolean(document.activeElement?.closest(".star-rating")),
     );
-    await axis("y", 0.9);
+    await axis("ry", 0.9);
     const leftStar = await page.evaluate(() =>
       Boolean(document.activeElement?.closest(".star-rating")),
     );

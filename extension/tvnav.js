@@ -64,6 +64,11 @@
   // How much a sideways miss costs against distance travelled, so the control
   // straight ahead wins over a nearer one off to the side.
   const SIDEWAYS_COST = 3;
+  // Analog scroll: left stick scrolls, right stick moves focus. The deadzone
+  // keeps a resting stick from drifting; the speeds are pixels per frame.
+  const SCROLL_DEADZONE = 0.18;
+  const SCROLL_SPEED_X = 14;
+  const SCROLL_SPEED_Y = 18;
 
   const KEY_DIRECTION = {
     ArrowUp: "up",
@@ -85,6 +90,11 @@
   let gamepadConnected = false;
   let gamepadHeldDirection = null;
   let gamepadNextRepeat = 0;
+  let leftSeekDirection = null;
+  let leftSeekNextRepeat = 0;
+  let scrollVelocityX = 0;
+  let scrollVelocityY = 0;
+  let scrollFrame = 0;
   let menuReturnFocus = null;
   let appMenuSelection = null;
   let playerMenuReturnFocus = null;
@@ -1089,6 +1099,68 @@
     updateDebug("pad B: back");
   }
 
+  function nearestScrollable(element, axis) {
+    const overflow = axis === "x" ? "overflowX" : "overflowY";
+    const size = axis === "x" ? "scrollWidth" : "scrollHeight";
+    const client = axis === "x" ? "clientWidth" : "clientHeight";
+    for (let node = element; node && node !== document.documentElement; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (
+        node[size] > node[client] + 1 &&
+        (style[overflow] === "auto" || style[overflow] === "scroll" || style[overflow] === "hidden")
+      ) {
+        return node;
+      }
+    }
+    return document.scrollingElement ?? document.documentElement;
+  }
+
+  function scrollContainerFor(axis) {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) return nearestScrollable(active, axis);
+    return document.scrollingElement ?? document.documentElement;
+  }
+
+  function scrollByAxis(axis, amount) {
+    if (!amount) return;
+    const target = scrollContainerFor(axis);
+    if (target === (document.scrollingElement ?? document.documentElement)) {
+      window.scrollBy(axis === "x" ? amount : 0, axis === "y" ? amount : 0);
+    } else if (axis === "x") {
+      target.scrollLeft += amount;
+    } else {
+      target.scrollTop += amount;
+    }
+  }
+
+  function analogScrollFrame() {
+    if (!scrollVelocityX && !scrollVelocityY) {
+      scrollFrame = 0;
+      return;
+    }
+    scrollByAxis("x", scrollVelocityX);
+    scrollByAxis("y", scrollVelocityY);
+    scrollFrame = window.requestAnimationFrame(analogScrollFrame);
+  }
+
+  function setScrollVelocity(x, y) {
+    scrollVelocityX = x;
+    scrollVelocityY = y;
+    if ((x || y) && !scrollFrame) {
+      scrollFrame = window.requestAnimationFrame(analogScrollFrame);
+    } else if (!x && !y && scrollFrame) {
+      window.cancelAnimationFrame(scrollFrame);
+      scrollFrame = 0;
+    }
+  }
+
+  function stickScroll(value) {
+    const magnitude = Math.abs(value);
+    if (magnitude <= SCROLL_DEADZONE) return 0;
+    const normalized = (magnitude - SCROLL_DEADZONE) / (1 - SCROLL_DEADZONE);
+    return Math.sign(value) * Math.pow(normalized, 1.5);
+  }
+
   function readGamepadDirection(pad) {
     const b = pad.buttons;
     if (b[12]?.pressed) return "up";
@@ -1102,8 +1174,9 @@
     if (hatY > 0.5) return "down";
     if (hatX < -0.5) return "left";
     if (hatX > 0.5) return "right";
-    const x = pad.axes[0] ?? 0;
-    const y = pad.axes[1] ?? 0;
+    // Right stick moves focus; left stick is handled by the scroll loop.
+    const x = pad.axes[2] ?? 0;
+    const y = pad.axes[3] ?? 0;
     if (Math.abs(x) > Math.abs(y) && Math.abs(x) > 0.55) return x < 0 ? "left" : "right";
     if (Math.abs(y) > 0.55) return y < 0 ? "up" : "down";
     return null;
@@ -1124,6 +1197,8 @@
     if (!pad) {
       releaseGamepadDirection();
       releaseGamepadButtons();
+      setScrollVelocity(0, 0);
+      leftSeekDirection = null;
       gamepadConnected = false;
       return;
     }
@@ -1132,6 +1207,8 @@
     if (!gamepadEnabled) {
       releaseGamepadDirection();
       releaseGamepadButtons();
+      setScrollVelocity(0, 0);
+      leftSeekDirection = null;
       return;
     }
 
@@ -1140,6 +1217,8 @@
     const now = performance.now();
     if (now - lastHumanKeyAt < 250) {
       releaseGamepadDirection();
+      setScrollVelocity(0, 0);
+      leftSeekDirection = null;
       return;
     }
 
@@ -1167,6 +1246,41 @@
     if (viewDown !== gamepadButtonsHeld.view) {
       gamepadButtonsHeld.view = viewDown;
       if (viewDown) togglePlayerMenu();
+    }
+
+    // Left stick scrolls. In the player, horizontal left stick seeks instead
+    // of trying to scroll the page behind the video.
+    const leftX = pad.axes[0] ?? 0;
+    const leftY = pad.axes[1] ?? 0;
+    const leftSeek =
+      inPlayerRoute() &&
+      !playerUiOpen() &&
+      Math.abs(leftX) > Math.abs(leftY) &&
+      Math.abs(leftX) > 0.55
+        ? leftX < 0
+          ? "left"
+          : "right"
+        : null;
+    if (leftSeek) {
+      setScrollVelocity(0, 0);
+      if (leftSeek !== leftSeekDirection) {
+        leftSeekDirection = leftSeek;
+        playerSkip(leftSeek);
+        leftSeekNextRepeat = now + 500;
+      } else if (now >= leftSeekNextRepeat) {
+        playerSkip(leftSeek);
+        leftSeekNextRepeat = now + 500;
+      }
+    } else {
+      leftSeekDirection = null;
+      if (inPlayerRoute() || modalOpen()) {
+        setScrollVelocity(0, 0);
+      } else {
+        setScrollVelocity(
+          stickScroll(leftX) * SCROLL_SPEED_X,
+          stickScroll(leftY) * SCROLL_SPEED_Y,
+        );
+      }
     }
 
     const direction = readGamepadDirection(pad);
@@ -1215,6 +1329,8 @@
       gamepadConnected = false;
       releaseGamepadDirection();
       releaseGamepadButtons();
+      setScrollVelocity(0, 0);
+      leftSeekDirection = null;
       updateDebug("gamepad disconnected");
     });
     setInterval(gamepadTick, 50);
@@ -1246,8 +1362,6 @@
       "  box-shadow: 0 0 0 1px rgba(0, 0, 0, .7);",
       "  pointer-events: none;",
       "}",
-      'html[data-silo-tv-nav="on"] { scroll-behavior: smooth; }',
-      'html[data-silo-tv-nav="on"] .embla__viewport { scroll-behavior: smooth; }',
       'html[data-silo-tv-nav="on"] .media-card :focus,',
       'html[data-silo-tv-nav="on"] .media-card-longpress :focus,',
       'html[data-silo-tv-nav="on"] [class~="group/card"] :focus {',

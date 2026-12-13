@@ -41,7 +41,8 @@ SteamOS Desktop Mode and under gamescope.
 
 | Control | Action |
 |---|---|
-| D-pad / left stick | Move focus by card or control; page and carousels scroll smoothly to follow |
+| D-pad / right stick | Move focus by card or control; page and carousels scroll smoothly to follow |
+| Left stick | Scroll the page; left/right over a card scrolls that carousel. In the player, horizontal left stick seeks |
 | D-pad left/right (player) | Back 10 seconds / forward 30 seconds |
 | A | Activate the focused item; play/pause in the player |
 | B | Back one page, close a dialog, or leave the player |
@@ -119,13 +120,16 @@ After the second Deck test:
 
 After the third round of feedback:
 
+- D-pad and right stick move focus; the left stick scrolls the page and the
+  focused carousel without moving focus;
 - page and carousel scrolling is smooth; pressing up/down at the first/last row
   scrolls the page to the top/bottom;
 - focus is visible for programmatic focus too (`:focus`, not `:focus-visible`),
   and title pages fall back to the first main control if Play is not ready;
 - the screen-reader “Skip to content” link and row “Explore all” links are not
   spatial stops;
-- D-pad left/right in the player seek back 10 / forward 30 seconds;
+- D-pad left/right in the player seek back 10 / forward 30 seconds; horizontal
+  left stick does the same in the player;
 - the View button (two-screens icon) opens a Player menu with Play/Pause, seek,
   audio, subtitles and Playback settings;
 - menu selection works during playback: A activates the selected menu item, and
