@@ -84,19 +84,36 @@ Screenshots: `../screenshots/steamos-gamescope-home.png`,
 
 ## Real Game Mode and Steam sign-in
 
-The installed Game Mode session starts Steam Big Picture, which needs a signed-in
-Steam account. The host's Steam config contains only the saved username
-(`dahhowl`); there is no `ConnectCache` token or `ssfn` sentry file to copy, so the
-VM cannot reuse the host session. Sign in on the VM with a QR code (Steam Mobile)
-or a Steam Guard code, then add the launcher as a non-Steam game:
+The app is in the VM's Steam library as **Silo Deck**, added through Steam's
+**Games → Add a Non-Steam Game** dialog, and it has a desktop entry.
 
-```bash
-steamos-add-to-steam /home/deck/apps/silo-deck-linux-x64/run-silo-deck.sh
-```
+Steam's QR sign-in works for the current session, but this VM does not persist
+the token across restarts: `config.vdf` has no `SteamLoginSecure`, and
+`loginusers.vdf` has only `AllowAutoLogin`. As a result, every Game Mode start
+shows the Deck first-run wizard again.
 
-Launch **Silo Deck** from Game Mode with a standard gamepad template. The Steam
-button still opens Steam's overlay; the app's Start menu is used to resume,
-change the server, or exit.
+The wizard's network step is blocked on this wired-only VM. SteamOS 3.8's
+`steamos-wifi-set-backend-privileged` stops NetworkManager and fails when no
+`phy0` exists
+([ValveSoftware/SteamOS#2514](https://github.com/ValveSoftware/SteamOS/issues/2514)).
+Both A/B slots were patched in the recovery chroot:
+
+- `set -euo pipefail` → `set -uo pipefail`;
+- the `iw phy phy0 interface add ...` line ends with `; true`.
+
+NetworkManager is active in Desktop Mode (`nmcli device status` shows
+`enp0s3 ... Wired connection 1`), but the OOBE network screen still lists no
+selectable network after switching to Game Mode. It appears to enumerate Wi-Fi
+only; a USB Wi-Fi adapter or a Steam session that survives into Game Mode is
+needed to pass this screen. `../screenshots/steamos-game-mode-oobe.png` records
+the blocker.
+
+Do not use `steamos-add-to-steam` in this VM: it starts a second Steam runtime
+and discarded the current login. Adding the launcher through Steam's own
+**Games → Add a Non-Steam Game** dialog works.
+
+The practical Game Mode validation remains the gamescope run above.
+
 
 ## Notes
 

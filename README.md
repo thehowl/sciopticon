@@ -134,19 +134,26 @@ The packaged app was tested on genuine SteamOS 3.8 in Desktop Mode and under
 - `gamescope -W 1280 -H 800 -f -- ./run-silo-deck.sh` opens the app fullscreen
   and the controller works: Start menu, card focus, A/B, resume dialog and
   playback.
-- The VM's installed SteamOS needs a Steam account before the real Game Mode
-  session can be reached. The local Steam config on the host has only the saved
-  username (`dahhowl`); it has no reusable login token or sentry file, so a
-  Steam Guard/QR approval is required on the VM. Until then, the gamescope run
-  is the Game Mode compositor validation.
-- On a normal Deck where Steam is already signed in, add the launcher to Steam
-  as a non-Steam game and launch it from Game Mode. Use a standard gamepad
-  template; the app reads the Gamepad API directly.
+- The app is in the VM's Steam library as a non-Steam game. The real Game Mode
+  first-run wizard still blocks on its network step: SteamOS 3.8 stops
+  NetworkManager on wired-only systems
+  ([SteamOS#2514](https://github.com/ValveSoftware/SteamOS/issues/2514)). Both
+  A/B slots were patched (`set -uo pipefail` and an `iw` guard), NetworkManager
+  is confirmed active in Desktop Mode, but the OOBE still lists no selectable
+  network. A USB Wi-Fi adapter or a Steam session that survives into Game Mode
+  is needed to pass it. The gamescope run above is the Game Mode compositor
+  validation.
+- Steam's QR session does not persist across restarts in this VM: `loginusers.vdf`
+  has `AllowAutoLogin`, but `config.vdf` has no `SteamLoginSecure`. On a normal
+  Deck where Steam is already signed in, add the launcher as a non-Steam game and
+  launch it from Game Mode. Use a standard gamepad template; the app reads the
+  Gamepad API directly.
 - Steam's overlay keeps the Steam button. The app's Start menu is the in-app
   resume/exit menu.
 
 Screenshots from the genuine SteamOS/gamescope run are in
-`rig/screenshots/steamos-gamescope-*.png` and `steamos-home-focus.png`.
+`rig/screenshots/steamos-gamescope-*.png`, `steamos-home-focus.png`,
+`steamos-desktop-icon.png` and `steamos-game-mode-oobe.png`.
 
 ## Troubleshooting
 
