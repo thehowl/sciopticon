@@ -206,8 +206,8 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/press":
                     name = str(body.get("button", "")).upper()
                     value = int(body.get("value", 1))
-                    if name in DPAD:
-                        set_dpad(name, value)
+                    if name.lower() in DPAD:
+                        set_dpad(name.lower(), value)
                     elif name in BUTTONS:
                         set_button(name, value)
                     else:

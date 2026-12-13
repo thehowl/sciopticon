@@ -56,7 +56,7 @@
     .map((selector) => `${selector}:not([tabindex="-1"])`)
     .join(",");
   const MODAL =
-    '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], dialog[open]';
+    '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"].player-menu-surface, .player-menu-surface, dialog[open]';
   const CLOSED_POPUP_BUTTON =
     'button[aria-expanded="false"][aria-haspopup], button[aria-expanded="false"][role="combobox"]';
   // The remote's Back button on webOS. Tizen and others send a key name.
@@ -79,11 +79,48 @@
   let debugEl = null;
   let syntheticSpace = false;
   let lastHumanKeyAt = 0;
+  let lastNavInputAt = 0;
+  let homeFocusAborted = false;
   let gamepadEnabled = true;
   let gamepadConnected = false;
   let gamepadHeldDirection = null;
   let gamepadNextRepeat = 0;
   let menuReturnFocus = null;
+  let appMenuSelection = null;
+  let playerMenuReturnFocus = null;
+  let playerMenuSelection = null;
+  let menuFocusTimer = null;
+  let edgeScrollTimer = null;
+
+  function cancelMenuFocusRestore() {
+    if (menuFocusTimer) {
+      window.clearTimeout(menuFocusTimer);
+      menuFocusTimer = null;
+    }
+  }
+
+  function cancelEdgeScroll() {
+    if (edgeScrollTimer) {
+      window.clearTimeout(edgeScrollTimer);
+      edgeScrollTimer = null;
+    }
+  }
+
+  /**
+   * Restore focus after the menu button press has been released. Focusing the
+   * old control immediately lets the same A press activate it (the player's
+   * back button, in particular) while the menu is being removed.
+   */
+  function restoreMenuFocus(target) {
+    cancelMenuFocusRestore();
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    menuFocusTimer = window.setTimeout(() => {
+      menuFocusTimer = null;
+      if (target instanceof HTMLElement && target.isConnected) {
+        target.focus({ preventScroll: true });
+      }
+    }, 350);
+  }
 
   /**
    * The index of the box to move to from `origin`, or -1 when nothing lies that
@@ -127,6 +164,28 @@
     return element.getClientRects().length > 0;
   }
 
+  /**
+   * The app's screen-reader-only "Skip to content" link is a real anchor, so it
+   * would otherwise become a spatial stop and steal focus from the cards.
+   */
+  function isSkipToContent(element) {
+    if (!(element instanceof Element)) return false;
+    if (
+      element.closest(
+        '[class~="sr-only"], [class~="visually-hidden"], [class~="screen-reader-only"]',
+      )
+    ) {
+      return true;
+    }
+    if (/^#(main|content|main-content)$/i.test(element.getAttribute("href") ?? "")) {
+      return true;
+    }
+    const label = (element.getAttribute("aria-label") || element.textContent || "")
+      .trim()
+      .toLowerCase();
+    return /^skip to (main )?content$/.test(label);
+  }
+
   function cardOf(element) {
     return element.closest(CARD_SELECTOR);
   }
@@ -145,10 +204,16 @@
   }
 
   // The row heading link wraps the <h2>; focusing it made the whole row look
-  // selected and it is redundant with "Explore all".
+  // selected and it is redundant with "Explore all". The "Explore all" link
+  // itself is also row chrome, not a card.
   function isRowTitle(element) {
+    if (!element.matches("a")) return false;
+    const label = (element.getAttribute("aria-label") || element.textContent || "")
+      .trim()
+      .replace(/\s+/g, " ");
     return Boolean(
-      element.matches("a") && element.closest(".media-carousel") && element.querySelector("h2"),
+      /^(explore|see) all\b/i.test(label) ||
+        (element.closest(".media-carousel") && element.querySelector("h2")),
     );
   }
 
@@ -200,7 +265,7 @@
     const seenCards = new Set();
     const units = [];
     for (const element of controls) {
-      if (isRowTitle(element) || isCarouselArrow(element)) continue;
+      if (isSkipToContent(element) || isRowTitle(element) || isCarouselArrow(element)) continue;
       const card = cardOf(element);
       if (card) {
         if (seenCards.has(card) || card === currentCard) continue;
@@ -225,12 +290,39 @@
     return index >= 0 ? units[index] : null;
   }
 
+  /**
+   * At the top or bottom of the main content there is no next spatial stop, so
+   * take the page itself to the edge instead of leaving the press unconsumed.
+   */
+  function scrollPageEdge(direction, active) {
+    if (direction !== "up" && direction !== "down") return false;
+    if (active && regionOf(active) !== "main") return false;
+    const scrolling = document.scrollingElement ?? document.documentElement;
+    const target = direction === "up" ? 0 : scrolling.scrollHeight;
+    window.scrollTo({ top: target, behavior: "smooth" });
+    // The app may run its own focus scroll just after this; re-assert the edge
+    // once the smooth scroll has had time to settle.
+    cancelEdgeScroll();
+    edgeScrollTimer = window.setTimeout(() => {
+      edgeScrollTimer = null;
+      if (Math.abs(window.scrollY - target) > 2) {
+        window.scrollTo({ top: target, behavior: "smooth" });
+      }
+    }, 450);
+    updateDebug(`scroll ${direction}: page edge`);
+    return true;
+  }
+
   function move(direction) {
     if (!enabled) return false;
-    const active =
+    lastNavInputAt = performance.now();
+    cancelEdgeScroll();
+    cancelMenuFocusRestore();
+    const rawActive =
       document.activeElement instanceof HTMLElement && document.activeElement !== document.body
         ? document.activeElement
         : null;
+    const active = rawActive && !isSkipToContent(rawActive) ? rawActive : null;
     if (keepsArrow(active, direction)) return false;
 
     const currentCard = active ? cardOf(active) : null;
@@ -245,7 +337,7 @@
 
     const scope = scopeFor();
     const units = buildUnits(scope, currentCard, active);
-    if (units.length === 0) return false;
+    if (units.length === 0) return scrollPageEdge(direction, active);
 
     let origin;
     let pool = units;
@@ -276,21 +368,37 @@
       }
     }
 
-    if (!pool.length) return false;
+    if (!pool.length) return scrollPageEdge(direction, active);
 
     // Prefer the current landmark (main content or sidebar) so a sideways press
     // does not ping-pong across the layout; fall back when nothing lies that way.
     const currentRegion = active ? regionOf(active) : null;
+    if (currentRegion === "main" && (direction === "up" || direction === "down")) {
+      const mainPool = pool.filter((unit) => regionOf(unit.el) === "main");
+      if (mainPool.length === 0) return scrollPageEdge(direction, active);
+      pool = mainPool;
+    }
+    if (currentRegion === "dialog") {
+      const dialogPool = pool.filter((unit) => regionOf(unit.el) === "dialog");
+      if (dialogPool.length === 0) return false;
+      pool = dialogPool;
+    }
     const sameRegion = currentRegion
       ? pool.filter((unit) => regionOf(unit.el) === currentRegion)
       : [];
     const preferred = sameRegion.length > 0 ? sameRegion : pool;
     let next = pick(origin, preferred, direction);
-    if (!next && preferred !== pool) next = pick(origin, pool, direction);
-    if (!next) return false;
+    if (
+      !next &&
+      preferred !== pool &&
+      (currentRegion !== "main" || direction === "left" || direction === "right")
+    ) {
+      next = pick(origin, pool, direction);
+    }
+    if (!next) return scrollPageEdge(direction, active);
 
     next.el.focus({ preventScroll: true });
-    next.el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    next.el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
     updateDebug(`move ${direction}: ${describe(next.el)}`);
     return true;
   }
@@ -347,7 +455,7 @@
   function playerUiOpen() {
     return Boolean(
       document.querySelector(
-        'dialog[open], [role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"][data-state="open"], [data-player-menu]',
+        'dialog[open], [role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"][data-state="open"], [data-player-menu], .player-menu-surface',
       ),
     );
   }
@@ -423,6 +531,33 @@
   }
 
   /**
+   * The first card in visual order on Home. DOM order is usually enough, but
+   * sorting by position keeps Continue Watching ahead of a later row when both
+   * render in the same tick.
+   */
+  function focusHomeCard() {
+    const scope = document.querySelector("main") ?? document;
+    const cards = Array.from(scope.querySelectorAll(CARD_SELECTOR))
+      .filter(isVisible)
+      .map((element) => ({ element, box: element.getBoundingClientRect() }))
+      .filter(({ box }) => box.width > 0 && box.height > 0)
+      .sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left);
+    const target = cards.length > 0 ? primaryFocusable(cards[0].element) : null;
+    if (target && target !== document.activeElement) {
+      target.focus({ preventScroll: true });
+      target.addEventListener(
+        "focusout",
+        (event) => {
+          if (!event.relatedTarget) homeFocusAborted = true;
+        },
+        { once: true },
+      );
+      target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    }
+    return target;
+  }
+
+  /**
    * Give a newly opened route a sensible starting focus. Home starts on the
    * first card; a title page starts on Play. Without this the first D-pad press
    * arrives with nothing focused and can land on a star, favorite or the
@@ -434,7 +569,11 @@
     if (path !== "/" && !path.startsWith("/item/") && !path.startsWith("/watch/")) return false;
     const active = document.activeElement;
     if (path.startsWith("/watch/")) {
-      const play = document.querySelector(".hud-play-btn");
+      const play =
+        document.querySelector(".hud-play-btn") ??
+        Array.from(document.querySelectorAll("button")).find((button) =>
+          /^(play|pause)$/i.test(button.getAttribute("aria-label") ?? ""),
+        );
       if (!(play instanceof HTMLElement) || !isVisible(play)) return false;
       if (active !== play) play.focus({ preventScroll: true });
       return true;
@@ -445,42 +584,69 @@
 
     if (path.startsWith("/item/")) {
       const scope = document.querySelector("main") ?? document;
-      const play = Array.from(scope.querySelectorAll(INTERACTIVE_SELECTOR))
+      const controls = Array.from(scope.querySelectorAll(INTERACTIVE_SELECTOR))
         .filter(isVisible)
-        .find((element) => /^play\b/i.test((element.textContent ?? "").trim()));
-      play?.focus({ preventScroll: true });
-      return Boolean(play);
+        .filter((element) => !isSkipToContent(element));
+      const play = controls.find((element) =>
+        /^play\b/i.test((element.textContent ?? "").trim()),
+      );
+      const target = play ?? controls.find((element) => element.matches("button, a[href]"));
+      target?.focus({ preventScroll: true });
+      return Boolean(target);
     }
 
-    const scope = document.querySelector("main") ?? document;
-    const card = Array.from(scope.querySelectorAll(CARD_SELECTOR))
-      .filter(isVisible)
-      .find((element) => {
-        const box = element.getBoundingClientRect();
-        return (
-          box.bottom > 0 &&
-          box.top < window.innerHeight &&
-          box.right > 0 &&
-          box.left < window.innerWidth
-        );
-      });
-    const target = card ? primaryFocusable(card) : null;
-    target?.focus({ preventScroll: true });
-    return Boolean(target);
+    return Boolean(focusHomeCard());
   }
 
   function watchRouteFocus() {
     let lastPath = window.location.pathname;
     let attempts = 0;
+    let homeFocusStart = performance.now();
+    let homeFocusUntil = homeFocusStart + 10000;
+    let homeFocusTarget = null;
+    let homeSettled = false;
     setInterval(() => {
+      const now = performance.now();
       const path = window.location.pathname;
       if (path !== lastPath) {
         lastPath = path;
         attempts = 0;
+        homeFocusStart = now;
+        homeFocusUntil = now + 10000;
+        homeFocusTarget = null;
+        homeSettled = false;
+        homeFocusAborted = false;
       }
-      if (path !== "/" && !path.startsWith("/item/") && !path.startsWith("/watch/")) return;
-      if (attempts > 12) return;
-      if (focusRoutePrimary()) attempts = 13;
+      if (path === "/") {
+        if (homeFocusAborted || now > homeFocusUntil || now - homeFocusStart < 700) return;
+        if (modalOpen()) return;
+        if (!homeSettled) {
+          window.scrollTo({ top: 0, behavior: "auto" });
+          homeSettled = true;
+          return;
+        }
+        const active = document.activeElement;
+        const usableActive =
+          active instanceof HTMLElement && active !== document.body && !isSkipToContent(active)
+            ? active
+            : null;
+        if (usableActive && usableActive !== homeFocusTarget) {
+          // Silo can autofocus its own first card before this route pass runs.
+          // Override that at launch, but not after the user has started moving.
+          const appAutoFocus =
+            Boolean(cardOf(usableActive)) && now - lastNavInputAt > 1200;
+          if (!appAutoFocus) {
+            homeFocusUntil = 0;
+            return;
+          }
+        }
+        const target = focusHomeCard();
+        if (target) homeFocusTarget = target;
+        return;
+      }
+      if (!path.startsWith("/item/") && !path.startsWith("/watch/")) return;
+      if (attempts > 24) return;
+      if (focusRoutePrimary()) attempts = 25;
       else attempts += 1;
     }, 250);
   }
@@ -492,10 +658,9 @@
   function closeAppMenu() {
     const target = menuReturnFocus;
     menuReturnFocus = null;
+    appMenuSelection = null;
     appMenu()?.remove();
-    if (target instanceof HTMLElement && target.isConnected) {
-      target.focus({ preventScroll: true });
-    }
+    restoreMenuFocus(target);
     updateDebug("app menu: closed");
   }
 
@@ -505,11 +670,14 @@
       closeAppMenu();
       return true;
     }
+    if (playerMenu()) closePlayerMenu();
+    cancelMenuFocusRestore();
     const active = document.activeElement;
     menuReturnFocus =
       active instanceof HTMLElement && active !== document.body ? active : null;
     const overlay = document.createElement("div");
     overlay.id = "silo-deck-menu";
+    overlay.className = "silo-deck-overlay";
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("data-state", "open");
     overlay.setAttribute("aria-label", "Silo Deck menu");
@@ -521,6 +689,11 @@
         <button type="button" data-action="setup">Change server</button>
         <button type="button" data-action="exit">Exit Silo</button>
       </div>`;
+    overlay.addEventListener("focusin", (event) => {
+      if (event.target instanceof HTMLElement && event.target.matches("button[data-action]")) {
+        appMenuSelection = event.target;
+      }
+    });
     overlay.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -541,8 +714,128 @@
       }
     });
     document.body.appendChild(overlay);
-    overlay.querySelector('button[data-action="resume"]')?.focus();
+    const resume = overlay.querySelector('button[data-action="resume"]');
+    resume?.focus();
+    appMenuSelection = resume;
     updateDebug("app menu: opened");
+    return true;
+  }
+
+  function playerMenu() {
+    return document.getElementById("silo-deck-player-menu");
+  }
+
+  function closePlayerMenu() {
+    const target = playerMenuReturnFocus;
+    playerMenuReturnFocus = null;
+    playerMenuSelection = null;
+    playerMenu()?.remove();
+    restoreMenuFocus(target);
+    updateDebug("player menu: closed");
+  }
+
+  function clickPlayerControl(pattern) {
+    cancelMenuFocusRestore();
+    const find = () =>
+      Array.from(document.querySelectorAll("button")).find((candidate) => {
+        const label = (candidate.getAttribute("aria-label") || candidate.textContent || "")
+          .trim()
+          .replace(/\s+/g, " ");
+        return pattern.test(label);
+      });
+    const button = find();
+    if (!button) return false;
+    const surface = document.querySelector(".player-hud, video");
+    if (surface) {
+      const point = { bubbles: true, clientX: window.innerWidth / 2, clientY: window.innerHeight / 2 };
+      surface.dispatchEvent(new MouseEvent("mousemove", point));
+      surface.dispatchEvent(new PointerEvent("pointermove", point));
+    }
+    button.click();
+    // The OSD may still be fading in; retry once if no app player panel opened.
+    window.setTimeout(() => {
+      if (document.querySelector(".player-menu-surface")) return;
+      const retry = find();
+      if (retry?.isConnected) retry.click();
+    }, 300);
+    return true;
+  }
+
+  function togglePlayerMenu() {
+    if (!inPlayerRoute()) return false;
+    if (playerMenu()) {
+      closePlayerMenu();
+      return true;
+    }
+    if (appMenu()) closeAppMenu();
+    cancelMenuFocusRestore();
+    const active = document.activeElement;
+    playerMenuReturnFocus =
+      active instanceof HTMLElement && active !== document.body ? active : null;
+    const overlay = document.createElement("div");
+    overlay.id = "silo-deck-player-menu";
+    overlay.className = "silo-deck-overlay";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("data-state", "open");
+    overlay.setAttribute("aria-label", "Player settings");
+    overlay.innerHTML = `
+      <div class="silo-deck-menu-panel">
+        <h2>Player</h2>
+        <p>Playback, seeking and track settings.</p>
+        <button type="button" data-player-action="toggle">Play / Pause</button>
+        <button type="button" data-player-action="back">Back 10 seconds</button>
+        <button type="button" data-player-action="forward">Forward 30 seconds</button>
+        <button type="button" data-player-action="audio">Audio tracks</button>
+        <button type="button" data-player-action="subs">Subtitles</button>
+        <button type="button" data-player-action="settings">Playback settings</button>
+        <button type="button" data-player-action="close">Close</button>
+      </div>`;
+    overlay.addEventListener("focusin", (event) => {
+      if (
+        event.target instanceof HTMLElement &&
+        event.target.matches("button[data-player-action]")
+      ) {
+        playerMenuSelection = event.target;
+      }
+    });
+    overlay.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      closePlayerMenu();
+    });
+    overlay.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const button = event.target.closest?.("button[data-player-action]");
+      if (!button) return;
+      const action = button.dataset.playerAction;
+      if (action === "toggle") {
+        togglePlayback();
+        closePlayerMenu();
+      } else if (action === "back") {
+        playerSkip("left");
+        closePlayerMenu();
+      } else if (action === "forward") {
+        playerSkip("right");
+        closePlayerMenu();
+      } else if (action === "audio") {
+        closePlayerMenu();
+        window.setTimeout(() => clickPlayerControl(/^Audio tracks/i), 50);
+      } else if (action === "subs") {
+        closePlayerMenu();
+        window.setTimeout(() => clickPlayerControl(/^Subtitles/i), 50);
+      } else if (action === "settings") {
+        closePlayerMenu();
+        window.setTimeout(() => clickPlayerControl(/^Playback settings/i), 50);
+      } else if (action === "close") {
+        closePlayerMenu();
+      }
+    });
+    document.body.appendChild(overlay);
+    const first = overlay.querySelector("button[data-player-action]");
+    first?.focus();
+    playerMenuSelection = first;
+    updateDebug("player menu: opened");
     return true;
   }
 
@@ -550,12 +843,20 @@
     if (inBack) return;
     inBack = true;
     try {
+      if (playerMenu()) {
+        closePlayerMenu();
+        return;
+      }
+      if (appMenu()) {
+        closeAppMenu();
+        return;
+      }
       const nativeDialog = document.querySelector("dialog[open]");
       if (nativeDialog) {
         nativeDialog.close();
         return;
       }
-      const hadModal = modalOpen();
+      const hadModal = modalOpen() || playerUiOpen();
       const target = document.activeElement ?? document.body;
       const unclaimed = target.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
@@ -595,6 +896,13 @@
     }
 
     if (!enabled) return;
+
+    // Close our own menus before treating Escape as page navigation.
+    if (event.key === "Escape" && (appMenu() || playerMenu())) {
+      event.preventDefault();
+      goBack();
+      return;
+    }
 
     // Let the browser close a native modal dialog with its own Escape default.
     if (event.key === "Escape" && document.querySelector("dialog[open]")) return;
@@ -697,7 +1005,7 @@
     left: ["ArrowLeft", "ArrowLeft"],
     right: ["ArrowRight", "ArrowRight"],
   };
-  const gamepadButtonsHeld = { 0: false, 1: false, start: false };
+  const gamepadButtonsHeld = { 0: false, 1: false, start: false, view: false };
 
   function gamepadKey(key, code, down) {
     const target = document.activeElement ?? document.body;
@@ -722,10 +1030,27 @@
     gamepadButtonsHeld[0] = false;
     gamepadButtonsHeld[1] = false;
     gamepadButtonsHeld.start = false;
+    gamepadButtonsHeld.view = false;
   }
 
   /** A: activate the focused control, or play/pause in the player. */
   function gamepadActivate() {
+    cancelMenuFocusRestore();
+    const overlay = playerMenu() ?? appMenu();
+    if (overlay) {
+      const selected =
+        overlay === playerMenu() ? playerMenuSelection : appMenuSelection;
+      const target =
+        selected instanceof HTMLElement && selected.isConnected && overlay.contains(selected)
+          ? selected
+          : overlay.querySelector("button");
+      if (target) {
+        target.focus();
+        target.click();
+        updateDebug(`pad A: menu ${describe(target)}`);
+        return;
+      }
+    }
     const active = document.activeElement;
     const playPauseLabel = (
       active instanceof HTMLElement
@@ -784,6 +1109,15 @@
     return null;
   }
 
+  /** Left/right in the player seeks with the same shortcuts as the OSD buttons. */
+  function playerSkip(direction) {
+    const key = direction === "left" ? "ArrowLeft" : "ArrowRight";
+    const init = { key, code: key, bubbles: true, cancelable: true };
+    document.body.dispatchEvent(new KeyboardEvent("keydown", init));
+    document.body.dispatchEvent(new KeyboardEvent("keyup", init));
+    updateDebug(`pad ${direction}: seek`);
+  }
+
   function gamepadTick() {
     const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
     const pad = pads.find((candidate) => candidate && candidate.connected) ?? null;
@@ -827,7 +1161,32 @@
       if (startDown) toggleAppMenu();
     }
 
+    // The Deck's View button (two-screens icon) opens the player settings menu.
+    // Chrome reports the rig's BTN_SELECT as 16; a standard Xbox/Deck pad uses 8.
+    const viewDown = Boolean(pad.buttons[8]?.pressed || pad.buttons[16]?.pressed);
+    if (viewDown !== gamepadButtonsHeld.view) {
+      gamepadButtonsHeld.view = viewDown;
+      if (viewDown) togglePlayerMenu();
+    }
+
     const direction = readGamepadDirection(pad);
+    const seeking =
+      inPlayerRoute() &&
+      !playerUiOpen() &&
+      (direction === "left" || direction === "right");
+    if (seeking) {
+      if (direction !== gamepadHeldDirection) {
+        releaseGamepadDirection();
+        playerSkip(direction);
+        gamepadHeldDirection = direction;
+        gamepadNextRepeat = now + 500;
+      } else if (now >= gamepadNextRepeat) {
+        playerSkip(direction);
+        gamepadNextRepeat = now + 500;
+      }
+      return;
+    }
+
     if (direction !== gamepadHeldDirection) {
       releaseGamepadDirection();
       if (direction) {
@@ -887,40 +1246,46 @@
       "  box-shadow: 0 0 0 1px rgba(0, 0, 0, .7);",
       "  pointer-events: none;",
       "}",
-      'html[data-silo-tv-nav="on"] .media-card :focus-visible,',
-      'html[data-silo-tv-nav="on"] .media-card-longpress :focus-visible,',
-      'html[data-silo-tv-nav="on"] [class~="group/card"] :focus-visible {',
+      'html[data-silo-tv-nav="on"] { scroll-behavior: smooth; }',
+      'html[data-silo-tv-nav="on"] .embla__viewport { scroll-behavior: smooth; }',
+      'html[data-silo-tv-nav="on"] .media-card :focus,',
+      'html[data-silo-tv-nav="on"] .media-card-longpress :focus,',
+      'html[data-silo-tv-nav="on"] [class~="group/card"] :focus {',
       "  outline: none !important;",
       "}",
       // Everything else keeps the strong ring, with a dark halo so it reads
-      // over bright artwork and the player OSD.
-      'html[data-silo-tv-nav="on"] :focus-visible {',
+      // over bright artwork and the player OSD. Use :focus, not :focus-visible:
+      // route focus and gamepad focus are programmatic, and the Deck may not
+      // classify them as keyboard focus.
+      'html[data-silo-tv-nav="on"] :focus:not(body):not(html) {',
       "  outline: 3px solid #fff !important;",
       "  outline-offset: 2px !important;",
       "  box-shadow: 0 0 0 4px rgba(0, 0, 0, .55);",
       "  transition: outline-color 120ms ease-out, box-shadow 120ms ease-out;",
       "}",
-      '#silo-deck-menu {',
+      ".silo-deck-overlay {",
       "  position: fixed; inset: 0; z-index: 2147483000;",
       "  display: grid; place-items: center;",
       "  background: rgba(0, 0, 0, .72); backdrop-filter: blur(10px);",
       "}",
-      "#silo-deck-menu .silo-deck-menu-panel {",
+      ".silo-deck-overlay .silo-deck-menu-panel {",
       "  width: min(390px, calc(100vw - 48px));",
+      "  max-height: calc(100vh - 48px); overflow-y: auto;",
       "  padding: 26px; border: 1px solid rgba(255,255,255,.14);",
       "  border-radius: 18px; background: #15151d;",
       "  box-shadow: 0 28px 80px rgba(0,0,0,.6);",
       "}",
-      "#silo-deck-menu h2 { margin: 0 0 8px; font-size: 28px; font-weight: 700; }",
-      "#silo-deck-menu p { margin: 0 0 22px; color: #a2a2b2; line-height: 1.5; font-size: 15px; }",
-      "#silo-deck-menu button {",
+      ".silo-deck-overlay h2 { margin: 0 0 8px; font-size: 28px; font-weight: 700; }",
+      ".silo-deck-overlay p { margin: 0 0 22px; color: #a2a2b2; line-height: 1.5; font-size: 15px; }",
+      ".silo-deck-overlay button {",
       "  display: block; width: 100%; margin-top: 10px; padding: 14px 16px;",
       "  border: 1px solid rgba(255,255,255,.14); border-radius: 11px;",
       "  background: #20202b; color: #ededed; font: inherit; font-size: 16px;",
       "  font-weight: 600; text-align: left;",
       "}",
-      "#silo-deck-menu button[data-action=exit] { color: #ff9b9b; }",
-      "#silo-deck-menu button:focus-visible {",
+      ".silo-deck-overlay button[data-action=exit] { color: #ff9b9b; }",
+      ".silo-deck-overlay button[data-player-action=close] { color: #ff9b9b; }",
+      ".silo-deck-overlay button:focus {",
       "  outline: 3px solid #fff !important; outline-offset: 2px !important;",
       "  background: #fff; color: #08080c !important;",
       "}",
@@ -934,6 +1299,13 @@
     installed = true;
     addFocusStyle();
     document.documentElement.dataset.siloTvNav = "on";
+    document.addEventListener(
+      "focusout",
+      (event) => {
+        if (!event.relatedTarget) homeFocusAborted = true;
+      },
+      true,
+    );
     window.addEventListener("keydown", passClosedPopupButton, true);
     window.addEventListener("keydown", onKeyDownCapture, true);
     window.addEventListener("keydown", onKeyDown);
@@ -949,6 +1321,7 @@
       back: goBack,
       pickInDirection,
       describe,
+      focusables: () => buildUnits(document, null, null).map((unit) => describe(unit.el)),
       get gamepad() {
         return { enabled: gamepadEnabled, connected: gamepadConnected };
       },

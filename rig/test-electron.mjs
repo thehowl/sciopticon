@@ -57,6 +57,13 @@ try {
   check(results, await page.evaluate(() => Boolean(window.__siloTvNav)), "navigation injected in Electron");
   check(results, page.url().startsWith(SILO_URL), "Silo loaded in the app", page.url());
   await shot(page, "electron-home");
+  const focusables = await page.evaluate(() => window.__siloTvNav.focusables());
+  check(
+    results,
+    !focusables.some((label) => /skip to content/i.test(label)),
+    "skip to content is not a spatial stop",
+    JSON.stringify(focusables.slice(0, 8)),
+  );
   const homeFocus = await activeInfo(page);
   check(
     results,
@@ -64,6 +71,21 @@ try {
     "home starts with a card focused in Electron",
     JSON.stringify(homeFocus),
   );
+
+  await page.evaluate(() => {
+    const card = document.querySelector(
+      '.media-card a[href*="/item/"], .media-card-longpress a[href*="/item/"]',
+    );
+    card?.focus({ preventScroll: true });
+  });
+  await wait(500);
+  await page.evaluate(() => window.scrollTo(0, 500));
+  await wait(300);
+  await page.evaluate(() => window.__siloTvNav.move("up"));
+  await wait(1200);
+  const scrolledTop = await page.evaluate(() => window.scrollY);
+  check(results, scrolledTop < 20, "up at the top row scrolls the page to the top", String(scrolledTop));
+  await page.evaluate(() => window.scrollTo(0, 0));
 
   await connectPad(page);
   const pad = await page.evaluate(() => window.__siloTvNav.gamepad);
@@ -149,6 +171,22 @@ try {
     "title page focuses Play in Electron",
     JSON.stringify(detailFocus),
   );
+  const detailOutline = await page.evaluate(() => {
+    const element = document.activeElement;
+    const style = element ? getComputedStyle(element) : null;
+    return {
+      tag: element?.tagName ?? "",
+      text: (element?.textContent ?? "").trim().slice(0, 30),
+      width: style?.outlineWidth ?? "",
+      style: style?.outlineStyle ?? "",
+    };
+  });
+  check(
+    results,
+    detailOutline.style !== "none" && parseFloat(detailOutline.width) >= 2,
+    "focused title control has a visible outline",
+    JSON.stringify(detailOutline),
+  );
 
   if (await page.locator(".star-rating [role=radio]").count()) {
     await page.evaluate(() =>
@@ -195,16 +233,41 @@ try {
       "player video is present in Electron",
       page.url(),
     );
+
+    await page.evaluate(() => {
+      const video = document.querySelector("video");
+      if (video) {
+        video.pause();
+        video.currentTime = 12;
+      }
+    });
+    await wait(300);
+    const seekStart = await page.evaluate(() => document.querySelector("video")?.currentTime);
+    await press("LEFT");
+    await wait(700);
+    const afterBack = await page.evaluate(() => document.querySelector("video")?.currentTime);
+    check(
+      results,
+      typeof seekStart === "number" &&
+        typeof afterBack === "number" &&
+        afterBack < seekStart - 5,
+      "D-pad left seeks back in the player",
+      `${seekStart} -> ${afterBack}`,
+    );
+
+    const pausedBeforeToggle = await page.evaluate(
+      () => document.querySelector("video")?.paused,
+    );
     await press("A");
     await wait(900);
     const pausedAfter = await page.evaluate(() => document.querySelector("video")?.paused);
     check(
       results,
-      typeof pausedBefore === "boolean" &&
+      typeof pausedBeforeToggle === "boolean" &&
         typeof pausedAfter === "boolean" &&
-        pausedBefore !== pausedAfter,
+        pausedBeforeToggle !== pausedAfter,
       "A toggles playback in Electron",
-      `${pausedBefore} -> ${pausedAfter}`,
+      `${pausedBeforeToggle} -> ${pausedAfter}`,
     );
     const buttonFocused = await page.evaluate(() => {
       const button = document.querySelector(".hud-play-btn");
@@ -223,6 +286,95 @@ try {
       `focused=${buttonFocused} ${pausedAfter} -> ${afterButton}`,
     );
     await shot(page, "electron-player");
+    await page.evaluate(() => document.querySelector("video")?.pause());
+
+    await press("BACK");
+    await wait(500);
+    check(results, Boolean(await page.$("#silo-deck-player-menu")), "View opens the player menu");
+    const playerMenuFocus = await activeInfo(page);
+    check(
+      results,
+      /play\s*\/\s*pause/i.test(playerMenuFocus.text),
+      "player menu focuses Play/Pause",
+      JSON.stringify(playerMenuFocus),
+    );
+    await press("A");
+    await wait(700);
+    check(results, !(await page.$("#silo-deck-player-menu")), "A activates the player menu");
+
+    await press("BACK");
+    await wait(500);
+    check(results, Boolean(await page.$("#silo-deck-player-menu")), "View reopens the player menu");
+    await press("B");
+    await wait(600);
+    check(results, !(await page.$("#silo-deck-player-menu")), "B closes the player menu");
+
+    await press("BACK");
+    await wait(500);
+    for (let i = 0; i < 5; i += 1) {
+      await page.keyboard.press("ArrowDown");
+      await wait(120);
+    }
+    const settingsFocus = await activeInfo(page);
+    check(
+      results,
+      /playback settings/i.test(settingsFocus.text),
+      "player menu reaches Playback settings",
+      JSON.stringify(settingsFocus),
+    );
+    await press("A");
+    await wait(800);
+    check(
+      results,
+      Boolean(await page.$('[role="menu"]')),
+      "Playback settings opens the app player menu",
+    );
+    await press("B");
+    await wait(600);
+    check(results, !(await page.$('[role="menu"]')), "B closes the app player menu");
+
+    await press("START");
+    await wait(500);
+    check(results, Boolean(await page.$("#silo-deck-menu")), "Start opens the app menu in the player");
+    await press("A");
+    await wait(700);
+    check(
+      results,
+      !(await page.$("#silo-deck-menu")),
+      "A activates the app menu in the player",
+    );
+    await press("START");
+    await wait(500);
+    check(
+      results,
+      Boolean(await page.$("#silo-deck-menu")),
+      "Start reopens the app menu in the player",
+    );
+    await press("B");
+    await wait(600);
+    check(results, !(await page.$("#silo-deck-menu")), "B closes the app menu in the player");
+
+    await page.evaluate(() => {
+      const video = document.querySelector("video");
+      if (video) {
+        video.pause();
+        video.currentTime = 2;
+      }
+    });
+    await wait(300);
+    const forwardStart = await page.evaluate(() => document.querySelector("video")?.currentTime);
+    await press("RIGHT");
+    await wait(700);
+    const afterForward = await page.evaluate(() => document.querySelector("video")?.currentTime);
+    check(
+      results,
+      typeof forwardStart === "number" &&
+        typeof afterForward === "number" &&
+        afterForward > forwardStart + 5,
+      "D-pad right seeks forward in the player",
+      `${forwardStart} -> ${afterForward}`,
+    );
+
     await press("B");
     await wait(1200);
     check(results, !page.url().includes("/watch/"), "B leaves the player in Electron", page.url());

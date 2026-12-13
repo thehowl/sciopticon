@@ -41,10 +41,12 @@ SteamOS Desktop Mode and under gamescope.
 
 | Control | Action |
 |---|---|
-| D-pad / left stick | Move focus by card or control |
+| D-pad / left stick | Move focus by card or control; page and carousels scroll smoothly to follow |
+| D-pad left/right (player) | Back 10 seconds / forward 30 seconds |
 | A | Activate the focused item; play/pause in the player |
 | B | Back one page, close a dialog, or leave the player |
 | Start / Menu | Open the Silo Deck menu (Resume, Change server, Exit) |
+| View (two-screens button) | Open the player menu (Play/Pause, seek, audio, subtitles, playback settings) |
 | F8 | Toggle navigation |
 | F9 | Toggle the gamepad bridge |
 | F10 | Open the app menu |
@@ -114,6 +116,21 @@ After the second Deck test:
   focused; Enter still activates a focused control;
 - with the player's Play/Pause control focused, A uses the player's shortcut
   instead of a synthetic click, so a state change cannot swallow the press.
+
+After the third round of feedback:
+
+- page and carousel scrolling is smooth; pressing up/down at the first/last row
+  scrolls the page to the top/bottom;
+- focus is visible for programmatic focus too (`:focus`, not `:focus-visible`),
+  and title pages fall back to the first main control if Play is not ready;
+- the screen-reader “Skip to content” link and row “Explore all” links are not
+  spatial stops;
+- D-pad left/right in the player seek back 10 / forward 30 seconds;
+- the View button (two-screens icon) opens a Player menu with Play/Pause, seek,
+  audio, subtitles and Playback settings;
+- menu selection works during playback: A activates the selected menu item, and
+  focus restoration is delayed so the same press cannot activate the control
+  behind the menu.
 
 ## Legacy Chrome path
 
