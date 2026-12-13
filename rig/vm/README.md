@@ -103,10 +103,11 @@ Both A/B slots were patched in the recovery chroot:
 
 NetworkManager is active in Desktop Mode (`nmcli device status` shows
 `enp0s3 ... Wired connection 1`), but the OOBE network screen still lists no
-selectable network after switching to Game Mode. It appears to enumerate Wi-Fi
-only; a USB Wi-Fi adapter or a Steam session that survives into Game Mode is
-needed to pass this screen. `../screenshots/steamos-game-mode-oobe.png` records
-the blocker.
+selectable network after switching to Game Mode. A virtual `mac80211_hwsim`
+radio (`modprobe mac80211_hwsim radios=1`) was also inserted into the active
+slot's helper; the OOBE still enumerated nothing. It appears to require a real
+Wi-Fi adapter or a Steam session that survives into Game Mode.
+`../screenshots/steamos-game-mode-oobe.png` records the blocker.
 
 Do not use `steamos-add-to-steam` in this VM: it starts a second Steam runtime
 and discarded the current login. Adding the launcher through Steam's own

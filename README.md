@@ -138,11 +138,11 @@ The packaged app was tested on genuine SteamOS 3.8 in Desktop Mode and under
   first-run wizard still blocks on its network step: SteamOS 3.8 stops
   NetworkManager on wired-only systems
   ([SteamOS#2514](https://github.com/ValveSoftware/SteamOS/issues/2514)). Both
-  A/B slots were patched (`set -uo pipefail` and an `iw` guard), NetworkManager
-  is confirmed active in Desktop Mode, but the OOBE still lists no selectable
-  network. A USB Wi-Fi adapter or a Steam session that survives into Game Mode
-  is needed to pass it. The gamescope run above is the Game Mode compositor
-  validation.
+  A/B slots were patched (`set -uo pipefail`, an `iw` guard and a virtual
+  `mac80211_hwsim` radio), NetworkManager is confirmed active in Desktop Mode,
+  but the OOBE still lists no selectable network. A USB Wi-Fi adapter or a Steam
+  session that survives into Game Mode is needed to pass it. The gamescope run
+  above is the Game Mode compositor validation.
 - Steam's QR session does not persist across restarts in this VM: `loginusers.vdf`
   has `AllowAutoLogin`, but `config.vdf` has no `SteamLoginSecure`. On a normal
   Deck where Steam is already signed in, add the launcher as a non-Steam game and
