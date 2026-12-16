@@ -1,0 +1,111 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  release:
+    runs-on: hetzner
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build Linux package
+        working-directory: app
+        run: |
+          npm ci
+          npm run package
+
+      - name: Publish Forgejo release
+        env:
+          FORGEJO_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          TAG="${REF#refs/tags/}"
+          VERSION="${TAG#v}"
+          if [ "$TAG" = "$REF" ] || [ -z "$VERSION" ] || [ "$TAG" = "$VERSION" ]; then
+            echo "Expected a v* tag, got $REF" >&2
+            exit 1
+          fi
+          if [ -z "${FORGEJO_TOKEN:-}" ]; then
+            echo "Forgejo Actions token is empty" >&2
+            exit 1
+          fi
+
+          PKG_DIR="app/dist/sciopticon-linux-x64"
+          test -x "$PKG_DIR/sciopticon"
+          test -f "$PKG_DIR/resources/extension/tvnav.js"
+          test -f "$PKG_DIR/run-sciopticon.sh"
+
+          rm -rf release
+          mkdir -p release
+          ASSET="sciopticon-${VERSION}-linux-x64.tar.gz"
+          tar -czf "release/$ASSET" -C app/dist sciopticon-linux-x64
+          (cd release && sha256sum "$ASSET" > "$ASSET.sha256")
+          SHA="$(awk '{print $1}' "release/$ASSET.sha256")"
+          SIZE="$(wc -c < "release/$ASSET" | tr -d ' ')"
+          URL="https://zxq.co/howl/sciopticon/releases/download/${TAG}/${ASSET}"
+
+          export VERSION TAG SHA SIZE URL
+          export RELEASE_NOTES="$(git log -1 --pretty=%B)"
+          python3 - <<'PY'
+          import json
+          import os
+
+          tag = os.environ["TAG"]
+          version = os.environ["VERSION"]
+          notes = os.environ.get("RELEASE_NOTES", "").strip() or f"Sciopticon {tag}"
+          release = {
+              "tag_name": tag,
+              "name": f"Sciopticon {tag}",
+              "body": notes,
+              "draft": True,
+              "prerelease": False,
+          }
+          manifest = {
+              "version": version,
+              "url": os.environ["URL"],
+              "sha256": os.environ["SHA"],
+              "size": int(os.environ["SIZE"]),
+              "notes": notes,
+          }
+          with open("release/release.json", "w") as handle:
+              json.dump(release, handle, indent=2)
+          with open("release/latest.json", "w") as handle:
+              json.dump(manifest, handle, indent=2)
+          PY
+
+          API="https://zxq.co/api/v1/repos/howl/sciopticon"
+          AUTH="Authorization: token ${FORGEJO_TOKEN}"
+
+          # Re-running a tag workflow replaces its previous release.
+          EXISTING_ID="$(curl -fsS "$API/releases/tags/$TAG" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("id",""))' 2>/dev/null || true)"
+          if [ -n "$EXISTING_ID" ]; then
+            curl -fsS -X DELETE -H "$AUTH" "$API/releases/$EXISTING_ID" >/dev/null
+          fi
+
+          RELEASE_ID="$(curl -fsS -X POST -H "$AUTH" -H "Content-Type: application/json" --data-binary @release/release.json "$API/releases" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+          test -n "$RELEASE_ID"
+
+          upload() {
+            name="$1"
+            file="$2"
+            curl -fsS -X POST -H "$AUTH" -F "attachment=@${file}" "$API/releases/${RELEASE_ID}/assets?name=${name}" >/dev/null
+          }
+          upload "$ASSET" "release/$ASSET"
+          upload "$ASSET.sha256" "release/$ASSET.sha256"
+          upload "latest.json" "release/latest.json"
+
+          # Announce the release only after every asset is present.
+          curl -fsS -X PATCH -H "$AUTH" -H "Content-Type: application/json" \
+            -d '{"draft":false,"prerelease":false}' \
+            "$API/releases/$RELEASE_ID" >/dev/null

@@ -1,7 +1,10 @@
 import { _electron as electron } from "playwright";
+import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import {
   RIG_DIR,
   SILO_URL,
@@ -24,6 +27,67 @@ const APP_DIR = path.resolve(RIG_DIR, "../app");
 const ELECTRON = path.join(APP_DIR, "node_modules/electron/dist/electron");
 const USER_DATA = path.join(os.tmpdir(), "silo-deck-electron-test");
 
+// A local Forgejo release stub exercises the real updater end to end without
+// touching the network. The archive only needs the shape the installer checks.
+const UPDATE_VERSION = "0.3.0";
+const UPDATE_ASSET = `sciopticon-${UPDATE_VERSION}-linux-x64.tar.gz`;
+const UPDATE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "sciopticon-update-test-"));
+const UPDATE_ROOT = path.join(UPDATE_DIR, "install");
+const updateSource = path.join(UPDATE_DIR, "sciopticon-linux-x64");
+fs.mkdirSync(path.join(updateSource, "resources"), { recursive: true });
+fs.writeFileSync(path.join(updateSource, "sciopticon"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+fs.writeFileSync(
+  path.join(updateSource, "run-sciopticon.sh"),
+  '#!/usr/bin/env bash\nexec "$(dirname "$0")/sciopticon" "$@"\n',
+  { mode: 0o755 },
+);
+const updateTarPath = path.join(UPDATE_DIR, UPDATE_ASSET);
+execFileSync("tar", ["-czf", updateTarPath, "-C", UPDATE_DIR, "sciopticon-linux-x64"]);
+const updateArchive = fs.readFileSync(updateTarPath);
+const updateSha = crypto.createHash("sha256").update(updateArchive).digest("hex");
+const updateHits = { asset: 0 };
+let updatePort = 0;
+const updateServer = http.createServer((req, res) => {
+  const url = new URL(req.url ?? "/", "http://127.0.0.1");
+  const sendJson = (value) => {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(value));
+  };
+  if (url.pathname === "/api/v1/repos/howl/sciopticon/releases/latest") {
+    return sendJson({
+      tag_name: `v${UPDATE_VERSION}`,
+      assets: [
+        {
+          name: "latest.json",
+          browser_download_url: `http://127.0.0.1:${updatePort}/assets/latest.json`,
+        },
+      ],
+    });
+  }
+  if (url.pathname === "/assets/latest.json") {
+    return sendJson({
+      version: UPDATE_VERSION,
+      url: `http://127.0.0.1:${updatePort}/assets/${UPDATE_ASSET}`,
+      sha256: updateSha,
+      size: updateArchive.length,
+      notes: "Test release.",
+    });
+  }
+  if (url.pathname === `/assets/${UPDATE_ASSET}`) {
+    updateHits.asset += 1;
+    res.writeHead(200, {
+      "Content-Type": "application/gzip",
+      "Content-Length": updateArchive.length,
+    });
+    res.end(updateArchive);
+    return;
+  }
+  res.writeHead(404);
+  res.end();
+});
+await new Promise((resolve) => updateServer.listen(0, "127.0.0.1", resolve));
+updatePort = updateServer.address().port;
+
 let app;
 const results = [];
 
@@ -42,6 +106,10 @@ try {
       SILO_DECK_X11: "1",
       SILO_DECK_MUTE_AUDIO: "1",
       SILO_DECK_USER_DATA: USER_DATA,
+      SCIOPTICON_UPDATE_BASE: `http://127.0.0.1:${updatePort}`,
+      SCIOPTICON_UPDATE_ROOT: UPDATE_ROOT,
+      SCIOPTICON_UPDATE_FORCE: "1",
+      SCIOPTICON_UPDATE_NO_RELAUNCH: "1",
     },
   });
   const page = await app.firstWindow();
@@ -396,6 +464,82 @@ try {
   } else {
     check(results, false, "no watch link found for the Electron player test");
   }
+
+  // Start menu update flow: the background check found the local stub release,
+  // D-pad selects the update row, and A installs it into the managed layout.
+  await press("START");
+  await wait(600);
+  const updateButtonText =
+    (await page.locator('#silo-deck-menu button[data-action="update"]').textContent()) ?? "";
+  check(
+    results,
+    /Update to v0\.3\.0 & Restart/i.test(updateButtonText),
+    "Start menu offers Update to v0.3.0 & Restart",
+    updateButtonText,
+  );
+  await press("DOWN");
+  await wait(350);
+  const updateFocus = await activeInfo(page);
+  check(
+    results,
+    /update to v0\.3\.0/i.test(updateFocus.text),
+    "D-pad down focuses the update item",
+    JSON.stringify(updateFocus),
+  );
+  await press("A");
+  let installed = false;
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    if (fs.existsSync(path.join(UPDATE_ROOT, "versions", UPDATE_VERSION, "sciopticon"))) {
+      installed = true;
+      break;
+    }
+    await wait(250);
+  }
+  const versionDir = path.join(UPDATE_ROOT, "versions", UPDATE_VERSION);
+  check(
+    results,
+    installed && fs.existsSync(path.join(versionDir, "resources")),
+    "update extracts the new version",
+    versionDir,
+  );
+  let currentTarget = "";
+  try {
+    currentTarget = fs.readlinkSync(path.join(UPDATE_ROOT, "current"));
+  } catch {}
+  check(
+    results,
+    currentTarget === path.join("versions", UPDATE_VERSION),
+    "update switches current to the new version",
+    currentTarget,
+  );
+  const launcherPath = path.join(UPDATE_ROOT, "run-sciopticon.sh");
+  const launcherText = fs.existsSync(launcherPath) ? fs.readFileSync(launcherPath, "utf8") : "";
+  const launcherMode = fs.existsSync(launcherPath) ? fs.statSync(launcherPath).mode : 0;
+  check(
+    results,
+    launcherText.includes('BASH_SOURCE[0]') &&
+      launcherText.includes('exec "$DIR/current/run-sciopticon.sh"') &&
+      (launcherMode & 0o111) !== 0,
+    "update writes the stable launcher",
+  );
+  check(
+    results,
+    updateHits.asset === 1,
+    "update downloads the release archive once",
+    String(updateHits.asset),
+  );
+  await wait(600);
+  const restartLabel =
+    (await page
+      .locator('#silo-deck-menu button[data-action="update"]')
+      .textContent()
+      .catch(() => "")) ?? "";
+  check(
+    results,
+    /restarting/i.test(restartLabel),
+    "Start menu shows Restarting after install",
+    restartLabel,
+  );
 } catch (error) {
   console.error("ERROR:", error);
   results.push({ name: "electron test run", ok: false, detail: String(error) });
@@ -404,6 +548,8 @@ try {
     await resetPad();
   } catch {}
   if (app) await app.close();
+  await new Promise((resolve) => updateServer.close(resolve));
+  fs.rmSync(UPDATE_DIR, { recursive: true, force: true });
 }
 
 const failed = results.filter((result) => !result.ok);

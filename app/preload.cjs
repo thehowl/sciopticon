@@ -9,4 +9,9 @@ contextBridge.exposeInMainWorld("siloDeck", {
   saveServer: (url) => ipcRenderer.invoke("silo-deck:save-server", url),
   exit: () => ipcRenderer.send("silo-deck:exit"),
   openSetup: () => ipcRenderer.send("silo-deck:open-setup"),
+  updates: {
+    getState: () => ipcRenderer.invoke("sciopticon:updates:get-state"),
+    check: () => ipcRenderer.invoke("sciopticon:updates:check"),
+    apply: () => ipcRenderer.invoke("sciopticon:updates:apply"),
+  },
 });

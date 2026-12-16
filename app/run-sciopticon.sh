@@ -2,4 +2,4 @@
 # Launch the packaged Electron app on a Linux desktop / SteamOS desktop mode.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-exec "$DIR/silo-deck" --no-sandbox --ozone-platform=x11 "$@"
+exec "$DIR/sciopticon" --no-sandbox --ozone-platform=x11 "$@"

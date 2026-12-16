@@ -1,14 +1,18 @@
-# Silo on Steam Deck — Linux client
+# Sciopticon — controller-first Silo client for Linux / Steam Deck
 
-A packaged Linux/Steam Deck client for the Silo web app. It is an Electron shell
-that loads your Silo server, injects the same TV-style navigation as the browser
-extension, and is driven entirely by a game controller.
+Sciopticon is a packaged Linux / Steam Deck client for Silo servers. It is an
+Electron shell that loads your Silo server, injects the same TV-style navigation
+as the browser extension, and is driven entirely by a game controller. Updates
+are delivered through Forgejo release assets verified by SHA-256 and installed
+from the Start menu as **Update to vX & Restart**.
 
 Current status:
 
 - the packaged app runs on genuine SteamOS 3.8 in Desktop Mode;
 - it also runs fullscreen under `gamescope`, the compositor Game Mode uses;
-- the browser/Electron rig passes 15 Chrome checks and 19 Electron checks;
+- the browser/Electron rig passes 16 Chrome checks and 44 Electron checks;
+- releases and the update manifest are published by Forgejo Actions on `v*`
+  tags at [zxq.co/howl/sciopticon](https://zxq.co/howl/sciopticon);
 - Game Mode itself still needs Steam sign-in in the disposable VM. The app is
   ready to add as a non-Steam game once Steam is signed in.
 
@@ -16,7 +20,8 @@ Current status:
 
 | Path | What it is |
 |---|---|
-| `app/` | Electron client: server setup, navigation injection, app menu, packaging |
+| `app/` | Electron client: server setup, navigation injection, app menu, updater, packaging |
+| `.forgejo/workflows/release.yml` | Builds and publishes tagged Linux releases |
 | `extension/` | Navigation module shared by the extension and the app |
 | `rig/` | Invisible local test rig, sample Silo server, virtual gamepad, SteamOS VM |
 | `scripts/launch-silo.sh` | Legacy Chrome app-window launcher |
@@ -29,7 +34,7 @@ Current status:
 cd app
 npm install
 npm run package
-SILO_URL=http://your-silo-server:8091 ./dist/silo-deck-linux-x64/run-silo-deck.sh
+SILO_URL=http://your-silo-server:8091 ./dist/sciopticon-linux-x64/run-sciopticon.sh
 ```
 
 The app asks for the server address on first run and stores it in Electron's
@@ -46,7 +51,7 @@ SteamOS Desktop Mode and under gamescope.
 | D-pad left/right (player) | Back 10 seconds / forward 30 seconds |
 | A | Activate the focused item; play/pause in the player |
 | B | Back one page, close a dialog, or leave the player |
-| Start / Menu | Open the Silo Deck menu (Resume, Change server, Exit) |
+| Start / Menu | Open the Sciopticon menu (Resume, Check for updates / Update to vX & Restart, Change server, Exit) |
 | View (two-screens button) | Open the player menu (Play/Pause, seek, audio, subtitles, playback settings) |
 | F8 | Toggle navigation |
 | F9 | Toggle the gamepad bridge |
@@ -58,32 +63,44 @@ keys and Enter. The extension is already loaded into the app window.
 
 ### Install on a Steam Deck
 
-1. Build the tarball on the Deck or copy `rig/vm/silo-deck-linux-x64.tar.gz`
-   (the rig builds this from `app/dist`).
-2. In Desktop Mode, extract it somewhere stable:
+Download the latest `sciopticon-<version>-linux-x64.tar.gz` from the
+[Forgejo releases](https://zxq.co/howl/sciopticon/releases), or build it with
+`npm run package` in `app/`. Use the managed layout so **Update & Restart**
+can install future releases beside the current one:
+
+1. In Desktop Mode, unpack the release into `~/apps/sciopticon`:
 
    ```bash
-   mkdir -p ~/apps
-   tar -xzf silo-deck-linux-x64.tar.gz -C ~/apps
-   chmod +x ~/apps/silo-deck-linux-x64/run-silo-deck.sh
+   mkdir -p ~/apps/sciopticon/versions
+   tar -xzf sciopticon-<version>-linux-x64.tar.gz -C ~/apps/sciopticon/versions
+   mv ~/apps/sciopticon/versions/sciopticon-linux-x64 \
+      ~/apps/sciopticon/versions/<version>
+   ln -sfn versions/<version> ~/apps/sciopticon/current
+   cat > ~/apps/sciopticon/run-sciopticon.sh <<'EOF'
+   #!/usr/bin/env bash
+   set -euo pipefail
+   DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+   exec "$DIR/current/run-sciopticon.sh" "$@"
+   EOF
+   chmod +x ~/apps/sciopticon/run-sciopticon.sh
    ```
 
-3. Run once to sign in and pick the server:
+2. Run once to sign in and pick the server:
 
    ```bash
-   ~/apps/silo-deck-linux-x64/run-silo-deck.sh
+   ~/apps/sciopticon/run-sciopticon.sh
    ```
 
-4. Add it to Steam as a non-Steam game:
+3. Add the stable launcher to Steam as a non-Steam game:
 
    ```bash
-   steamos-add-to-steam ~/apps/silo-deck-linux-x64/run-silo-deck.sh
+   steamos-add-to-steam ~/apps/sciopticon/run-sciopticon.sh
    ```
 
    Or use Steam → Games → Add a Non-Steam Game → Browse → All files and select
-   `run-silo-deck.sh`.
+   `run-sciopticon.sh`.
 
-5. In Game Mode, launch **Silo Deck**. The default gamepad layout is enough:
+4. In Game Mode, launch **Sciopticon**. The default gamepad layout is enough:
    A/B, Start, right stick for focus and left stick for scrolling map directly
    to the app. The Steam button still opens the Steam overlay; use the app's
    Start menu to exit.
@@ -93,6 +110,29 @@ the Game Mode resolution Steam/gamescope gives the output, or the Desktop Mode
 screen size. The first-run setup window uses the same bounds. For development
 or automated tests, set `SILO_DECK_FULLSCREEN=0` to force a windowed 1280×800
 app window.
+
+### Automatic updates
+
+Sciopticon checks `https://zxq.co/api/v1/repos/howl/sciopticon/releases/latest`
+shortly after launch. When a newer `latest.json` manifest is present, the
+Start menu shows **Update to vX & Restart**. Selecting it:
+
+1. downloads the release tarball from the Forgejo release;
+2. verifies its size and SHA-256 against `latest.json`;
+3. extracts it to `~/apps/sciopticon/versions/<version>`;
+4. switches the `current` symlink atomically and launches the stable
+   `run-sciopticon.sh`;
+5. restarts the app into the new version.
+
+The menu's **Check for updates** action re-runs the check on demand. Automatic
+installation requires the managed `~/apps/sciopticon` layout above; an
+unpacked tarball run directly from another directory still works, but cannot
+apply updates in place.
+
+Releases are cut by pushing a `vX.Y.Z` tag whose version matches
+`app/package.json`. The Forgejo Actions workflow
+`.forgejo/workflows/release.yml` builds the package and publishes the tar,
+its `.sha256` checksum, and `latest.json` as release assets.
 
 ## Navigation fixes
 
@@ -156,7 +196,7 @@ Mode, set `SILO_URL` in `config.env`, and run `scripts/launch-silo.sh`. The
 The packaged app was tested on genuine SteamOS 3.8 in Desktop Mode and under
 `gamescope` with a passed-through virtual Xbox pad. The following are known:
 
-- `gamescope -W 1280 -H 800 -f -- ./run-silo-deck.sh` opens the app fullscreen
+- `gamescope -W 1280 -H 800 -f -- ./run-sciopticon.sh` opens the app fullscreen
   and the controller works: Start menu, card focus, A/B, resume dialog and
   playback.
 - The app is in the VM's Steam library as a non-Steam game. The real Game Mode

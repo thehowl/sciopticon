@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain, Menu, screen, shell } from "electron";
+import { createUpdater } from "./updater.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +16,7 @@ let mainWindow = null;
 let setupWindow = null;
 let serverUrl = null;
 let navSource = null;
+let updater = null;
 
 function isWindowed() {
   return process.env.SILO_DECK_FULLSCREEN === "0";
@@ -134,7 +136,7 @@ function createMainWindow() {
     backgroundColor: "#000000",
     autoHideMenuBar: true,
     fullscreen: bounds.fullscreen,
-    title: "Silo Deck",
+    title: "Sciopticon",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -193,7 +195,7 @@ function showSetup() {
     resizable: false,
     backgroundColor: "#08080c",
     autoHideMenuBar: true,
-    title: "Silo Deck",
+    title: "Sciopticon",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -234,6 +236,10 @@ if (!gotLock) {
 
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
+    updater = createUpdater();
+    ipcMain.handle("sciopticon:updates:get-state", () => updater.getState());
+    ipcMain.handle("sciopticon:updates:check", () => updater.checkForUpdates());
+    ipcMain.handle("sciopticon:updates:apply", () => updater.applyUpdate());
     // If Steam/gamescope changes the output resolution while running, follow it.
     screen.on("display-metrics-changed", () => {
       if (isWindowed()) return;
@@ -266,6 +272,14 @@ if (!gotLock) {
       }
     } else {
       showSetup();
+    }
+
+    // Check Forgejo in the background after startup. The menu shows
+    // "Update to vX & Restart" when a newer release is available.
+    if (app.isPackaged || process.env.SCIOPTICON_UPDATE_FORCE === "1") {
+      setTimeout(() => {
+        void updater.checkForUpdates();
+      }, 2000);
     }
   });
 
