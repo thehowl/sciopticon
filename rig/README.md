@@ -141,15 +141,17 @@ The genuine SteamOS 3.8 install, the probe commands, and current evidence are in
 packaged app under gamescope:
 
 ```bash
-cd /home/deck/apps/silo-deck-linux-x64
-SILO_URL=http://192.168.1.93:8091 \
-  gamescope -W 1280 -H 800 -f -- ./run-silo-deck.sh
+cd ~/apps/sciopticon
+SILO_URL=http://192.168.1.58:8091 \
+  gamescope -W 1280 -H 800 -f -- ./run-sciopticon.sh
 ```
 
-The packaged app is also in the VM's Steam library as **Silo Deck**, but the real
-Game Mode first-run wizard is blocked on its network step (SteamOS 3.8 wired-only
-bug, [SteamOS#2514](https://github.com/ValveSoftware/SteamOS/issues/2514)). Both
-A/B slots were patched and NetworkManager is active in Desktop Mode, yet the OOBE
+Install the new managed layout in the VM first (see `vm/README.md`); add
+`~/apps/sciopticon/run-sciopticon.sh` through Steam's Games → Add a Non-Steam
+Game dialog and name it **Sciopticon**. Real Game Mode's first-run wizard is
+blocked on its network step (SteamOS 3.8 wired-only bug,
+[SteamOS#2514](https://github.com/ValveSoftware/SteamOS/issues/2514)). Both A/B
+slots were patched and NetworkManager is active in Desktop Mode, yet the OOBE
 still lists no selectable network. Use a USB Wi-Fi adapter or a persistent Steam
 session to pass it; the gamescope run above is the Game Mode compositor
 validation. See `vm/README.md` and `screenshots/steamos-game-mode-oobe.png`.

@@ -43,34 +43,40 @@ LAN address; `10.0.2.2` and `172.30.0.1` are not reachable in this setup.
 
 ## Install/update the app in the guest
 
-The host serves `rig/vm` on port 8092. Build the tarball with
-`cd app && npm run package`, then:
+The host serves `rig/vm` on port 8092. Build with `cd app && npm run package`,
+then archive `app/dist/sciopticon-linux-x64` as
+`rig/vm/sciopticon-0.2.1-linux-x64.tar.gz`. In the guest, replace the earlier
+install with the managed layout so the updater can switch versions:
 
 ```bash
-cd /home/deck/apps
-curl -L -o /tmp/silo.tar.gz http://192.168.1.93:8092/silo-deck-linux-x64.tar.gz
-rm -rf silo-deck-linux-x64
-tar -xzf /tmp/silo.tar.gz
-cd silo-deck-linux-x64
-SILO_URL=http://192.168.1.93:8091 ./run-silo-deck.sh
+mkdir -p ~/apps/sciopticon/versions
+curl -fL -o /tmp/sciopticon.tar.gz \
+  http://192.168.1.58:8092/sciopticon-0.2.1-linux-x64.tar.gz
+tar -xzf /tmp/sciopticon.tar.gz -C ~/apps/sciopticon/versions
+mv ~/apps/sciopticon/versions/sciopticon-linux-x64 \
+   ~/apps/sciopticon/versions/0.2.1
+ln -sfn versions/0.2.1 ~/apps/sciopticon/current
+cat > ~/apps/sciopticon/run-sciopticon.sh <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec "$DIR/current/run-sciopticon.sh" "$@"
+EOF
+chmod +x ~/apps/sciopticon/run-sciopticon.sh
+SILO_URL=http://192.168.1.58:8091 ~/apps/sciopticon/run-sciopticon.sh
 ```
 
-To update only the navigation module while iterating:
-
-```bash
-cd /home/deck/apps/silo-deck-linux-x64
-curl -fsSL -o resources/extension/tvnav.js http://192.168.1.93:8092/tvnav.js
-curl -fsSL -o resources/app/preload.cjs http://192.168.1.93:8092/preload.cjs
-```
+To update only the navigation module while iterating, edit
+`current/resources/extension/tvnav.js` inside the current version directory.
 
 ## Gamescope (Game Mode compositor)
 
 Gamescope works in the VM and is the practical Game Mode validation:
 
 ```bash
-cd /home/deck/apps/silo-deck-linux-x64
-SILO_URL=http://192.168.1.93:8091 \
-  gamescope -W 1280 -H 800 -f -- ./run-silo-deck.sh
+cd ~/apps/sciopticon
+SILO_URL=http://192.168.1.58:8091 \
+  gamescope -W 1280 -H 800 -f -- ./run-sciopticon.sh
 ```
 
 The app opens fullscreen, starts with the top card focused, and controller
@@ -79,13 +85,14 @@ normal gamepad via the Gamepad API.
 
 Screenshots: `../screenshots/steamos-gamescope-home.png`,
 `steamos-gamescope-detail.png`, `steamos-gamescope-resume.png`,
-`steamos-gamescope-player-playing.png`, `steamos-gamescope-player-paused.png`,
-`steamos-gamescope-menu.png`.
+`steamos-gamescope-player-playing.png`, `steamos-gamescope-player-paused.png`.
+These were captured from the earlier pre-rename build.
 
 ## Real Game Mode and Steam sign-in
 
-The app is in the VM's Steam library as **Silo Deck**, added through Steam's
-**Games → Add a Non-Steam Game** dialog, and it has a desktop entry.
+Add `~/apps/sciopticon/run-sciopticon.sh` through Steam's
+**Games → Add a Non-Steam Game** dialog and name it **Sciopticon**. The VM's
+earlier entry pointed at the pre-rename package.
 
 Steam's QR sign-in works for the current session, but this VM does not persist
 the token across restarts: `config.vdf` has no `SteamLoginSecure`, and

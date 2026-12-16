@@ -101,6 +101,7 @@
   let playerMenuSelection = null;
   let menuFocusTimer = null;
   let edgeScrollTimer = null;
+  let appMenuUpdatePoll = null;
 
   function cancelMenuFocusRestore() {
     if (menuFocusTimer) {
@@ -669,9 +670,93 @@
     const target = menuReturnFocus;
     menuReturnFocus = null;
     appMenuSelection = null;
+    if (appMenuUpdatePoll) {
+      window.clearInterval(appMenuUpdatePoll);
+      appMenuUpdatePoll = null;
+    }
     appMenu()?.remove();
     restoreMenuFocus(target);
     updateDebug("app menu: closed");
+  }
+
+  function setUpdateButtonState(button, state) {
+    button.hidden = false;
+    button.disabled = false;
+    button.title = "";
+    button.dataset.updateMode = "check";
+    switch (state?.status) {
+      case "available":
+        button.textContent = `Update to v${state.version} & Restart`;
+        button.dataset.updateMode = "apply";
+        break;
+      case "checking":
+        button.textContent = "Checking for updates…";
+        button.disabled = true;
+        break;
+      case "downloading":
+        button.textContent = `Downloading v${state.version}…`;
+        button.disabled = true;
+        button.dataset.updateMode = "apply";
+        break;
+      case "installing":
+        button.textContent = "Installing update…";
+        button.disabled = true;
+        button.dataset.updateMode = "apply";
+        break;
+      case "restarting":
+        button.textContent = "Restarting…";
+        button.disabled = true;
+        button.dataset.updateMode = "apply";
+        break;
+      case "uptodate":
+        button.textContent = `Up to date (v${state.currentVersion})`;
+        button.disabled = true;
+        break;
+      case "error":
+        button.textContent = "Check for updates";
+        button.title = state.error || "";
+        break;
+      default:
+        button.textContent = "Check for updates";
+    }
+    if (button.disabled && document.activeElement === button) {
+      appMenu()?.querySelector('button[data-action="resume"]')?.focus();
+    }
+  }
+
+  async function refreshUpdateButton() {
+    const overlay = appMenu();
+    if (!overlay) return;
+    const button = overlay.querySelector('button[data-action="update"]');
+    if (!(button instanceof HTMLButtonElement)) return;
+    const updates = window.siloDeck?.updates;
+    if (!updates) {
+      button.hidden = true;
+      return;
+    }
+    try {
+      const state = await updates.getState();
+      if (overlay.isConnected) setUpdateButtonState(button, state);
+    } catch (error) {
+      if (overlay.isConnected) {
+        setUpdateButtonState(button, { status: "error", error: String(error) });
+      }
+    }
+  }
+
+  async function handleUpdateClick(button) {
+    const updates = window.siloDeck?.updates;
+    if (!updates || button.disabled) return;
+    if (button.dataset.updateMode === "apply") {
+      button.disabled = true;
+      button.textContent = "Starting update…";
+      await updates.apply();
+    } else {
+      button.disabled = true;
+      button.textContent = "Checking for updates…";
+      await updates.check();
+    }
+    await refreshUpdateButton();
   }
 
   function toggleAppMenu() {
@@ -690,14 +775,15 @@
     overlay.className = "silo-deck-overlay";
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("data-state", "open");
-    overlay.setAttribute("aria-label", "Silo Deck menu");
+    overlay.setAttribute("aria-label", "Sciopticon menu");
     overlay.innerHTML = `
       <div class="silo-deck-menu-panel">
-        <h2>Silo Deck</h2>
-        <p>Resume watching, point the app at another server, or close it.</p>
+        <h2>Sciopticon</h2>
+        <p>Resume watching, check for updates, point at another server, or exit.</p>
         <button type="button" data-action="resume">Resume</button>
+        <button type="button" data-action="update" hidden>Check for updates</button>
         <button type="button" data-action="setup">Change server</button>
-        <button type="button" data-action="exit">Exit Silo</button>
+        <button type="button" data-action="exit">Exit Sciopticon</button>
       </div>`;
     overlay.addEventListener("focusin", (event) => {
       if (event.target instanceof HTMLElement && event.target.matches("button[data-action]")) {
@@ -716,6 +802,8 @@
       if (!button) return;
       if (button.dataset.action === "resume") {
         closeAppMenu();
+      } else if (button.dataset.action === "update") {
+        void handleUpdateClick(button);
       } else if (button.dataset.action === "setup") {
         closeAppMenu();
         window.siloDeck?.openSetup?.();
@@ -727,6 +815,16 @@
     const resume = overlay.querySelector('button[data-action="resume"]');
     resume?.focus();
     appMenuSelection = resume;
+    void refreshUpdateButton();
+    if (appMenuUpdatePoll) window.clearInterval(appMenuUpdatePoll);
+    appMenuUpdatePoll = window.setInterval(() => {
+      if (!appMenu()) {
+        window.clearInterval(appMenuUpdatePoll);
+        appMenuUpdatePoll = null;
+        return;
+      }
+      void refreshUpdateButton();
+    }, 500);
     updateDebug("app menu: opened");
     return true;
   }
@@ -1051,9 +1149,12 @@
       const selected =
         overlay === playerMenu() ? playerMenuSelection : appMenuSelection;
       const target =
-        selected instanceof HTMLElement && selected.isConnected && overlay.contains(selected)
+        selected instanceof HTMLElement &&
+        selected.isConnected &&
+        overlay.contains(selected) &&
+        !selected.disabled
           ? selected
-          : overlay.querySelector("button");
+          : overlay.querySelector("button:not([disabled]):not([hidden])");
       if (target) {
         target.focus();
         target.click();
@@ -1399,6 +1500,7 @@
       "}",
       ".silo-deck-overlay button[data-action=exit] { color: #ff9b9b; }",
       ".silo-deck-overlay button[data-player-action=close] { color: #ff9b9b; }",
+      ".silo-deck-overlay button:disabled { opacity: 0.55; }",
       ".silo-deck-overlay button:focus {",
       "  outline: 3px solid #fff !important; outline-offset: 2px !important;",
       "  background: #fff; color: #08080c !important;",

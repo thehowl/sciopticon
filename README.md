@@ -217,8 +217,9 @@ The packaged app was tested on genuine SteamOS 3.8 in Desktop Mode and under
   resume/exit menu.
 
 Screenshots from the genuine SteamOS/gamescope run are in
-`rig/screenshots/steamos-gamescope-*.png`, `steamos-home-focus.png`,
-`steamos-desktop-icon.png` and `steamos-game-mode-oobe.png`.
+`rig/screenshots/steamos-gamescope-*.png`, `steamos-home-focus.png` and
+`steamos-game-mode-oobe.png`. They were captured before the rename to
+Sciopticon; the interaction is unchanged.
 
 ## Troubleshooting
 
