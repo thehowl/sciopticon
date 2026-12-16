@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { dropSteamInputMethod } from "../app/input-method.mjs";
+import { normalizeServerUrl } from "../app/server-url.mjs";
 import {
   RIG_DIR,
   SILO_URL,
@@ -110,6 +111,19 @@ check(
   desktopEnv.GTK_IM_MODULE === "ibus" && desktopEnv.QT_IM_MODULE === "fcitx",
   "desktop input methods are preserved",
   JSON.stringify(desktopEnv),
+);
+check(
+  results,
+  normalizeServerUrl("media.zxq.co") === "https://media.zxq.co/",
+  "bare server domains assume HTTPS",
+  String(normalizeServerUrl("media.zxq.co")),
+);
+check(
+  results,
+  normalizeServerUrl("http://127.0.0.1:8091") === "http://127.0.0.1:8091/" &&
+    normalizeServerUrl("ftp://example.test") === null,
+  "explicit HTTP servers work and other schemes are rejected",
+  String(normalizeServerUrl("http://127.0.0.1:8091")),
 );
 
 try {
@@ -299,17 +313,58 @@ try {
   );
 
   if (await page.locator(".star-rating [role=radio]").count()) {
-    await page.evaluate(() =>
-      document.querySelector(".star-rating [role=radio]")?.focus(),
+    await page.evaluate(() => {
+      const group = document.querySelector(".star-rating");
+      group?.setAttribute("tabindex", "-1");
+      group?.focus();
+    });
+    await wait(200);
+    const groupFocused = await page.evaluate(() =>
+      Boolean(document.activeElement?.matches(".star-rating")),
     );
-    const inStar = await page.evaluate(() =>
+    await press("A");
+    await wait(300);
+    const starEdit = await page.evaluate(() => ({
+      state: document.querySelector(".star-rating")?.dataset.siloTvStarRating ?? "",
+      inRadio: Boolean(document.activeElement?.matches(".star-rating [role=radio]")),
+      rating: document.activeElement?.getAttribute("data-rating") ?? "",
+    }));
+    check(
+      results,
+      groupFocused && starEdit.state === "edit" && starEdit.inRadio,
+      "A enters star rating edit mode",
+      JSON.stringify(starEdit),
+    );
+    await press("RIGHT");
+    await wait(600);
+    const starSelected = await page.evaluate(() => ({
+      inRadio: Boolean(document.activeElement?.matches(".star-rating [role=radio]")),
+      rating: Number(document.activeElement?.getAttribute("data-rating") ?? 0),
+    }));
+    check(
+      results,
+      starSelected.inRadio && starSelected.rating >= 1,
+      "D-pad right selects a star while editing",
+      JSON.stringify(starSelected),
+    );
+    await press("B");
+    await wait(400);
+    const starBack = await page.evaluate(() => ({
+      group: Boolean(document.activeElement?.matches(".star-rating")),
+      state: document.querySelector(".star-rating")?.dataset.siloTvStarRating ?? "",
+    }));
+    check(
+      results,
+      starBack.group && starBack.state === "group",
+      "B returns from star editing to the rating control",
+      JSON.stringify(starBack),
+    );
+    await press("LEFT");
+    await wait(400);
+    const leftStars = await page.evaluate(() =>
       Boolean(document.activeElement?.closest(".star-rating")),
     );
-    await axis("ry", 0.9);
-    const leftStar = await page.evaluate(() =>
-      Boolean(document.activeElement?.closest(".star-rating")),
-    );
-    check(results, inStar && !leftStar, "star rating leaves with up/down in Electron");
+    check(results, !leftStars, "star rating can be left horizontally");
   }
 
   await press("B");
@@ -491,6 +546,115 @@ try {
   } else {
     check(results, false, "no watch link found for the Electron player test");
   }
+
+  // The hidden virtual mouse must not leave a second card hovered after
+  // controller navigation or horizontal scrolling.
+  const hoverPoint = await page.evaluate(() => {
+    const card = document.querySelector(".media-card, .media-card-longpress");
+    if (!card) return null;
+    card.scrollIntoView({ block: "center", behavior: "instant" });
+    const rect = card.getBoundingClientRect();
+    return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+  });
+  if (hoverPoint) {
+    await wait(300);
+    await page.mouse.move(hoverPoint.x, hoverPoint.y);
+    await wait(300);
+    const hoveredBefore = await page.evaluate(
+      () => document.querySelectorAll(".media-card:hover, .media-card-longpress:hover").length,
+    );
+    await press("RIGHT");
+    await wait(400);
+    const hoveredAfter = await page.evaluate(() => ({
+      count: document.querySelectorAll(
+        ".media-card:hover, .media-card-longpress:hover, [class~='group/season']:hover",
+      ).length,
+      mode: document.documentElement.dataset.siloTvNavPointer ?? "on",
+    }));
+    check(
+      results,
+      hoveredBefore > 0 && hoveredAfter.count === 0 && hoveredAfter.mode === "off",
+      "controller navigation clears the hidden pointer hover",
+      `${hoveredBefore} -> ${JSON.stringify(hoveredAfter)}`,
+    );
+    await page.mouse.move(hoverPoint.x + 4, hoverPoint.y + 4);
+    await wait(250);
+  }
+
+  // Left from the first card crosses into the sidebar and reaches Search.
+  await page.evaluate(() => {
+    const card = document.querySelector(
+      '.media-card a[href*="/item/"], .media-card-longpress a[href*="/item/"]',
+    );
+    card?.focus({ preventScroll: true });
+  });
+  await wait(300);
+  await press("LEFT");
+  await wait(500);
+  const sidebarFocus = await page.evaluate(() => ({
+    inSidebar: Boolean(
+      document.activeElement?.closest('.sidebar-surface, nav, aside, [role="navigation"]'),
+    ),
+    text: (document.activeElement?.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 50),
+  }));
+  check(
+    results,
+    sidebarFocus.inSidebar,
+    "left from a home card reaches the sidebar",
+    JSON.stringify(sidebarFocus),
+  );
+  let searchReached = false;
+  for (let attempt = 0; attempt < 14; attempt += 1) {
+    const sidebarState = await page.evaluate(() => {
+      const active = document.activeElement;
+      const label = [
+        active?.getAttribute("aria-label") ?? "",
+        active?.textContent ?? "",
+      ]
+        .join(" ")
+        .trim()
+        .replace(/\s+/g, " ");
+      const search = Array.from(document.querySelectorAll("a")).find((link) =>
+        /^Search/i.test((link.textContent ?? "").trim().replace(/\s+/g, " ")),
+      );
+      const activeTop = active?.getBoundingClientRect?.().top ?? 0;
+      const searchTop = search?.getBoundingClientRect?.().top ?? activeTop;
+      return { label, goDown: activeTop < searchTop };
+    });
+    if (/^Search/i.test(sidebarState.label)) {
+      searchReached = true;
+      break;
+    }
+    await press(sidebarState.goDown ? "DOWN" : "UP");
+    await wait(250);
+  }
+  const searchFocus = await activeInfo(page);
+  check(
+    results,
+    searchReached && /Search/i.test(`${searchFocus.label} ${searchFocus.text}`),
+    "sidebar navigation reaches Search",
+    JSON.stringify(searchFocus),
+  );
+  await press("A");
+  await wait(900);
+  const searchOpened = await page.evaluate(() => ({
+    url: location.href,
+    inputFocused:
+      document.activeElement instanceof HTMLInputElement &&
+      /search/i.test(document.activeElement.placeholder ?? ""),
+  }));
+  check(
+    results,
+    searchOpened.inputFocused || /source=query|\/search/.test(searchOpened.url),
+    "A opens Search from the sidebar",
+    JSON.stringify(searchOpened),
+  );
+  await page.goto(SILO_URL, { waitUntil: "networkidle" });
+  await page.waitForFunction(
+    () => document.querySelectorAll(".media-carousel .media-card").length >= 2,
+    { timeout: 20_000 },
+  );
+  await wait(800);
 
   // The setup window has its own Start/Menu overlay so updates and exit are
   // reachable before a Silo server has been configured.

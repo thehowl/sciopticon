@@ -120,10 +120,10 @@
     <main>
       <div class="mark">S</div>
       <h1>Connect to Silo</h1>
-      <p>Sciopticon connects to your Silo server. Enter its normal web address, including http:// or https:// and the port if it has one.</p>
+      <p>Sciopticon connects to your Silo server. Enter a hostname like media.zxq.co (HTTPS is assumed), or a full http:// or https:// address including the port if it has one.</p>
       <form id="form">
         <label for="server">Server address</label>
-        <input id="server" name="server" type="url" placeholder="https://silo.example.com" required autocomplete="url" />
+        <input id="server" name="server" type="text" inputmode="url" placeholder="media.zxq.co" required autocomplete="url" autocapitalize="none" spellcheck="false" />
         <div class="row">
           <button id="connect" type="submit">Connect</button>
         </div>

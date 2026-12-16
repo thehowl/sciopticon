@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain, Menu, screen, shell } from "electron";
 import { dropSteamInputMethod } from "./input-method.mjs";
+import { normalizeServerUrl } from "./server-url.mjs";
 import { createUpdater } from "./updater.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -99,13 +100,7 @@ function writeConfig(patch) {
 }
 
 function validServerUrl(value) {
-  try {
-    const url = new URL(String(value).trim());
-    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    return url.toString();
-  } catch {
-    return null;
-  }
+  return normalizeServerUrl(value);
 }
 
 function navPath() {
@@ -141,6 +136,7 @@ function createMainWindow() {
     autoHideMenuBar: true,
     fullscreen: bounds.fullscreen,
     title: "Sciopticon",
+    icon: path.join(__dirname, "assets", "icon.png"),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -177,7 +173,7 @@ function createMainWindow() {
 
 async function loadServer(url) {
   const valid = validServerUrl(url);
-  if (!valid) throw new Error("Server URL must be http:// or https://");
+  if (!valid) throw new Error("Enter a server address like media.zxq.co or http://server:8091");
   serverUrl = valid;
   writeConfig({ serverUrl: valid });
   if (!mainWindow) createMainWindow();
@@ -200,6 +196,7 @@ function showSetup() {
     backgroundColor: "#08080c",
     autoHideMenuBar: true,
     title: "Sciopticon",
+    icon: path.join(__dirname, "assets", "icon.png"),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -252,7 +249,12 @@ if (!gotLock) {
     });
     ipcMain.handle("silo-deck:save-server", async (_event, value) => {
       const valid = validServerUrl(value);
-      if (!valid) return { ok: false, error: "Enter an http:// or https:// server address." };
+      if (!valid) {
+        return {
+          ok: false,
+          error: "Enter a server address like media.zxq.co or http://server:8091.",
+        };
+      }
       try {
         if (setupWindow) {
           setupWindow.close();

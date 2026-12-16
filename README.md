@@ -10,7 +10,7 @@ Current status:
 
 - the packaged app runs on genuine SteamOS 3.8 in Desktop Mode;
 - it also runs fullscreen under `gamescope`, the compositor Game Mode uses;
-- the browser/Electron rig passes 16 Chrome checks and 53 Electron checks;
+- the browser/Electron rig passes 16 Chrome checks and 62 Electron checks;
 - releases and the update manifest are published by Forgejo Actions on `v*`
   tags at [zxq.co/howl/sciopticon](https://zxq.co/howl/sciopticon);
 - Game Mode itself still needs Steam sign-in in the disposable VM. The app is
@@ -75,6 +75,13 @@ layout:
 ./scripts/install-sciopticon.sh --steam
 ```
 
+The installer also creates a **Sciopticon for Silo** desktop entry in
+`~/.local/share/applications/sciopticon.desktop`. With `--steam` it adds that
+desktop file through `steamos-add-to-steam` and copies the bundled blue
+Sciopticon artwork into Steam's `config/grid` folder for the shortcut (hero,
+logo, wide/tall capsules and icon). Remove any older `run-sciopticon.sh`
+non-Steam shortcut once the new entry is in place.
+
 Use the managed layout so **Update & Restart** can install future releases
 beside the current one:
 
@@ -101,16 +108,19 @@ beside the current one:
    ~/apps/sciopticon/run-sciopticon.sh
    ```
 
-3. Add the stable launcher to Steam as a non-Steam game:
+3. Install the desktop entry and add it to Steam as a non-Steam game:
 
    ```bash
-   steamos-add-to-steam ~/apps/sciopticon/run-sciopticon.sh
+   mkdir -p ~/.local/share/applications
+   sed "s#/home/deck#$HOME#g" ~/apps/sciopticon/current/sciopticon.desktop \
+     > ~/.local/share/applications/sciopticon.desktop
+   steamos-add-to-steam ~/.local/share/applications/sciopticon.desktop
    ```
 
    Or use Steam → Games → Add a Non-Steam Game → Browse → All files and select
-   `run-sciopticon.sh`.
+   `~/.local/share/applications/sciopticon.desktop`.
 
-4. In Game Mode, launch **Sciopticon**. The default gamepad layout is enough:
+4. In Game Mode, launch **Sciopticon for Silo**. The default gamepad layout is enough:
    A/B, Start, right stick for focus and left stick for scrolling map directly
    to the app. The Steam button still opens the Steam overlay; use the app's
    Start menu to exit.
@@ -188,7 +198,13 @@ After the third round of feedback:
   audio, subtitles and Playback settings;
 - menu selection works during playback: A activates the selected menu item, and
   focus restoration is delayed so the same press cannot activate the control
-  behind the menu.
+  behind the menu;
+- Left at the edge of the content reaches the sidebar (Home, Search, libraries);
+- controller mode suppresses the hidden pointer's hover state on cards;
+- the star rating is one focus unit: A enters half-star selection, Left/Right
+  picks a rating, and B returns to the rating control;
+- seasons are grouped like cards, and Embla carousels scroll through their
+  wheel-gestures plugin for both focus changes and horizontal stick input.
 
 ## Legacy Chrome path
 
@@ -234,9 +250,10 @@ Sciopticon; the interaction is unchanged.
 ## Troubleshooting
 
 **The app opens the setup page instead of Silo.**
-Enter the full server URL including `http://` or `https://` and the port, for
-example `http://192.168.1.93:8091`. Use **Change server** in the Start menu to
-edit it later. `SILO_URL` overrides the saved value for one launch.
+Enter a bare hostname such as `media.zxq.co` (HTTPS is assumed), or a full
+`http://` / `https://` URL including the port when needed, for example
+`http://192.168.1.58:8091`. Use **Change server** in the Start menu to edit it
+later. `SILO_URL` overrides the saved value for one launch.
 
 **The Steam keyboard types each character twice.**
 SteamOS Game Mode sets `GTK_IM_MODULE=Steam` and `QT_IM_MODULE=steam`, and

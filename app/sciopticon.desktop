@@ -1,8 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=Sciopticon
+Version=1.0
+Name=Sciopticon for Silo
 Comment=Controller-first media client for Silo servers
 Exec=/home/deck/apps/sciopticon/run-sciopticon.sh
-Icon=video-display
+Icon=/home/deck/apps/sciopticon/current/assets/icon.png
 Terminal=false
 Categories=AudioVideo;Video;Player;
+StartupNotify=true
+StartupWMClass=sciopticon

@@ -28,8 +28,11 @@
   if (tvnav === "off") return;
 
   // A Silo card root. SectionItemCard/ItemCard use .media-card; ContinueWatching
-  // uses .media-card-longpress; most card roots also carry Tailwind's group/card.
-  const CARD_SELECTOR = '.media-card, .media-card-longpress, [class~="group/card"]';
+  // uses .media-card-longpress; most card roots also carry Tailwind's group/card;
+  // a series' season rail uses group/season.
+  const CARD_SELECTOR =
+    '.media-card, .media-card-longpress, [class~="group/card"], [class~="group/season"]';
+  const STAR_RATING_SELECTOR = '.star-rating, [role="radiogroup"][aria-label="Rating"]';
   // Only real controls. A bare [tabindex] element (the carousel viewport, a
   // scroll container) must never become a spatial target.
   const INTERACTIVE_SELECTOR = [
@@ -102,6 +105,9 @@
   let menuFocusTimer = null;
   let edgeScrollTimer = null;
   let appMenuUpdatePoll = null;
+  let starEditGroup = null;
+  let pointerMode = "on";
+  let hoverShield = null;
 
   function cancelMenuFocusRestore() {
     if (menuFocusTimer) {
@@ -115,6 +121,115 @@
       window.clearTimeout(edgeScrollTimer);
       edgeScrollTimer = null;
     }
+  }
+
+  function starRatingOf(element) {
+    if (!(element instanceof Element)) return null;
+    return element.closest(STAR_RATING_SELECTOR);
+  }
+
+  function setPointerMode(mode) {
+    const next = mode === "off" ? "off" : "on";
+    if (pointerMode === next) return;
+    pointerMode = next;
+    if (next === "off") {
+      document.documentElement.dataset.siloTvNavPointer = "off";
+      // Chromium keeps an existing :hover until hit-testing changes. Putting a
+      // transparent shield under the app menus moves the pointer off the card
+      // immediately; the next real mouse move removes it.
+      if (!hoverShield?.isConnected) {
+        hoverShield = document.createElement("div");
+        hoverShield.id = "silo-tv-hover-shield";
+        hoverShield.setAttribute("aria-hidden", "true");
+        hoverShield.style.cssText =
+          "position:fixed;inset:0;z-index:2147482000;background:transparent;";
+        document.body?.appendChild(hoverShield);
+      }
+    } else {
+      delete document.documentElement.dataset.siloTvNavPointer;
+      hoverShield?.remove();
+      hoverShield = null;
+    }
+  }
+
+  /** Controller navigation should not leave a hidden pointer hover on a card. */
+  function suspendHover() {
+    if (enabled) setPointerMode("off");
+  }
+
+  function enterStarEdit(group) {
+    if (!(group instanceof HTMLElement) || !enabled) return false;
+    const radio =
+      group.querySelector('[role="radio"][aria-checked="true"]') ??
+      group.querySelector('[role="radio"][tabindex="0"]') ??
+      group.querySelector('[role="radio"]');
+    if (!(radio instanceof HTMLElement)) return false;
+    starEditGroup = group;
+    group.dataset.siloTvStarRating = "edit";
+    radio.focus({ preventScroll: true });
+    updateDebug(`star edit: ${group.getAttribute("aria-label") ?? "rating"}`);
+    return true;
+  }
+
+  function exitStarEdit(focusGroup = true) {
+    const group = starEditGroup;
+    if (!group) return false;
+    starEditGroup = null;
+    if (group instanceof HTMLElement) {
+      group.dataset.siloTvStarRating = "group";
+      if (focusGroup && group.isConnected) group.focus({ preventScroll: true });
+    }
+    updateDebug("star edit: closed");
+    return true;
+  }
+
+  /**
+   * Embla carousels move their track with a transform, not native scrollLeft.
+   * Silo loads Embla's wheel-gestures plugin on every carousel, so a wheel
+   * event with deltaX is the supported way to scroll one programmatically.
+   */
+  function scrollCarouselBy(viewport, amount) {
+    if (!viewport || !amount) return;
+    let remaining = amount;
+    while (remaining !== 0) {
+      const step = Math.max(-600, Math.min(600, remaining));
+      viewport.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaX: step,
+          deltaY: 0,
+          deltaMode: 0,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      remaining -= step;
+    }
+  }
+
+  function revealElement(element) {
+    const viewport = element.closest?.(".embla__viewport");
+    if (viewport) {
+      const rect = element.getBoundingClientRect();
+      const viewportRect = viewport.getBoundingClientRect();
+      const margin = 24;
+      let delta = 0;
+      if (rect.left < viewportRect.left + margin) {
+        delta = rect.left - (viewportRect.left + margin);
+      } else if (rect.right > viewportRect.right - margin) {
+        delta = rect.right - (viewportRect.right - margin);
+      }
+      if (delta) scrollCarouselBy(viewport, delta);
+      if (rect.top < 88) {
+        window.scrollBy({ top: rect.top - 112, behavior: "smooth" });
+      } else if (rect.bottom > window.innerHeight - 24) {
+        window.scrollBy({
+          top: rect.bottom - (window.innerHeight - 48),
+          behavior: "smooth",
+        });
+      }
+      return;
+    }
+    element.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
   }
 
   /**
@@ -229,12 +344,15 @@
   }
 
   // The previous/next overlay arrows; they are reachable by pointer and the row
-  // viewport's own keyboard scrolling, but not useful as spatial stops.
+  // viewport's own keyboard scrolling, but not useful as spatial stops. Detail
+  // season rails use the same absolutely positioned chevron buttons.
   function isCarouselArrow(element) {
+    if (!element.matches("button") || !element.classList.contains("absolute")) {
+      return false;
+    }
     return Boolean(
-      element.matches("button") &&
-      element.classList.contains("absolute") &&
-      element.closest(".media-carousel"),
+      element.querySelector("svg.lucide-chevron-left, svg.lucide-chevron-right") &&
+        element.parentElement?.querySelector(":scope > .embla__viewport"),
     );
   }
 
@@ -274,9 +392,27 @@
   function buildUnits(scope, currentCard, active) {
     const controls = Array.from(scope.querySelectorAll(INTERACTIVE_SELECTOR)).filter(isVisible);
     const seenCards = new Set();
+    const seenStarRatings = new Set();
+    const activeStarGroup = starRatingOf(active);
     const units = [];
     for (const element of controls) {
       if (isSkipToContent(element) || isRowTitle(element) || isCarouselArrow(element)) continue;
+      const starRating = starRatingOf(element);
+      if (starRating) {
+        if (seenStarRatings.has(starRating) || starRating === activeStarGroup) continue;
+        seenStarRatings.add(starRating);
+        if (starEditGroup !== starRating) {
+          starRating.tabIndex = -1;
+          starRating.dataset.siloTvStarRating = "group";
+        }
+        units.push({
+          el: starRating,
+          card: null,
+          box: starRating.getBoundingClientRect(),
+          kind: "control",
+        });
+        continue;
+      }
       const card = cardOf(element);
       if (card) {
         if (seenCards.has(card) || card === currentCard) continue;
@@ -326,6 +462,7 @@
 
   function move(direction) {
     if (!enabled) return false;
+    suspendHover();
     lastNavInputAt = performance.now();
     cancelEdgeScroll();
     cancelMenuFocusRestore();
@@ -337,11 +474,12 @@
     if (keepsArrow(active, direction)) return false;
 
     const currentCard = active ? cardOf(active) : null;
+    const currentStarGroup = active ? starRatingOf(active) : null;
     const currentUnit = active
       ? {
-          el: active,
+          el: currentStarGroup ?? active,
           card: currentCard,
-          box: (currentCard ?? active).getBoundingClientRect(),
+          box: (currentCard ?? currentStarGroup ?? active).getBoundingClientRect(),
           kind: currentCard ? "card" : "control",
         }
       : null;
@@ -367,15 +505,22 @@
       if (cards.length > 0) pool = cards;
     } else {
       origin = currentUnit.box;
-      // Left/right on a card stays in that card's visual row (works for both
-      // carousels and grids). If there is nothing that way, do not jump to the
-      // sidebar or another row.
+      // Left/right on a card stays in that card's visual row while there is
+      // another card that way. At the left edge of the content, let Left cross
+      // into the sidebar so Home, Search and libraries remain reachable.
       if (currentUnit.card && (direction === "left" || direction === "right")) {
         const row = pool.filter(
           (unit) => unit.card && sameVisualRow(unit.box, currentUnit.box),
         );
-        if (row.length === 0) return false;
-        pool = row;
+        if (pick(origin, row, direction)) {
+          pool = row;
+        } else if (direction === "left") {
+          const sidebar = units.filter((unit) => regionOf(unit.el) === "sidebar");
+          if (sidebar.length === 0) return false;
+          pool = sidebar;
+        } else {
+          return false;
+        }
       }
     }
 
@@ -409,7 +554,7 @@
     if (!next) return scrollPageEdge(direction, active);
 
     next.el.focus({ preventScroll: true });
-    next.el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    revealElement(next.el);
     updateDebug(`move ${direction}: ${describe(next.el)}`);
     return true;
   }
@@ -509,21 +654,41 @@
   function onKeyDownCapture(event) {
     if (!enabled || inBack || syntheticSpace || event.defaultPrevented || event.isComposing) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const direction = KEY_DIRECTION[event.key];
-    if (!direction) return;
     const active =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!active) return;
+    const starRating = starRatingOf(
+      event.target instanceof Element ? event.target : active,
+    );
 
-    // A star rating owns left/right (change score); up/down must leave it.
-    if (active.closest(".star-rating")) {
-      if (direction === "up" || direction === "down") {
-        if (!move(direction)) active.blur();
+    if (starRating) {
+      if (starEditGroup === starRating) {
+        // In edit mode the star-rating component handles the arrows itself:
+        // Left/Right step the score. Do not let Enter/Space click the radio
+        // and accidentally clear the selected score.
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        return;
+      }
+      const starDirection = KEY_DIRECTION[event.key];
+      if (starDirection) {
         event.preventDefault();
         event.stopPropagation();
+        move(starDirection);
+        return;
       }
-      return;
+      if (event.key === "Enter") {
+        event.preventDefault();
+        event.stopPropagation();
+        enterStarEdit(starRating);
+        return;
+      }
     }
+
+    const direction = KEY_DIRECTION[event.key];
+    if (!direction) return;
 
     // A focused card inside a carousel: move focus, never scroll the row.
     // The viewport keeps its own arrow scrolling only when it is itself the
@@ -951,6 +1116,10 @@
     if (inBack) return;
     inBack = true;
     try {
+      if (starEditGroup) {
+        exitStarEdit(true);
+        return;
+      }
       if (playerMenu()) {
         closePlayerMenu();
         return;
@@ -1163,6 +1332,18 @@
       }
     }
     const active = document.activeElement;
+    const activeStarRating = active instanceof HTMLElement ? starRatingOf(active) : null;
+    if (activeStarRating) {
+      if (active === activeStarRating) {
+        enterStarEdit(activeStarRating);
+        updateDebug("pad A: edit stars");
+      } else {
+        // Stars are already in edit mode: A must not click a radio and clear
+        // the rating chosen with Left/Right. B returns to the rating pill.
+        updateDebug("pad A: star edit");
+      }
+      return;
+    }
     const playPauseLabel = (
       active instanceof HTMLElement
         ? active.getAttribute("aria-label") ?? active.textContent ?? ""
@@ -1224,6 +1405,15 @@
 
   function scrollByAxis(axis, amount) {
     if (!amount) return;
+    if (axis === "x") {
+      const active = document.activeElement;
+      const viewport =
+        active instanceof HTMLElement ? active.closest(".embla__viewport") : null;
+      if (viewport) {
+        scrollCarouselBy(viewport, amount);
+        return;
+      }
+    }
     const target = scrollContainerFor(axis);
     if (target === (document.scrollingElement ?? document.documentElement)) {
       window.scrollBy(axis === "x" ? amount : 0, axis === "y" ? amount : 0);
@@ -1245,6 +1435,7 @@
   }
 
   function setScrollVelocity(x, y) {
+    if (x || y) suspendHover();
     scrollVelocityX = x;
     scrollVelocityY = y;
     if ((x || y) && !scrollFrame) {
@@ -1311,6 +1502,13 @@
       setScrollVelocity(0, 0);
       leftSeekDirection = null;
       return;
+    }
+
+    if (
+      pad.buttons.some((button) => Boolean(button?.pressed)) ||
+      (pad.axes ?? []).some((axis) => Math.abs(axis ?? 0) > SCROLL_DEADZONE)
+    ) {
+      suspendHover();
     }
 
     // Steam Input can also deliver the same press as keyboard events. When a
@@ -1505,6 +1703,22 @@
       "  outline: 3px solid #fff !important; outline-offset: 2px !important;",
       "  background: #fff; color: #08080c !important;",
       "}",
+      // A resting virtual mouse on a card otherwise shows a second, hovered
+      // card while the controller focus moves or a carousel scrolls. Disable
+      // card hit-testing in controller mode; real pointer movement restores it.
+      'html[data-silo-tv-nav-pointer="off"] .media-card,',
+      'html[data-silo-tv-nav-pointer="off"] .media-card *,',
+      'html[data-silo-tv-nav-pointer="off"] .media-card-longpress,',
+      'html[data-silo-tv-nav-pointer="off"] .media-card-longpress *,',
+      'html[data-silo-tv-nav-pointer="off"] [class~="group/card"],',
+      'html[data-silo-tv-nav-pointer="off"] [class~="group/card"] *,',
+      'html[data-silo-tv-nav-pointer="off"] [class~="group/season"],',
+      'html[data-silo-tv-nav-pointer="off"] [class~="group/season"] * {',
+      "  pointer-events: none !important;",
+      "}",
+      'html[data-silo-tv-nav="on"] .star-rating[data-silo-tv-star-rating="edit"] {',
+      "  box-shadow: 0 0 0 3px #fff !important;",
+      "}",
     ].join("\n");
     document.head?.appendChild(style);
   }
@@ -1519,6 +1733,29 @@
       "focusout",
       (event) => {
         if (!event.relatedTarget) homeFocusAborted = true;
+      },
+      true,
+    );
+    document.addEventListener(
+      "focusin",
+      (event) => {
+        if (!starEditGroup) return;
+        if (event.target instanceof Node && starEditGroup.contains(event.target)) return;
+        exitStarEdit(false);
+      },
+      true,
+    );
+    window.addEventListener(
+      "pointermove",
+      (event) => {
+        if (event.isTrusted) setPointerMode("on");
+      },
+      true,
+    );
+    window.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (event.isTrusted) setPointerMode("on");
       },
       true,
     );
