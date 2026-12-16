@@ -225,18 +225,25 @@ PY
 if [ "${1:-}" = "--steam" ]; then
   if command -v steamos-add-to-steam >/dev/null 2>&1; then
     steamos-add-to-steam "$DESKTOP_DIR/sciopticon.desktop"
+    steam_art_applied=0
     for _ in $(seq 1 15); do
       if install_steam_artwork "Sciopticon for Silo"; then
+        steam_art_applied=1
         break
       fi
       sleep 1
     done
+    if [ "$steam_art_applied" -ne 1 ]; then
+      echo "Steam has not registered the new shortcut yet; run this installer again to apply the artwork." >&2
+    fi
   else
     echo "steamos-add-to-steam was not found; add $DESKTOP_DIR/sciopticon.desktop in Steam instead." >&2
     exit 1
   fi
 else
-  install_steam_artwork >/dev/null 2>&1 || true
+  if ! install_steam_artwork; then
+    echo "No Sciopticon shortcut found in Steam yet; add $DESKTOP_DIR/sciopticon.desktop to Steam, then run this installer again to apply its artwork."
+  fi
 fi
 
 echo

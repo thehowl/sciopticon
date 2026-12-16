@@ -79,10 +79,10 @@ The installer also creates a **Sciopticon for Silo** desktop entry in
 `~/.local/share/applications/sciopticon.desktop`. With `--steam` it adds that
 desktop file through `steamos-add-to-steam` and copies the bundled blue
 Sciopticon artwork into Steam's `config/grid` folder for the shortcut (hero,
-logo, wide/tall capsules and icon). If you add the desktop file manually later,
-run `./scripts/refresh-sciopticon-artwork.sh` to copy the artwork onto the new
-shortcut. Remove any older `run-sciopticon.sh` non-Steam shortcut once the new
-entry is in place.
+logo, wide/tall capsules and icon). Running the installer again also repairs
+artwork for any Sciopticon shortcut already in Steam, including a desktop entry
+added manually later. Remove any older `run-sciopticon.sh` non-Steam shortcut
+once the new entry is in place.
 
 Use the managed layout so **Update & Restart** can install future releases
 beside the current one:
