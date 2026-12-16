@@ -65,8 +65,18 @@ keys and Enter. The extension is already loaded into the app window.
 
 Download the latest `sciopticon-<version>-linux-x64.tar.gz` from the
 [Forgejo releases](https://zxq.co/howl/sciopticon/releases), or build it with
-`npm run package` in `app/`. Use the managed layout so **Update & Restart**
-can install future releases beside the current one:
+`npm run package` in `app/`. On a Steam Deck you can also run the bundled
+installer, which downloads, verifies and installs the release into the managed
+layout:
+
+```bash
+./scripts/install-sciopticon.sh
+# or add it to Steam in the same step:
+./scripts/install-sciopticon.sh --steam
+```
+
+Use the managed layout so **Update & Restart** can install future releases
+beside the current one:
 
 1. In Desktop Mode, unpack the release into `~/apps/sciopticon`:
 
