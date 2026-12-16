@@ -105,6 +105,7 @@
   let menuFocusTimer = null;
   let edgeScrollTimer = null;
   let appMenuUpdatePoll = null;
+  let appMenuPausedPlayback = false;
   let starEditGroup = null;
   let pointerMode = "on";
   let hoverShield = null;
@@ -647,6 +648,23 @@
     }
   }
 
+  function pausePlaybackForAppMenu() {
+    appMenuPausedPlayback = false;
+    if (!inPlayerRoute()) return;
+    const video = document.querySelector("video");
+    if (!(video instanceof HTMLVideoElement) || video.paused) return;
+    appMenuPausedPlayback = true;
+    togglePlayback();
+  }
+
+  function resumePlaybackAfterAppMenu() {
+    if (!appMenuPausedPlayback) return;
+    appMenuPausedPlayback = false;
+    if (!inPlayerRoute()) return;
+    const video = document.querySelector("video");
+    if (video instanceof HTMLVideoElement && video.paused) togglePlayback();
+  }
+
   /**
    * Runs before the app's own handlers. Two controls otherwise trap the
    * arrows: the carousel viewport scrolls for keys bubbling from its cards,
@@ -841,7 +859,7 @@
     return document.getElementById("silo-deck-menu");
   }
 
-  function closeAppMenu() {
+  function closeAppMenu({ resumePlayback = true } = {}) {
     const target = menuReturnFocus;
     menuReturnFocus = null;
     appMenuSelection = null;
@@ -850,6 +868,8 @@
       appMenuUpdatePoll = null;
     }
     appMenu()?.remove();
+    if (resumePlayback) resumePlaybackAfterAppMenu();
+    else appMenuPausedPlayback = false;
     restoreMenuFocus(target);
     updateDebug("app menu: closed");
   }
@@ -942,6 +962,7 @@
     }
     if (playerMenu()) closePlayerMenu();
     cancelMenuFocusRestore();
+    pausePlaybackForAppMenu();
     const active = document.activeElement;
     menuReturnFocus =
       active instanceof HTMLElement && active !== document.body ? active : null;
@@ -980,7 +1001,7 @@
       } else if (button.dataset.action === "update") {
         void handleUpdateClick(button);
       } else if (button.dataset.action === "setup") {
-        closeAppMenu();
+        closeAppMenu({ resumePlayback: false });
         window.siloDeck?.openSetup?.();
       } else if (button.dataset.action === "exit") {
         window.siloDeck?.exit?.();
@@ -1746,6 +1767,15 @@
       "}",
       'html[data-silo-tv-nav="on"] .star-rating[data-silo-tv-star-rating="edit"] {',
       "  box-shadow: 0 0 0 3px #fff !important;",
+      "}",
+      // Episode grids are focusable cards inside an overflow-y-auto box. The
+      // 5px focus outline/ring used to spill past the grid edges, creating a
+      // horizontal scrollbar on the rightmost column and a flickering vertical
+      // scrollbar on the bottom row. Padding gives the ring room on all sides.
+      'html[data-silo-tv-nav="on"] .overlay-scroll:has(> .media-card) {',
+      "  overflow-x: hidden !important;",
+      "  padding: 6px !important;",
+      "  margin-top: -6px !important;",
       "}",
     ].join("\n");
     document.head?.appendChild(style);

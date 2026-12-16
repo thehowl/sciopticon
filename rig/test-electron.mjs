@@ -194,6 +194,24 @@ try {
 
   check(results, await page.evaluate(() => Boolean(window.__siloTvNav)), "navigation injected in Electron");
   check(results, page.url().startsWith(SILO_URL), "Silo loaded in the app", page.url());
+  const episodeGridStyle = await page.evaluate(() => {
+    const grid = document.createElement("div");
+    grid.className = "overlay-scroll";
+    const card = document.createElement("div");
+    card.className = "media-card";
+    grid.appendChild(card);
+    document.body.appendChild(grid);
+    const style = getComputedStyle(grid);
+    const result = { padding: style.padding, overflowX: style.overflowX };
+    grid.remove();
+    return result;
+  });
+  check(
+    results,
+    episodeGridStyle.padding === "6px" && episodeGridStyle.overflowX === "hidden",
+    "episode grid padding keeps focus rings inside",
+    JSON.stringify(episodeGridStyle),
+  );
   await shot(page, "electron-home");
   const focusables = await page.evaluate(() => window.__siloTvNav.focusables());
   check(
@@ -520,9 +538,42 @@ try {
       "A toggles playback with the player button focused in Electron",
       `focused=${buttonFocused} ${pausedAfter} -> ${afterButton}`,
     );
-    await shot(page, "electron-player");
+    await page.evaluate(() => {
+      document.querySelector("video")?.pause();
+      document.querySelector(".hud-play-btn")?.focus();
+    });
+    await wait(300);
+    await press("A");
+    await wait(800);
+    const playingBeforeMenu = await page.evaluate(
+      () => document.querySelector("video")?.paused === false,
+    );
+    await press("START");
+    await wait(700);
+    const menuPause = await page.evaluate(() => ({
+      paused: document.querySelector("video")?.paused,
+      menu: Boolean(document.querySelector("#silo-deck-menu")),
+    }));
+    check(
+      results,
+      playingBeforeMenu && menuPause.menu && menuPause.paused,
+      "opening the app menu pauses playback",
+      JSON.stringify({ playingBeforeMenu, ...menuPause }),
+    );
+    await press("B");
+    await wait(700);
+    const resumedAfterMenu = await page.evaluate(
+      () => document.querySelector("video")?.paused === false,
+    );
+    check(
+      results,
+      resumedAfterMenu,
+      "closing the app menu resumes playback",
+      String(resumedAfterMenu),
+    );
     await page.evaluate(() => document.querySelector("video")?.pause());
 
+    await shot(page, "electron-player");
     await press("BACK");
     await wait(500);
     check(results, Boolean(await page.$("#silo-deck-player-menu")), "View opens the player menu");
