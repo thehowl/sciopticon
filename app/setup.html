@@ -69,6 +69,51 @@
       button:disabled { opacity: 0.55; }
       .hint { font-size: 13px; color: #77778a; margin-top: 18px; }
       .error { color: #ff8f8f; font-size: 14px; min-height: 20px; margin-top: 14px; }
+      .app-menu {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: grid;
+        place-items: center;
+        background: rgba(0, 0, 0, 0.72);
+        backdrop-filter: blur(10px);
+      }
+      .app-menu[hidden] { display: none; }
+      .menu-panel {
+        width: min(390px, calc(100vw - 48px));
+        max-height: calc(100vh - 48px);
+        overflow-y: auto;
+        padding: 26px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 18px;
+        background: #15151d;
+        box-shadow: 0 28px 80px rgba(0, 0, 0, 0.6);
+      }
+      .menu-panel h2 { margin: 0 0 8px; font-size: 28px; font-weight: 700; }
+      .menu-panel p { margin: 0 0 22px; color: #a2a2b2; line-height: 1.5; font-size: 15px; }
+      .menu-panel button {
+        display: block;
+        width: 100%;
+        margin-top: 10px;
+        padding: 14px 16px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 11px;
+        background: #20202b;
+        color: #ededed;
+        font: inherit;
+        font-size: 16px;
+        font-weight: 600;
+        text-align: left;
+      }
+      .menu-panel button[hidden] { display: none; }
+      .menu-panel button#setup-exit { color: #ff9b9b; }
+      .menu-panel button:disabled { opacity: 0.55; }
+      .menu-panel button:focus {
+        outline: 3px solid #fff;
+        outline-offset: 2px;
+        background: #fff;
+        color: #08080c !important;
+      }
     </style>
   </head>
   <body>
@@ -86,11 +131,27 @@
       </form>
       <p class="hint">You can change this later from the app.</p>
     </main>
+    <div id="setup-menu" class="app-menu" hidden>
+      <div class="menu-panel" role="dialog" aria-modal="true" aria-label="Sciopticon menu" data-state="open">
+        <h2>Sciopticon</h2>
+        <p>Check for updates or close the app.</p>
+        <button type="button" id="setup-update" hidden>Check for updates</button>
+        <button type="button" id="setup-exit">Exit Sciopticon</button>
+      </div>
+    </div>
     <script>
       const form = document.getElementById("form");
       const input = document.getElementById("server");
       const button = document.getElementById("connect");
       const error = document.getElementById("error");
+      const menu = document.getElementById("setup-menu");
+      const updateButton = document.getElementById("setup-update");
+      const exitButton = document.getElementById("setup-exit");
+      let menuOpen = false;
+      let menuReturnFocus = null;
+      let updatePoll = null;
+      let updateMode = "check";
+
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
         button.disabled = true;
@@ -106,6 +167,195 @@
           button.disabled = false;
         }
       });
+
+      function menuButtons() {
+        return [updateButton, exitButton].filter(
+          (item) => !item.hidden && !item.disabled,
+        );
+      }
+
+      function setUpdateButton(state) {
+        updateButton.hidden = false;
+        updateButton.disabled = false;
+        updateButton.title = "";
+        updateMode = "check";
+        switch (state?.status) {
+          case "available":
+            updateButton.textContent = `Update to v${state.version} & Restart`;
+            updateMode = "apply";
+            break;
+          case "checking":
+            updateButton.textContent = "Checking for updates…";
+            updateButton.disabled = true;
+            break;
+          case "downloading":
+            updateButton.textContent = `Downloading v${state.version}…`;
+            updateButton.disabled = true;
+            updateMode = "apply";
+            break;
+          case "installing":
+            updateButton.textContent = "Installing update…";
+            updateButton.disabled = true;
+            updateMode = "apply";
+            break;
+          case "restarting":
+            updateButton.textContent = "Restarting…";
+            updateButton.disabled = true;
+            updateMode = "apply";
+            break;
+          case "uptodate":
+            updateButton.textContent = `Up to date (v${state.currentVersion})`;
+            updateButton.disabled = true;
+            break;
+          case "error":
+            updateButton.textContent = "Check for updates";
+            updateButton.title = state.error || "";
+            break;
+          default:
+            updateButton.textContent = "Check for updates";
+        }
+        if (menuOpen && updateButton.disabled && document.activeElement === updateButton) {
+          exitButton.focus();
+        }
+      }
+
+      async function refreshUpdate() {
+        if (!menuOpen) return;
+        const updates = window.siloDeck?.updates;
+        if (!updates) {
+          updateButton.hidden = true;
+          return;
+        }
+        try {
+          setUpdateButton(await updates.getState());
+        } catch (cause) {
+          setUpdateButton({ status: "error", error: String(cause) });
+        }
+      }
+
+      async function handleUpdate() {
+        const updates = window.siloDeck?.updates;
+        if (!updates || updateButton.disabled) return;
+        if (updateMode === "apply") {
+          updateButton.disabled = true;
+          updateButton.textContent = "Starting update…";
+          exitButton.focus();
+          await updates.apply();
+        } else {
+          updateButton.disabled = true;
+          updateButton.textContent = "Checking for updates…";
+          await updates.check();
+        }
+        await refreshUpdate();
+      }
+
+      function closeMenu() {
+        if (!menuOpen) return;
+        menuOpen = false;
+        menu.hidden = true;
+        if (updatePoll) {
+          window.clearInterval(updatePoll);
+          updatePoll = null;
+        }
+        const target = menuReturnFocus;
+        menuReturnFocus = null;
+        if (target instanceof HTMLElement && target.isConnected) target.focus();
+      }
+
+      async function openMenu() {
+        if (menuOpen) return;
+        const active = document.activeElement;
+        menuReturnFocus =
+          active instanceof HTMLElement && active !== document.body ? active : null;
+        menuOpen = true;
+        menu.hidden = false;
+        await refreshUpdate();
+        if (!menuOpen) return;
+        (menuButtons()[0] ?? exitButton)?.focus();
+        if (updatePoll) window.clearInterval(updatePoll);
+        updatePoll = window.setInterval(() => {
+          void refreshUpdate();
+        }, 500);
+      }
+
+      function toggleMenu() {
+        if (menuOpen) closeMenu();
+        else void openMenu();
+      }
+
+      function moveMenu(direction) {
+        const items = menuButtons();
+        if (items.length === 0) return;
+        const current = items.indexOf(document.activeElement);
+        const next =
+          current === -1
+            ? direction === "up"
+              ? items.length - 1
+              : 0
+            : (current + (direction === "down" ? 1 : -1) + items.length) % items.length;
+        items[next].focus();
+      }
+
+      updateButton.addEventListener("click", () => {
+        void handleUpdate();
+      });
+      exitButton.addEventListener("click", () => window.siloDeck?.exit?.());
+
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "F10") {
+          event.preventDefault();
+          toggleMenu();
+          return;
+        }
+        if (!menuOpen) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          closeMenu();
+        } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          moveMenu(event.key === "ArrowDown" ? "down" : "up");
+        }
+      });
+
+      const padHeld = { start: false, a: false, b: false, up: false, down: false };
+      window.setInterval(() => {
+        const pad = Array.from(navigator.getGamepads?.() ?? []).find(
+          (candidate) => candidate?.connected,
+        );
+        if (!pad) {
+          padHeld.start = padHeld.a = padHeld.b = padHeld.up = padHeld.down = false;
+          return;
+        }
+        const pressed = (index) => Boolean(pad.buttons[index]?.pressed);
+        const edge = (name, down, action) => {
+          if (down === padHeld[name]) return;
+          padHeld[name] = down;
+          if (down) action();
+        };
+        edge("start", pressed(9) || pressed(10), toggleMenu);
+        edge("a", pressed(0), () => {
+          if (!menuOpen) return;
+          const target = document.activeElement;
+          if (
+            target instanceof HTMLButtonElement &&
+            menu.contains(target) &&
+            !target.disabled
+          ) {
+            target.click();
+          }
+        });
+        edge("b", pressed(1), () => {
+          if (menuOpen) closeMenu();
+        });
+        edge("up", pressed(12), () => {
+          if (menuOpen) moveMenu("up");
+        });
+        edge("down", pressed(13), () => {
+          if (menuOpen) moveMenu("down");
+        });
+      }, 50);
+
       window.addEventListener("load", () => input.focus());
     </script>
   </body>

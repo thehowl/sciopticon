@@ -186,6 +186,12 @@ try {
   await page.waitForTimeout(500);
   check(results, Boolean(await page.$("#silo-deck-menu")), "Start opens the app menu");
   await shot(page, "electron-menu");
+  await press("START");
+  await page.waitForTimeout(400);
+  check(results, !(await page.$("#silo-deck-menu")), "Menu button closes the app menu");
+  await press("START");
+  await page.waitForTimeout(500);
+  check(results, Boolean(await page.$("#silo-deck-menu")), "Menu button reopens the app menu");
   await press("A");
   await page.waitForTimeout(400);
   check(results, !(await page.$("#silo-deck-menu")), "A chooses Resume and closes the menu");
@@ -485,6 +491,73 @@ try {
   } else {
     check(results, false, "no watch link found for the Electron player test");
   }
+
+  // The setup window has its own Start/Menu overlay so updates and exit are
+  // reachable before a Silo server has been configured.
+  const setupPromise = app.waitForEvent("window");
+  await page.evaluate(() => window.siloDeck.openSetup());
+  const setup = await setupPromise;
+  setup.on("pageerror", (error) => console.log("setup pageerror:", error.message));
+  await setup.waitForLoadState("domcontentloaded");
+  await setup.waitForSelector("#setup-menu", { state: "attached" });
+  await setup.bringToFront();
+  await setup.evaluate(() => {
+    document.activeElement?.blur();
+    navigator.getGamepads();
+  });
+  await wait(900);
+  const setupPadConnected = await setup.evaluate(() =>
+    Array.from(navigator.getGamepads()).some((candidate) => candidate?.connected),
+  );
+  if (!setupPadConnected) {
+    await press("A");
+    await wait(900);
+  }
+  await press("START");
+  await wait(600);
+  check(
+    results,
+    await setup.evaluate(() => !document.getElementById("setup-menu").hidden),
+    "Menu button opens the setup menu",
+  );
+  const setupUpdateText =
+    (await setup.locator("#setup-update").textContent()) ?? "";
+  check(
+    results,
+    /Update to v0\.3\.0 & Restart/i.test(setupUpdateText),
+    "setup menu offers Update to v0.3.0 & Restart",
+    setupUpdateText,
+  );
+  await press("DOWN");
+  await wait(350);
+  const setupMenuFocus = await setup.evaluate(() => document.activeElement?.id ?? "");
+  check(
+    results,
+    setupMenuFocus === "setup-exit",
+    "D-pad down moves to Exit in the setup menu",
+    setupMenuFocus,
+  );
+  await press("START");
+  await wait(500);
+  check(
+    results,
+    await setup.evaluate(() => document.getElementById("setup-menu").hidden),
+    "Menu button closes the setup menu",
+  );
+  await press("START");
+  await wait(500);
+  await press("B");
+  await wait(500);
+  check(
+    results,
+    await setup.evaluate(() => document.getElementById("setup-menu").hidden),
+    "B closes the setup menu",
+  );
+  await setup.close();
+  await page.bringToFront();
+  await page.evaluate(() => {
+    document.getElementById("silo-deck-menu")?.remove();
+  });
 
   // Start menu update flow: the background check found the local stub release,
   // D-pad selects the update row, and A installs it into the managed layout.

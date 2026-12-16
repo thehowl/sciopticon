@@ -10,7 +10,7 @@ Current status:
 
 - the packaged app runs on genuine SteamOS 3.8 in Desktop Mode;
 - it also runs fullscreen under `gamescope`, the compositor Game Mode uses;
-- the browser/Electron rig passes 16 Chrome checks and 46 Electron checks;
+- the browser/Electron rig passes 16 Chrome checks and 53 Electron checks;
 - releases and the update manifest are published by Forgejo Actions on `v*`
   tags at [zxq.co/howl/sciopticon](https://zxq.co/howl/sciopticon);
 - Game Mode itself still needs Steam sign-in in the disposable VM. The app is
@@ -51,7 +51,7 @@ SteamOS Desktop Mode and under gamescope.
 | D-pad left/right (player) | Back 10 seconds / forward 30 seconds |
 | A | Activate the focused item; play/pause in the player |
 | B | Back one page, close a dialog, or leave the player |
-| Start / Menu | Open the Sciopticon menu (Resume, Check for updates / Update to vX & Restart, Change server, Exit) |
+| Start / Menu | Open or close the Sciopticon menu (also works on the first-run setup screen; press it again to close the menu) |
 | View (two-screens button) | Open the player menu (Play/Pause, seek, audio, subtitles, playback settings) |
 | F8 | Toggle navigation |
 | F9 | Toggle the gamepad bridge |

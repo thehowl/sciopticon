@@ -2,27 +2,50 @@
 # Install or reinstall Sciopticon into the managed ~/apps/sciopticon layout.
 set -euo pipefail
 
-VERSION="${SCIOPTICON_VERSION:-0.2.2}"
-ASSET="sciopticon-${VERSION}-linux-x64.tar.gz"
-RELEASE_BASE="https://zxq.co/howl/sciopticon/releases/download/v${VERSION}"
+API_BASE="https://zxq.co/api/v1/repos/howl/sciopticon"
 INSTALL_ROOT="${SCIOPTICON_INSTALL_ROOT:-$HOME/apps/sciopticon}"
 
-for tool in curl sha256sum tar; do
+for tool in curl sha256sum tar sed; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "Missing required command: $tool" >&2
     exit 1
   fi
 done
 
+if [ -n "${SCIOPTICON_VERSION:-}" ]; then
+  TAG="v${SCIOPTICON_VERSION#v}"
+else
+  release_json="$(curl -fsSL --retry 3 --max-time 20 "$API_BASE/releases/latest")"
+  TAG="$(printf '%s' "$release_json" | sed -n 's/.*"tag_name":"\([^"]*\)".*/\1/p' | head -1)"
+  if [ -z "$TAG" ]; then
+    echo "Could not determine the latest Sciopticon release" >&2
+    exit 1
+  fi
+fi
+
+RELEASE_BASE="https://zxq.co/howl/sciopticon/releases/download/$TAG"
+manifest="$(curl -fsSL --retry 3 --max-time 20 "$RELEASE_BASE/latest.json")"
+VERSION="$(printf '%s\n' "$manifest" | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
+ASSET_URL="$(printf '%s\n' "$manifest" | sed -n 's/.*"url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
+SHA256="$(printf '%s\n' "$manifest" | sed -n 's/.*"sha256"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
+
+if [ -z "$VERSION" ] || [ -z "$ASSET_URL" ] || [ -z "$SHA256" ]; then
+  echo "The latest release manifest is missing version, URL, or SHA-256" >&2
+  exit 1
+fi
+case "$VERSION" in
+  *[!0-9A-Za-z._-]*) echo "Invalid version in release manifest: $VERSION" >&2; exit 1 ;;
+esac
+
+ASSET="sciopticon-${VERSION}-linux-x64.tar.gz"
 tmp="$(mktemp -d)"
 cleanup() { rm -rf "$tmp"; }
 trap cleanup EXIT
 
 cd "$tmp"
 echo "Downloading Sciopticon v${VERSION}..."
-curl -fsSL --retry 3 -o "$ASSET" "$RELEASE_BASE/$ASSET"
-curl -fsSL --retry 3 -o "$ASSET.sha256" "$RELEASE_BASE/$ASSET.sha256"
-sha256sum -c "$ASSET.sha256"
+curl -fsSL --retry 3 -o "$ASSET" "$ASSET_URL"
+printf '%s  %s\n' "$SHA256" "$ASSET" | sha256sum -c -
 
 mkdir -p "$INSTALL_ROOT/versions"
 incoming="$(mktemp -d "$INSTALL_ROOT/versions/.incoming-XXXXXX")"

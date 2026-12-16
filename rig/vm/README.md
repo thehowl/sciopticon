@@ -45,17 +45,17 @@ LAN address; `10.0.2.2` and `172.30.0.1` are not reachable in this setup.
 
 The host serves `rig/vm` on port 8092. Build with `cd app && npm run package`,
 then archive `app/dist/sciopticon-linux-x64` as
-`rig/vm/sciopticon-0.2.2-linux-x64.tar.gz`. In the guest, replace the earlier
+`rig/vm/sciopticon-0.2.3-linux-x64.tar.gz`. In the guest, replace the earlier
 install with the managed layout so the updater can switch versions:
 
 ```bash
 mkdir -p ~/apps/sciopticon/versions
 curl -fL -o /tmp/sciopticon.tar.gz \
-  http://192.168.1.58:8092/sciopticon-0.2.2-linux-x64.tar.gz
+  http://192.168.1.58:8092/sciopticon-0.2.3-linux-x64.tar.gz
 tar -xzf /tmp/sciopticon.tar.gz -C ~/apps/sciopticon/versions
 mv ~/apps/sciopticon/versions/sciopticon-linux-x64 \
-   ~/apps/sciopticon/versions/0.2.2
-ln -sfn versions/0.2.2 ~/apps/sciopticon/current
+   ~/apps/sciopticon/versions/0.2.3
+ln -sfn versions/0.2.3 ~/apps/sciopticon/current
 cat > ~/apps/sciopticon/run-sciopticon.sh <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
