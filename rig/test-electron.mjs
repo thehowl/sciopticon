@@ -5,6 +5,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { dropSteamInputMethod } from "../app/input-method.mjs";
 import {
   RIG_DIR,
   SILO_URL,
@@ -90,6 +91,26 @@ updatePort = updateServer.address().port;
 
 let app;
 const results = [];
+
+const gameModeEnv = { GTK_IM_MODULE: "Steam", QT_IM_MODULE: "steam", LANG: "C.UTF-8" };
+const droppedSteamEnv = dropSteamInputMethod(gameModeEnv, "linux");
+check(
+  results,
+  droppedSteamEnv &&
+    !("GTK_IM_MODULE" in gameModeEnv) &&
+    !("QT_IM_MODULE" in gameModeEnv) &&
+    gameModeEnv.LANG === "C.UTF-8",
+  "Steam Game Mode input modules are removed",
+  JSON.stringify(gameModeEnv),
+);
+const desktopEnv = { GTK_IM_MODULE: "ibus", QT_IM_MODULE: "fcitx" };
+dropSteamInputMethod(desktopEnv, "linux");
+check(
+  results,
+  desktopEnv.GTK_IM_MODULE === "ibus" && desktopEnv.QT_IM_MODULE === "fcitx",
+  "desktop input methods are preserved",
+  JSON.stringify(desktopEnv),
+);
 
 try {
   fs.rmSync(USER_DATA, { recursive: true, force: true });

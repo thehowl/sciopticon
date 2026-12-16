@@ -10,7 +10,7 @@ Current status:
 
 - the packaged app runs on genuine SteamOS 3.8 in Desktop Mode;
 - it also runs fullscreen under `gamescope`, the compositor Game Mode uses;
-- the browser/Electron rig passes 16 Chrome checks and 44 Electron checks;
+- the browser/Electron rig passes 16 Chrome checks and 46 Electron checks;
 - releases and the update manifest are published by Forgejo Actions on `v*`
   tags at [zxq.co/howl/sciopticon](https://zxq.co/howl/sciopticon);
 - Game Mode itself still needs Steam sign-in in the disposable VM. The app is
@@ -237,6 +237,14 @@ Sciopticon; the interaction is unchanged.
 Enter the full server URL including `http://` or `https://` and the port, for
 example `http://192.168.1.93:8091`. Use **Change server** in the Start menu to
 edit it later. `SILO_URL` overrides the saved value for one launch.
+
+**The Steam keyboard types each character twice.**
+SteamOS Game Mode sets `GTK_IM_MODULE=Steam` and `QT_IM_MODULE=steam`, and
+Chromium can receive the same character once as a key event and once as a Steam
+input-method commit. Sciopticon removes those Steam input-method variables at
+startup; other input methods such as ibus and fcitx are left alone. The fix is
+included from v0.2.2 onward. If the Steam keyboard does not open automatically
+on an input field, open it with Steam+X.
 
 **The controller does nothing in Game Mode.**
 Use a standard gamepad template, not the keyboard/mouse template. The app reads

@@ -1,8 +1,12 @@
 import { app, BrowserWindow, ipcMain, Menu, screen, shell } from "electron";
+import { dropSteamInputMethod } from "./input-method.mjs";
 import { createUpdater } from "./updater.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+// Must run before GTK/Chromium initializes the input method.
+dropSteamInputMethod();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SETUP_PAGE = path.join(__dirname, "setup.html");

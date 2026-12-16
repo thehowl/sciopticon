@@ -2,7 +2,7 @@
 # Install or reinstall Sciopticon into the managed ~/apps/sciopticon layout.
 set -euo pipefail
 
-VERSION="${SCIOPTICON_VERSION:-0.2.1}"
+VERSION="${SCIOPTICON_VERSION:-0.2.2}"
 ASSET="sciopticon-${VERSION}-linux-x64.tar.gz"
 RELEASE_BASE="https://zxq.co/howl/sciopticon/releases/download/v${VERSION}"
 INSTALL_ROOT="${SCIOPTICON_INSTALL_ROOT:-$HOME/apps/sciopticon}"
