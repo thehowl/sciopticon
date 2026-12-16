@@ -48,6 +48,38 @@ execFileSync("tar", ["-czf", updateTarPath, "-C", UPDATE_DIR, "sciopticon-linux-
 const updateArchive = fs.readFileSync(updateTarPath);
 const updateSha = crypto.createHash("sha256").update(updateArchive).digest("hex");
 const updateHits = { asset: 0 };
+const FAKE_BIN = path.join(UPDATE_DIR, "fakebin");
+const OVERLAY_STATE = path.join(UPDATE_DIR, "gamescope-state");
+fs.mkdirSync(FAKE_BIN, { recursive: true });
+fs.writeFileSync(OVERLAY_STATE, "100 100\n");
+fs.writeFileSync(
+  path.join(FAKE_BIN, "xprop"),
+  [
+    "#!/bin/sh",
+    'display=""',
+    'atoms=""',
+    'while [ $# -gt 0 ]; do',
+    '  case "$1" in',
+    '    -display) display="$2"; shift 2 ;;',
+    '    -root|-notype) shift ;;',
+    '    *) atoms="$atoms $1"; shift ;;',
+    "  esac",
+    "done",
+    '[ "$display" = ":0" ] || exit 1',
+    '[ -n "$FAKE_GAMESCOPE_STATE" ] && [ -f "$FAKE_GAMESCOPE_STATE" ] || exit 1',
+    'read app gfx < "$FAKE_GAMESCOPE_STATE"',
+    "for atom in $atoms; do",
+    '  case "$atom" in',
+    '    GAMESCOPE_FOCUSED_APP) echo "GAMESCOPE_FOCUSED_APP = $app" ;;',
+    '    GAMESCOPE_FOCUSED_APP_GFX) echo "GAMESCOPE_FOCUSED_APP_GFX = $gfx" ;;',
+    "  esac",
+    "done",
+  ].join("\n") + "\n",
+  { mode: 0o755 },
+);
+const setOverlay = (appId, gfxId) => {
+  fs.writeFileSync(OVERLAY_STATE, `${appId} ${gfxId}\n`);
+};
 let updatePort = 0;
 const updateServer = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -145,6 +177,8 @@ try {
       SCIOPTICON_UPDATE_ROOT: UPDATE_ROOT,
       SCIOPTICON_UPDATE_FORCE: "1",
       SCIOPTICON_UPDATE_NO_RELAUNCH: "1",
+      PATH: `${FAKE_BIN}:${process.env.PATH}`,
+      FAKE_GAMESCOPE_STATE: OVERLAY_STATE,
     },
   });
   const page = await app.firstWindow();
@@ -194,6 +228,42 @@ try {
   await connectPad(page);
   const pad = await page.evaluate(() => window.__siloTvNav.gamepad);
   check(results, pad.connected, "gamepad connected in Electron", JSON.stringify(pad));
+
+  // Steam's overlay takes input focus in gamescope; controller input must not
+  // also navigate the app behind it.
+  await page.evaluate(() => {
+    document
+      .querySelector('.media-card a[href*="/item/"], .media-card-longpress a[href*="/item/"]')
+      ?.focus({ preventScroll: true });
+  });
+  await wait(800);
+  setOverlay(200, 100);
+  await wait(800);
+  const overlayFocusBefore = await activeInfo(page);
+  await press("START");
+  await wait(500);
+  const overlayDuring = await page.evaluate(() => ({
+    overlay: window.__siloTvNav.gamepad.overlay,
+    menu: Boolean(document.querySelector("#silo-deck-menu")),
+  }));
+  const overlayFocusAfter = await activeInfo(page);
+  check(
+    results,
+    overlayDuring.overlay && !overlayDuring.menu,
+    "gamescope overlay suppresses controller input",
+    JSON.stringify(overlayDuring),
+  );
+  check(
+    results,
+    Boolean(overlayFocusBefore.cardHref) &&
+      overlayFocusAfter.cardHref === overlayFocusBefore.cardHref,
+    "controller focus stays put behind the Steam overlay",
+    `${overlayFocusBefore.cardHref} -> ${overlayFocusAfter.cardHref}`,
+  );
+  setOverlay(100, 100);
+  await wait(800);
+  const overlayCleared = await page.evaluate(() => window.__siloTvNav.gamepad.overlay);
+  check(results, overlayCleared === false, "controller input resumes after the overlay closes");
 
   // Start opens the app menu; Resume is focused, A closes it again.
   await press("START");
@@ -717,6 +787,17 @@ try {
     await setup.evaluate(() => document.getElementById("setup-menu").hidden),
     "B closes the setup menu",
   );
+  setOverlay(200, 100);
+  await wait(800);
+  await press("START");
+  await wait(500);
+  check(
+    results,
+    await setup.evaluate(() => document.getElementById("setup-menu").hidden),
+    "Steam overlay suppresses the setup menu too",
+  );
+  setOverlay(100, 100);
+  await wait(800);
   await setup.close();
   await page.bringToFront();
   await page.evaluate(() => {

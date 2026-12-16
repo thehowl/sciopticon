@@ -302,6 +302,7 @@
       exitButton.addEventListener("click", () => window.siloDeck?.exit?.());
 
       document.addEventListener("keydown", (event) => {
+        if (systemOverlayActive) return;
         if (event.key === "F10") {
           event.preventDefault();
           toggleMenu();
@@ -319,11 +320,26 @@
       });
 
       const padHeld = { start: false, a: false, b: false, up: false, down: false };
+      let systemOverlayActive = false;
+      function setSystemOverlayActive(active) {
+        systemOverlayActive = Boolean(active);
+        if (systemOverlayActive) {
+          padHeld.start = padHeld.a = padHeld.b = padHeld.up = padHeld.down = false;
+        }
+      }
+      const overlayBridge = window.siloDeck?.overlay;
+      if (overlayBridge?.onState) {
+        overlayBridge.onState(setSystemOverlayActive);
+        void overlayBridge
+          .getState?.()
+          .then(setSystemOverlayActive)
+          .catch(() => {});
+      }
       window.setInterval(() => {
         const pad = Array.from(navigator.getGamepads?.() ?? []).find(
           (candidate) => candidate?.connected,
         );
-        if (!pad) {
+        if (!pad || systemOverlayActive) {
           padHeld.start = padHeld.a = padHeld.b = padHeld.up = padHeld.down = false;
           return;
         }

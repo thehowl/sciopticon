@@ -10,7 +10,7 @@ Current status:
 
 - the packaged app runs on genuine SteamOS 3.8 in Desktop Mode;
 - it also runs fullscreen under `gamescope`, the compositor Game Mode uses;
-- the browser/Electron rig passes 16 Chrome checks and 62 Electron checks;
+- the browser/Electron rig passes 16 Chrome checks and 66 Electron checks;
 - releases and the update manifest are published by Forgejo Actions on `v*`
   tags at [zxq.co/howl/sciopticon](https://zxq.co/howl/sciopticon);
 - Game Mode itself still needs Steam sign-in in the disposable VM. The app is
@@ -204,7 +204,9 @@ After the third round of feedback:
 - the star rating is one focus unit: A enters half-star selection, Left/Right
   picks a rating, and B returns to the rating control;
 - seasons are grouped like cards, and Embla carousels scroll through their
-  wheel-gestures plugin for both focus changes and horizontal stick input.
+  wheel-gestures plugin for both focus changes and horizontal stick input;
+- controller and keyboard input pauses while gamescope reports that Steam's
+  overlay or Quick Access Menu holds input focus.
 
 ## Legacy Chrome path
 

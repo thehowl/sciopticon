@@ -2,9 +2,13 @@ import { app, BrowserWindow, ipcMain, Menu, screen, shell } from "electron";
 import { dropSteamInputMethod } from "./input-method.mjs";
 import { normalizeServerUrl } from "./server-url.mjs";
 import { createUpdater } from "./updater.mjs";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 // Must run before GTK/Chromium initializes the input method.
 dropSteamInputMethod();
@@ -22,9 +26,106 @@ let setupWindow = null;
 let serverUrl = null;
 let navSource = null;
 let updater = null;
+let overlayActive = false;
+let overlayDisplay = null;
+let overlayProbeTimer = null;
+let overlayChecking = false;
 
 function isWindowed() {
   return process.env.SILO_DECK_FULLSCREEN === "0";
+}
+
+function readRootAtom(output, atom) {
+  const line = String(output)
+    .split("\n")
+    .find((candidate) => candidate.startsWith(atom));
+  if (!line || line.indexOf("=") === -1) return null;
+  return line.slice(line.indexOf("=") + 1).trim();
+}
+
+function broadcastOverlayState() {
+  for (const win of [mainWindow, setupWindow]) {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send("sciopticon:overlay:state", overlayActive);
+    }
+  }
+}
+
+function setOverlayActive(active) {
+  const next = Boolean(active);
+  if (next === overlayActive) return;
+  overlayActive = next;
+  broadcastOverlayState();
+}
+
+/**
+ * Steam's Game Mode overlay is a gamescope layer: it keeps X11 focus on the
+ * app window, so Electron blur/focus cannot see it, and Chromium's Gamepad
+ * API keeps reading the physical controller. Gamescope exposes the focused
+ * input app and the base game app as root-window atoms; they stop matching
+ * while Steam's menu/overlay is up.
+ */
+async function detectOverlayDisplay() {
+  const candidates = [];
+  for (const value of [process.env.DISPLAY, ":0", ":1", ":2", ":3"]) {
+    if (value && !candidates.includes(value)) candidates.push(value);
+  }
+  for (const display of candidates) {
+    try {
+      const { stdout } = await execFileAsync(
+        "xprop",
+        ["-display", display, "-root", "-notype", "GAMESCOPE_FOCUSED_APP_GFX"],
+        { encoding: "utf8", timeout: 2000 },
+      );
+      if (readRootAtom(stdout, "GAMESCOPE_FOCUSED_APP_GFX") !== null) return display;
+    } catch {
+      // Not every display is a gamescope session X server.
+    }
+  }
+  return null;
+}
+
+async function checkOverlayState() {
+  if (!overlayDisplay || overlayChecking) return;
+  overlayChecking = true;
+  try {
+    const { stdout } = await execFileAsync(
+      "xprop",
+      [
+        "-display",
+        overlayDisplay,
+        "-root",
+        "-notype",
+        "GAMESCOPE_FOCUSED_APP",
+        "GAMESCOPE_FOCUSED_APP_GFX",
+      ],
+      { encoding: "utf8", timeout: 2000 },
+    );
+    const appId = readRootAtom(stdout, "GAMESCOPE_FOCUSED_APP");
+    const gfxId = readRootAtom(stdout, "GAMESCOPE_FOCUSED_APP_GFX");
+    setOverlayActive(gfxId !== null && (appId === null || appId !== gfxId));
+  } catch {
+    setOverlayActive(false);
+  } finally {
+    overlayChecking = false;
+  }
+}
+
+async function startOverlayProbe() {
+  if (process.platform !== "linux" || overlayProbeTimer) return;
+  overlayDisplay = await detectOverlayDisplay();
+  if (!overlayDisplay) return;
+  overlayProbeTimer = setInterval(() => {
+    void checkOverlayState();
+  }, 300);
+  await checkOverlayState();
+}
+
+function stopOverlayProbe() {
+  if (overlayProbeTimer) {
+    clearInterval(overlayProbeTimer);
+    overlayProbeTimer = null;
+  }
 }
 
 function displayBounds() {
@@ -238,6 +339,7 @@ if (!gotLock) {
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
     updater = createUpdater();
+    ipcMain.handle("sciopticon:overlay:get-state", () => overlayActive);
     ipcMain.handle("sciopticon:updates:get-state", () => updater.getState());
     ipcMain.handle("sciopticon:updates:check", () => updater.checkForUpdates());
     ipcMain.handle("sciopticon:updates:apply", () => updater.applyUpdate());
@@ -287,7 +389,9 @@ if (!gotLock) {
         void updater.checkForUpdates();
       }, 2000);
     }
+    void startOverlayProbe();
   });
 
+  app.on("will-quit", () => stopOverlayProbe());
   app.on("window-all-closed", () => app.quit());
 }

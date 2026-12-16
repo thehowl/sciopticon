@@ -14,4 +14,12 @@ contextBridge.exposeInMainWorld("siloDeck", {
     check: () => ipcRenderer.invoke("sciopticon:updates:check"),
     apply: () => ipcRenderer.invoke("sciopticon:updates:apply"),
   },
+  overlay: {
+    getState: () => ipcRenderer.invoke("sciopticon:overlay:get-state"),
+    onState: (callback) => {
+      const listener = (_event, active) => callback(Boolean(active));
+      ipcRenderer.on("sciopticon:overlay:state", listener);
+      return () => ipcRenderer.removeListener("sciopticon:overlay:state", listener);
+    },
+  },
 });

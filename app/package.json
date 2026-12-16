@@ -1,6 +1,6 @@
 {
   "name": "sciopticon",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Sciopticon - controller-first media client for Silo servers",
   "private": true,
   "type": "module",

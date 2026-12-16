@@ -108,6 +108,7 @@
   let starEditGroup = null;
   let pointerMode = "on";
   let hoverShield = null;
+  let systemOverlayActive = false;
 
   function cancelMenuFocusRestore() {
     if (menuFocusTimer) {
@@ -652,7 +653,16 @@
    * and a star rating handles all four arrows to change the score.
    */
   function onKeyDownCapture(event) {
-    if (!enabled || inBack || syntheticSpace || event.defaultPrevented || event.isComposing) return;
+    if (
+      !enabled ||
+      inBack ||
+      syntheticSpace ||
+      systemOverlayActive ||
+      event.defaultPrevented ||
+      event.isComposing
+    ) {
+      return;
+    }
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const active =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -1145,7 +1155,15 @@
   }
 
   function onKeyDown(event) {
-    if (inBack || syntheticSpace || event.defaultPrevented || event.isComposing) return;
+    if (
+      inBack ||
+      syntheticSpace ||
+      systemOverlayActive ||
+      event.defaultPrevented ||
+      event.isComposing
+    ) {
+      return;
+    }
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     // A real keyboard (including Steam Input's keyboard mapping) pauses the
     // gamepad bridge for a moment so the same press is not handled twice.
@@ -1308,6 +1326,16 @@
     gamepadButtonsHeld[1] = false;
     gamepadButtonsHeld.start = false;
     gamepadButtonsHeld.view = false;
+  }
+
+  function setSystemOverlayActive(active) {
+    systemOverlayActive = Boolean(active);
+    if (!systemOverlayActive) return;
+    releaseGamepadDirection();
+    releaseGamepadButtons();
+    setScrollVelocity(0, 0);
+    leftSeekDirection = null;
+    updateDebug("input paused: Steam overlay");
   }
 
   /** A: activate the focused control, or play/pause in the player. */
@@ -1496,7 +1524,7 @@
     }
     gamepadConnected = true;
 
-    if (!gamepadEnabled) {
+    if (!gamepadEnabled || systemOverlayActive) {
       releaseGamepadDirection();
       releaseGamepadButtons();
       setScrollVelocity(0, 0);
@@ -1762,6 +1790,14 @@
     window.addEventListener("keydown", passClosedPopupButton, true);
     window.addEventListener("keydown", onKeyDownCapture, true);
     window.addEventListener("keydown", onKeyDown);
+    const overlayBridge = window.siloDeck?.overlay;
+    if (overlayBridge?.onState) {
+      overlayBridge.onState(setSystemOverlayActive);
+      void overlayBridge
+        .getState?.()
+        .then(setSystemOverlayActive)
+        .catch(() => {});
+    }
     window[NS] = {
       get enabled() {
         return enabled;
@@ -1776,7 +1812,11 @@
       describe,
       focusables: () => buildUnits(document, null, null).map((unit) => describe(unit.el)),
       get gamepad() {
-        return { enabled: gamepadEnabled, connected: gamepadConnected };
+        return {
+          enabled: gamepadEnabled,
+          connected: gamepadConnected,
+          overlay: systemOverlayActive,
+        };
       },
     };
     installDebug();
