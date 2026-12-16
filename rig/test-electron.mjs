@@ -40,6 +40,7 @@ try {
       SILO_PASS,
       SILO_DECK_FULLSCREEN: "0",
       SILO_DECK_X11: "1",
+      SILO_DECK_MUTE_AUDIO: "1",
       SILO_DECK_USER_DATA: USER_DATA,
     },
   });

@@ -58,6 +58,10 @@ Screenshots land in `screenshots/`. Both suites exit non-zero on failure.
 pad's `/dev/input/event16`, so Chrome cannot see it while the VM is running.
 Start the VM again after the suites for SteamOS work.
 
+**The tests are silent.** Chrome runs with `--mute-audio`, and the
+Electron harness sets `SILO_DECK_MUTE_AUDIO=1`, so video playback during
+automation cannot make noise on the host. The normal app still has sound.
+
 **No window appears on the laptop.** `npm test` runs through
 `with-display.sh`, which starts Xvfb if needed, sets `DISPLAY=:99`, unsets
 `WAYLAND_DISPLAY`, and forces Chromium's X11 backend. To intentionally watch it

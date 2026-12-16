@@ -211,6 +211,9 @@ function showSetup() {
 }
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+if (process.env.SILO_DECK_MUTE_AUDIO === "1") {
+  app.commandLine.appendSwitch("mute-audio");
+}
 if (process.env.SILO_DECK_X11 === "1") {
   app.commandLine.appendSwitch("ozone-platform", "x11");
 }

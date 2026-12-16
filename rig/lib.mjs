@@ -51,6 +51,8 @@ export async function launch({ profile = "profile-test", fresh = false } = {}) {
       `--load-extension=${EXT_DIR}`,
       "--no-first-run",
       "--no-default-browser-check",
+      // Automated playback must not make noise on the host.
+      "--mute-audio",
       // Xvfb is X11. Force Chromium onto it even if a Wayland session is in
       // the environment; this is what keeps the window off the laptop display.
       "--ozone-platform=x11",
