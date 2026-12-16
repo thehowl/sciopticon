@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, shell } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, screen, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,59 @@ let mainWindow = null;
 let setupWindow = null;
 let serverUrl = null;
 let navSource = null;
+
+function isWindowed() {
+  return process.env.SILO_DECK_FULLSCREEN === "0";
+}
+
+function displayBounds() {
+  const display = screen.getPrimaryDisplay();
+  return {
+    x: display.bounds.x,
+    y: display.bounds.y,
+    width: display.bounds.width,
+    height: display.bounds.height,
+  };
+}
+
+/**
+ * Match the resolution Steam/gamescope gives the display. The only exception
+ * is an explicit development/test window (SILO_DECK_FULLSCREEN=0).
+ */
+function mainWindowBounds() {
+  if (!isWindowed()) return { ...displayBounds(), fullscreen: true };
+  const area = screen.getPrimaryDisplay().workArea;
+  const width = Math.min(1280, area.width);
+  const height = Math.min(800, area.height);
+  return {
+    x: Math.round(area.x + Math.max(0, (area.width - width) / 2)),
+    y: Math.round(area.y + Math.max(0, (area.height - height) / 2)),
+    width,
+    height,
+    fullscreen: false,
+  };
+}
+
+function setupWindowBounds() {
+  if (!isWindowed()) return { ...displayBounds(), fullscreen: true };
+  const area = screen.getPrimaryDisplay().workArea;
+  const width = Math.min(720, area.width);
+  const height = Math.min(500, area.height);
+  return {
+    x: Math.round(area.x + (area.width - width) / 2),
+    y: Math.round(area.y + (area.height - height) / 2),
+    width,
+    height,
+    fullscreen: false,
+  };
+}
+
+function fitFullscreenWindow(win, fullscreen) {
+  if (!fullscreen || !win || win.isDestroyed() || win.isFullScreen()) return;
+  const bounds = displayBounds();
+  win.setBounds(bounds);
+  win.setFullScreen(true);
+}
 
 function configPath() {
   return path.join(app.getPath("userData"), CONFIG_NAME);
@@ -72,12 +125,15 @@ async function injectNavigation() {
 }
 
 function createMainWindow() {
+  const bounds = mainWindowBounds();
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 800,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
     backgroundColor: "#000000",
     autoHideMenuBar: true,
-    fullscreen: process.env.SILO_DECK_FULLSCREEN === "1",
+    fullscreen: bounds.fullscreen,
     title: "Silo Deck",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
@@ -86,6 +142,9 @@ function createMainWindow() {
       nodeIntegration: false,
     },
   });
+  if (bounds.fullscreen) {
+    mainWindow.once("ready-to-show", () => fitFullscreenWindow(mainWindow, true));
+  }
 
   mainWindow.webContents.on("did-finish-load", () => {
     // Start a fresh app launch at the top of Home; Chromium otherwise restores
@@ -124,9 +183,13 @@ function showSetup() {
     setupWindow.focus();
     return;
   }
+  const bounds = setupWindowBounds();
   setupWindow = new BrowserWindow({
-    width: 720,
-    height: 500,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    fullscreen: bounds.fullscreen,
     resizable: false,
     backgroundColor: "#08080c",
     autoHideMenuBar: true,
@@ -138,6 +201,9 @@ function showSetup() {
       nodeIntegration: false,
     },
   });
+  if (bounds.fullscreen) {
+    setupWindow.once("ready-to-show", () => fitFullscreenWindow(setupWindow, true));
+  }
   setupWindow.loadFile(SETUP_PAGE);
   setupWindow.on("closed", () => {
     setupWindow = null;
@@ -165,6 +231,12 @@ if (!gotLock) {
 
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
+    // If Steam/gamescope changes the output resolution while running, follow it.
+    screen.on("display-metrics-changed", () => {
+      if (isWindowed()) return;
+      fitFullscreenWindow(mainWindow, true);
+      fitFullscreenWindow(setupWindow, true);
+    });
     ipcMain.handle("silo-deck:save-server", async (_event, value) => {
       const valid = validServerUrl(value);
       if (!valid) return { ok: false, error: "Enter an http:// or https:// server address." };

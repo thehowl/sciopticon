@@ -84,11 +84,15 @@ keys and Enter. The extension is already loaded into the app window.
    `run-silo-deck.sh`.
 
 5. In Game Mode, launch **Silo Deck**. The default gamepad layout is enough:
-   A/B, Start and the left stick map directly to the app. The Steam button still
-   opens the Steam overlay; use the app's Start menu to exit.
+   A/B, Start, right stick for focus and left stick for scrolling map directly
+   to the app. The Steam button still opens the Steam overlay; use the app's
+   Start menu to exit.
 
-The app's window is fullscreen under gamescope. In Desktop Mode it opens as a
-normal 1280×800 window.
+The app opens fullscreen using the primary display resolution — on the Deck,
+the Game Mode resolution Steam/gamescope gives the output, or the Desktop Mode
+screen size. The first-run setup window uses the same bounds. For development
+or automated tests, set `SILO_DECK_FULLSCREEN=0` to force a windowed 1280×800
+app window.
 
 ## Navigation fixes
 
