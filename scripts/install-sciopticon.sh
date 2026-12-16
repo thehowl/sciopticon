@@ -137,6 +137,16 @@ def parse_map(data, pos):
         result[key] = value
     raise ValueError("truncated VDF")
 
+def parse_shortcuts(data):
+    pos = 0
+    if data[pos] != 0:
+        raise ValueError("missing shortcuts map")
+    key, pos = read_cstr(data, 1)
+    if key != "shortcuts":
+        raise ValueError("missing shortcuts key")
+    root, _ = parse_map(data, pos)
+    return root
+
 def collect(value, found):
     if isinstance(value, dict):
         if isinstance(value.get("appid"), int):
@@ -168,7 +178,7 @@ matches = []
 for path in files:
     try:
         data = open(path, "rb").read()
-        root, _ = parse_map(data, 0)
+        root = parse_shortcuts(data)
     except Exception:
         continue
     found = []
