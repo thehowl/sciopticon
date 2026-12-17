@@ -51,6 +51,7 @@ import org.siloserver.silo.repository.PersonalDataRepository
 import org.siloserver.silo.repository.PlaybackRepository
 import org.siloserver.silo.repository.ProfileCommitResult
 import org.siloserver.silo.repository.ProfileRepository
+import org.siloserver.silo.repository.RecommendationRepository
 import org.siloserver.silo.repository.RequestsRepository
 import org.siloserver.silo.repository.SubtitlesRepository
 import org.siloserver.silo.repository.SectionRepository
@@ -165,6 +166,7 @@ class SiloAppState(
     val catalogRepository: CatalogRepository = koin.get()
     val calendarRepository: CalendarRepository = koin.get()
     val personalDataRepository: PersonalDataRepository = koin.get()
+    val recommendations: RecommendationRepository = koin.get()
     val sectionRepository: SectionRepository = koin.get()
     val mediaActions: MediaActionsCoordinator = koin.get()
     val serverRegistry: ServerRegistry = koin.get()
@@ -212,6 +214,7 @@ class SiloAppState(
     var homeCol by mutableStateOf(0)
     val browseFocus = mutableStateMapOf<ShellTab, Int>()
     val browseSection = mutableStateMapOf<ShellTab, Int>()
+    var discoverRow by mutableStateOf<String?>(null)
 
     private fun filterKey(libraryId: Int): String {
         val server = serverRegistry.activeEntry.value
@@ -630,6 +633,7 @@ class SiloAppState(
         homeCol = 0
         browseFocus.clear()
         browseSection.clear()
+        discoverRow = null
         searchGeneration++
         searchCursor = null
         searchQuery = ""

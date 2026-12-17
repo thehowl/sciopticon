@@ -147,7 +147,13 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
 }
 
 @Composable
-internal fun CatalogGrid(items: List<BrowseItem>, index: Int, focused: Boolean, onSelect: (Int) -> Unit) {
+internal fun CatalogGrid(
+    items: List<BrowseItem>,
+    index: Int,
+    focused: Boolean,
+    caption: (BrowseItem) -> String? = { it.caption() },
+    onSelect: (Int) -> Unit,
+) {
     val scroll = rememberLazyGridState()
     LaunchedEffect(index, items.size) {
         if (items.isNotEmpty()) scroll.animateScrollToItem((index / 6 * 6).coerceIn(0, items.lastIndex))
@@ -165,7 +171,7 @@ internal fun CatalogGrid(items: List<BrowseItem>, index: Int, focused: Boolean, 
                 title = item.title,
                 imageUrl = item.posterUrl ?: item.seriesPosterUrl ?: item.backdropUrl,
                 focused = focused && index == i,
-                caption = item.caption(),
+                caption = caption(item),
                 progress = item.progressFraction(),
                 onClick = { onSelect(i) },
             )

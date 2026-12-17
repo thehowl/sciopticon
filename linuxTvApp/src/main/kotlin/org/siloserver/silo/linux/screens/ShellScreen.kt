@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -53,6 +54,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.LibraryFilter
@@ -77,6 +80,7 @@ import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.linux.ui.TvPanelShape
 import org.siloserver.silo.linux.ui.TvPillButton
 import org.siloserver.silo.model.catalog.BrowseItem
+import org.siloserver.silo.model.catalog.CatalogResponse
 import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.section.SectionItem
@@ -84,8 +88,15 @@ import org.siloserver.silo.model.section.cappedForRow
 import org.siloserver.silo.model.section.offersExploreAll
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.apiv2.CatalogContinuationV2
+import org.siloserver.silo.network.apiv2.HistoryContinuationV2
+import org.siloserver.silo.network.apiv2.HistoryWatchV2
+import org.siloserver.silo.network.map
 import org.siloserver.silo.viewmodel.HomeDismissal
 import org.siloserver.silo.viewmodel.HomeViewModel
+import org.siloserver.silo.viewmodel.RecommendationsViewModel
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 private sealed interface TopItem {
     data object Search : TopItem
@@ -791,38 +802,113 @@ private fun HomeRow(
     }
 }
 
+private fun HistoryWatchV2.caption(): String {
+    val date = runCatching {
+        Instant.parse(watchedAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("MMM d, yyyy"))
+    }.getOrNull()
+    return listOfNotNull(date, if (completed) "Watched" else "In progress").joinToString(" · ")
+}
+
+@Composable
+private fun DiscoverRows(
+    rows: List<ResolvedSection>,
+    row: Int,
+    col: Int,
+    focused: Boolean,
+    open: (ResolvedSection, Int) -> Unit,
+) {
+    val list = rememberLazyListState()
+    LaunchedEffect(row) { list.animateScrollToItem(row) }
+    LazyColumn(
+        state = list,
+        contentPadding = PaddingValues(start = 44.dp, end = 44.dp, bottom = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        itemsIndexed(rows, key = { _, section -> section.id }) { i, section ->
+            val cards = rememberLazyListState()
+            LaunchedEffect(row, col) {
+                if (i == row) cards.animateScrollToItem((col - 1).coerceIn(0, section.items.lastIndex))
+            }
+            Column {
+                Text(section.title, modifier = Modifier.padding(start = 9.dp, bottom = 6.dp),
+                    color = TvColors.OnSurface, style = MaterialTheme.typography.headlineMedium)
+                LazyRow(state = cards, horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 11.dp)) {
+                    itemsIndexed(section.items) { j, item ->
+                        PosterCard(item.title, item.posterUrl ?: item.seriesPosterUrl ?: item.backdropUrl,
+                            LocalContentFocused.current && focused && i == row && j == col,
+                            caption = item.caption(), progress = item.progressFraction(), badge = item.episodeBadge(),
+                            onClick = { open(section, j) })
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: ShellContentInput) {
     val personal = tab == ShellTab.ForYou
     val choices = remember(appState.libraries, tab) {
         appState.librariesFor(tab)
     }
-    val sections = if (personal) listOf("Watchlist", "Favorites") else choices.map { it.name }
+    val sections = if (personal) listOf("Watchlist", "Favorites", "History", "Discover") else choices.map { it.name }
     val section = (appState.browseSection[tab] ?: 0).coerceIn(0, sections.lastIndex.coerceAtLeast(0))
     val library = choices.getOrNull(section)
     val source = if (personal) sections[section].lowercase() else null
     val filter = remember(tab, library?.id) { library?.let { appState.libraryFilter(it.id) } ?: LibraryFilter() }
     val type = if (library?.type == "mixed") (if (tab == ShellTab.Movies) "movie" else "series") else null
-    suspend fun load(cursor: CatalogContinuationV2?) = appState.catalogRepository.browse(
-        source = source, libraryId = library?.id, mediaType = type, continuation = cursor, limit = 60,
-        sort = filter.sort.field, order = filter.sort.order, genre = filter.genre, contentRating = filter.rating,
-    )
     val title = if (personal) sections[section] else tab.name
+    val discovery = if (source == "discover") remember { RecommendationsViewModel(appState.recommendations) } else null
+    DisposableEffect(discovery) { onDispose { discovery?.viewModelScope?.cancel() } }
+    val feed = discovery?.uiState?.collectAsState()?.value
+    val rows = remember(feed?.sections) {
+        feed?.sections.orEmpty().map { row ->
+            row.copy(items = row.items.filterNot { isEbookLikeLibraryType(it.type) })
+        }.filter { it.items.isNotEmpty() }
+    }
+    val rowIndex = rows.indexOfFirst { it.id == appState.discoverRow }.coerceAtLeast(0)
+    val current = rows.getOrNull(rowIndex)
     var header by remember(tab) { mutableStateOf(personal && tab !in appState.browseFocus) }
     var reload by remember(tab) { mutableStateOf(0) }
     var loading by remember(tab, section) { mutableStateOf(true) }
     var error by remember(tab, section) { mutableStateOf<String?>(null) }
     var items by remember(tab, section) { mutableStateOf<List<BrowseItem>>(emptyList()) }
     var continuation by remember(tab, section) { mutableStateOf<CatalogContinuationV2?>(null) }
+    var historyCursor by remember(tab, section) { mutableStateOf<HistoryContinuationV2?>(null) }
+    var watches by remember(tab, section) { mutableStateOf(emptyMap<String, HistoryWatchV2>()) }
+    suspend fun load(): ApiResult<CatalogResponse> {
+        if (source == "history") {
+            return appState.personalDataRepository.listHistory(historyCursor).map { page ->
+                watches = watches + page.items.associate { it.item.contentId to it.watch }
+                historyCursor = page.continuation
+                CatalogResponse(items = page.items.map { it.item })
+            }
+        }
+        return appState.catalogRepository.browse(
+            source = source, libraryId = library?.id, mediaType = type, continuation = continuation, limit = 60,
+            sort = filter.sort.field, order = filter.sort.order, genre = filter.genre, contentRating = filter.rating,
+        )
+    }
     fun focusNow() = appState.browseFocus[tab] ?: 0
     fun setFocus(index: Int) { appState.browseFocus[tab] = index }
     fun switchSection(index: Int) {
         if (index !in sections.indices || section == index) return
         appState.browseSection[tab] = index
+        if (personal) appState.discoverRow = null
         setFocus(0)
     }
 
+    LaunchedEffect(feed) {
+        if (feed == null) return@LaunchedEffect
+        loading = feed.isLoading
+        if (loading) return@LaunchedEffect
+        error = feed.error?.toDisplayString()
+        setFocus(focusNow().coerceIn(0, current?.items?.lastIndex ?: 0))
+        appState.trace("discover:rows=${rows.size}:items=${rows.sumOf { it.items.size }}:ok=${error == null}")
+    }
     LaunchedEffect(tab, library?.id, section, filter, appState.librariesLoading, reload) {
+        if (discovery != null) return@LaunchedEffect
         if (!personal && library == null) {
             loading = appState.librariesLoading
             error = appState.librariesError
@@ -831,13 +917,15 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
         loading = true
         error = null
         continuation = null
-        val result = load(null)
+        historyCursor = null
+        watches = emptyMap()
+        val result = load()
         loading = false
         when (result) {
             is ApiResult.Success -> {
                 items = result.data.items.filterNot { isEbookLikeLibraryType(it.type) }
                 continuation = result.data.continuation
-                if (items.isNotEmpty() && continuation == null) setFocus(focusNow().coerceIn(0, items.lastIndex))
+                if (items.isNotEmpty() && continuation == null && historyCursor == null) setFocus(focusNow().coerceIn(0, items.lastIndex))
                 appState.trace("library-loaded:$title:count=${items.size}:sort=${filter.sort.name}")
             }
             else -> error = result.displayError("Couldn't load $title.")
@@ -845,20 +933,23 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
     }
 
     val loadMore = !loading && focusNow() >= items.size - 12
-    LaunchedEffect(tab, section, filter, continuation, loadMore) {
-        val cursor = continuation ?: return@LaunchedEffect
-        if (!loadMore) return@LaunchedEffect
-        val page = load(cursor)
+    LaunchedEffect(tab, section, filter, continuation, historyCursor, loadMore) {
+        if (!loadMore || (continuation == null && historyCursor == null)) return@LaunchedEffect
+        val page = load()
         if (page is ApiResult.Success) {
             items = (items + page.data.items.filterNot { isEbookLikeLibraryType(it.type) }).distinctBy { it.contentId }
             continuation = page.data.continuation
-            if (continuation == null) setFocus(focusNow().coerceAtMost(items.lastIndex.coerceAtLeast(0)))
+            if (continuation == null && historyCursor == null) setFocus(focusNow().coerceAtMost(items.lastIndex.coerceAtLeast(0)))
         } else error = page.displayError("Couldn't load more titles.")
     }
 
+    val empty = current == null && items.isEmpty()
+    fun retry() {
+        if (discovery == null) reload++ else discovery.loadRecommendations()
+    }
     SideEffect {
         shellInput.handler = handler@{ action ->
-            if (personal && action == TvAction.PlayPause && (header || items.isEmpty())) {
+            if (personal && action == TvAction.PlayPause && (header || empty)) {
                 appState.navigate(AppRoute.Links("Collections"))
                 return@handler true
             }
@@ -875,15 +966,35 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                     TvAction.Left -> switchSection(section - 1)
                     TvAction.Right -> switchSection(section + 1)
                     TvAction.Down, TvAction.Select -> {
-                        if (items.isNotEmpty()) header = false else if (error != null) reload++
+                        if (!empty) header = false else if (error != null) retry()
                     }
                     else -> return@handler false
                 }
                 return@handler true
             }
-            if (items.isEmpty()) {
+            if (current != null) {
+                val col = focusNow().coerceIn(0, current.items.lastIndex)
+                val card = current.items[col]
+                when (action) {
+                    TvAction.Left -> setFocus((col - 1).coerceAtLeast(0))
+                    TvAction.Right -> setFocus((col + 1).coerceAtMost(current.items.lastIndex))
+                    TvAction.Up, TvAction.Down -> {
+                        val next = rowIndex + if (action == TvAction.Up) -1 else 1
+                        if (next < 0) header = true
+                        rows.getOrNull(next)?.let { row ->
+                            appState.discoverRow = row.id
+                            setFocus(col.coerceAtMost(row.items.lastIndex))
+                        }
+                    }
+                    TvAction.Select -> appState.openHomeCard(card, null)
+                    TvAction.PlayPause -> appState.openPlayer(card.contentId, null, titleHint = card.title, series = card.type == "series")
+                    else -> return@handler false
+                }
+                return@handler true
+            }
+            if (empty) {
                 if (action == TvAction.Select && !loading) {
-                    if (!personal && library == null) appState.loadLibraries() else reload++
+                    if (!personal && library == null) appState.loadLibraries() else retry()
                     return@handler true
                 }
                 if (action == TvAction.Up && sections.size > 1) {
@@ -924,8 +1035,9 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
             Text(title, color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall,
                 modifier = Modifier.padding(horizontal = 48.dp, vertical = 10.dp))
         }
-        if (personal && (header || items.isEmpty())) {
-            PromptText("{PlayPause} Collections", color = TvColors.SecondaryText, modifier = Modifier.padding(start = 54.dp, bottom = 8.dp))
+        if (personal) {
+            val hint = if (header || empty) "{PlayPause} Collections" else "{PlayPause} Play"
+            PromptText("$hint    ·    {Options} Next list", color = TvColors.SecondaryText, modifier = Modifier.padding(start = 54.dp, bottom = 8.dp))
         }
         if (library != null) {
             val info = listOfNotNull(filter.sort.label, filter.genre, filter.rating).joinToString("  ·  ")
@@ -934,13 +1046,25 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
         }
         when {
             loading -> LoadingView("Loading $title…")
-            items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                PromptText(error?.let { "$it   ·   {Select} Retry" } ?: "$title is empty",
+            current != null -> DiscoverRows(rows, rowIndex, focusNow(), !header) { row, col ->
+                appState.discoverRow = row.id
+                setFocus(col)
+                appState.openHomeCard(row.items[col], null)
+            }
+            empty -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                val message = when (source) {
+                    "discover" -> "No recommendations yet. Watch or rate a few titles, then check back."
+                    "history" -> "Titles you watch with this profile will appear here."
+                    else -> "$title is empty"
+                }
+                PromptText(error?.let { "$it   ·   {Select} Retry" } ?: message,
                     color = TvColors.SecondaryText, style = MaterialTheme.typography.headlineSmall)
             }
             else -> {
                 error?.let { Text(it, color = TvColors.Error, modifier = Modifier.padding(horizontal = 48.dp)) }
-                CatalogGrid(items, focusNow(), LocalContentFocused.current && !header) { index ->
+                CatalogGrid(items, focusNow(), LocalContentFocused.current && !header, caption = { item ->
+                    watches[item.contentId]?.caption() ?: item.caption()
+                }) { index ->
                     setFocus(index)
                     appState.openCard(items[index], library?.id)
                 }

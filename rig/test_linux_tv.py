@@ -885,6 +885,18 @@ def main() -> int:
     check("library-loaded:Favorites:count=0" not in read_log(), "For You shows favorites")
     shot("15-favorites")
 
+    offset = len(read_log())
+    drive.action("Right", .45)
+    history = wait_log("library-loaded:History:count=", after=offset)
+    check("library-loaded:History:count=0" not in history[offset:], "History shows this profile's watched titles")
+    drive.action("Down", .45)
+    shot("15a-history")
+    drive.action("Up")
+    drive.action("Right", .45)
+    feed = wait_log("discover:rows=", after=offset)
+    check(":ok=true" in feed[offset:], "Discover loads the profile's recommendation feed")
+    shot("15b-discover")
+
     drive.action("Up")
     drive.action("Right")
     drive.tap("A", .35)
