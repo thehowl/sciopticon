@@ -1,9 +1,11 @@
 package org.siloserver.silo.linux.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,22 +23,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
 import org.siloserver.silo.linux.playback.VideoEngine
+import org.siloserver.silo.linux.ui.TvCardShape
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvPanelShape
-import org.siloserver.silo.linux.ui.TvPillButton
 import org.siloserver.silo.model.playback.PlaybackTrackIdentityV3
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
 import org.siloserver.silo.model.playback.isUnplayableSubtitle
 import org.siloserver.silo.model.playback.playbackQualityMenu
 
-private data class Choice(val text: String, val selected: Boolean = false, val choose: () -> Unit)
+private data class Choice(
+    val text: String,
+    val selected: Boolean = false,
+    val detail: String? = null,
+    val choose: () -> Unit,
+)
 
 @Composable
 internal fun PlaybackOptions(
@@ -114,9 +123,16 @@ internal fun PlaybackOptions(
                 }
             } else {
                 inventory.forEach { item ->
-                    val label = listOfNotNull(item.label, item.language, item.codec, "Forced".takeIf { item.forced })
-                        .joinToString(" · ")
-                    add(Choice(label.ifBlank { "Track ${item.combinedIndex + 1}" }, item.trackId == tracks.subtitle?.id) {
+                    val title = item.label?.takeIf { it.isNotBlank() } ?: item.language?.takeIf { it.isNotBlank() }
+                        ?: "Track ${item.combinedIndex + 1}"
+                    val codec = when (item.codec) {
+                        "hdmv_pgs_subtitle" -> "PGS"
+                        "dvd_subtitle" -> "VobSub"
+                        else -> item.codec?.uppercase()
+                    }
+                    val detail = listOfNotNull(item.language, codec, "Forced".takeIf { item.forced })
+                        .filter { it.isNotBlank() && it != title }.joinToString(" · ")
+                    add(Choice(title, item.trackId == tracks.subtitle?.id, detail) {
                         val selected = PlaybackTrackIdentityV3(item.trackId, item.combinedIndex)
                         onChange(quality, tracks.copy(subtitle = selected))
                     })
@@ -162,21 +178,37 @@ internal fun PlaybackOptions(
     }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)).padding(48.dp), contentAlignment = Alignment.CenterEnd) {
         Column(
-            Modifier.width(420.dp).background(TvColors.SurfaceVariant, TvPanelShape).padding(24.dp),
+            Modifier.width(420.dp).background(TvColors.SurfaceVariant, TvPanelShape).padding(horizontal = 12.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(page, style = MaterialTheme.typography.headlineMedium, color = TvColors.OnSurface)
+            Text(page, modifier = Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.headlineMedium, color = TvColors.OnSurface)
             LazyColumn(state = list, modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 itemsIndexed(choices) { i, choice ->
-                    TvPillButton(
-                        label = if (choice.selected) "✓  ${choice.text}" else choice.text,
-                        focused = index == i,
-                        onClick = { index = i; choice.choose() },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    val focused = index == i
+                    val color = if (focused) TvColors.FocusedContent else TvColors.OnSurface
+                    Row(
+                        Modifier.fillMaxWidth().clip(TvCardShape)
+                            .background(if (focused) TvColors.FocusedContainer else Color.Transparent)
+                            .clickable { index = i; choice.choose() }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(choice.text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
+                            color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (!choice.detail.isNullOrBlank()) {
+                            Text(choice.detail, style = MaterialTheme.typography.bodySmall, color = color.copy(alpha = 0.75f),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (page != "Playback") {
+                            Text(if (choice.selected) "✓" else "", modifier = Modifier.width(18.dp),
+                                style = MaterialTheme.typography.labelLarge, color = color)
+                        }
+                    }
                 }
             }
-            Text("A Select   ·   B Back", color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
+            Text("A Select   ·   B Back", modifier = Modifier.padding(horizontal = 12.dp),
+                color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
