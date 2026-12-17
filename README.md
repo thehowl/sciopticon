@@ -59,6 +59,10 @@ Tap a seek button to jump 10 seconds. Hold it for 20-second jumps. The
 step grows to 30 seconds after 1.6 seconds and a minute after 3.2 seconds.
 Release to reset.
 
+During playback Sciopticon asks Steam or the desktop to keep the screen
+awake, even with no controller input. Pausing, stopping or finishing playback
+releases the request. This leaves your system power settings unchanged.
+
 For Steam Input, use the standard **Gamepad** template. SDL2 handles mapped
 controllers, including disconnects and reconnects. Sciopticon ignores gamepad
 input while its windows are in the background or Gamescope reports that

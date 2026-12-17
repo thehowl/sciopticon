@@ -56,6 +56,7 @@ import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.input.RegisterTimedTvInput
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
+import org.siloserver.silo.linux.platform.keepScreenAwake
 import org.siloserver.silo.linux.playback.DesktopPlaybackResult
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
 import org.siloserver.silo.linux.playback.DesktopVideoEngine
@@ -484,6 +485,10 @@ private fun PlayerAttempt(
         listening.sleepAt = null
         resumeAfterMenu = false
         if (isPlaying) togglePlayback()
+    }
+
+    if (isPlaying && !loading && !stopped && !changing) {
+        LaunchedEffect(Unit) { keepScreenAwake() }
     }
 
     LaunchedEffect(isPlaying, controlsTick, loading, showNext, options) {
