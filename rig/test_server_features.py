@@ -261,18 +261,29 @@ def held_seeking():
     def positions(mark):
         return [int(p) for p in re.findall(r"player-seek:position_ms=(\d+)", read_log()[mark:])]
 
+    # VLC can report the paused frame at the previous keyframe. The generated
+    # movie has one keyframe per second (-g 24 at 24 fps).
+    tolerance = 1000 if os.environ.get("SILO_VIDEO_BACKEND", "vlc") == "vlc" else 500
+
+    def step_seconds(delta_ms):
+        for seconds in (10, 20, 30, 60):
+            if abs(delta_ms - seconds * 1000) < tolerance:
+                return seconds
+        raise AssertionError(f"Unexpected seek step: {delta_ms} ms")
+
     for button, sign in (("right", 1), ("LB", -1)):
         mark = len(read_log())
         drive.tap(button, .35, hold=3.8)
         targets = positions(mark)
-        steps = [round(sign * (b - a) / 1000) for a, b in zip(targets, targets[1:]) if b > 0]
+        steps = [step_seconds(sign * (b - a)) for a, b in zip(targets, targets[1:]) if b > 0]
         assert sorted(set(steps)) == [20, 30, 60] and steps == sorted(steps), (button, targets)
         wait_screen(.6)
         assert positions(mark) == targets, "seeking continued after release"
         print(f"PASS holding {button} seeks in 20, 30 and 60 second steps and stops on release")
         if sign == 1:
             drive.tap(button, .45)
-            assert abs(positions(mark)[-1] - targets[-1] - 10000) < 500
+            after_tap = positions(mark)
+            assert len(after_tap) == len(targets) + 1 and step_seconds(after_tap[-1] - targets[-1]) == 10
             print("PASS a new tap after a hold seeks 10 seconds")
     assert "video-state:PLAYING" not in read_log()[start:]
 
