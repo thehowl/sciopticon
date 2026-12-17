@@ -6,16 +6,11 @@ A controller-first Linux client for [Silo](https://github.com/Silo-Server). Brow
 
 ## Installation
 
-In **Steam Deck Desktop Mode**, open Konsole. Download the [installer](https://zxq.co/api/v1/repos/howl/sciopticon/raw/scripts/install-sciopticon.sh) to install the [latest release](https://zxq.co/howl/sciopticon/releases/latest):
+In **Steam Deck Desktop Mode**, save [install-sciopticon.sh](https://zxq.co/api/v1/repos/howl/sciopticon/raw/scripts/install-sciopticon.sh) to **Downloads**. In Dolphin, right-click the file, open **Properties → Permissions** and enable **Is executable** if needed. Double-click the file and choose **Execute**. No terminal or command-line options are needed.
 
-```bash
-curl -fL https://zxq.co/api/v1/repos/howl/sciopticon/raw/scripts/install-sciopticon.sh -o install-sciopticon.sh
-bash install-sciopticon.sh --steam
-```
+The installer fetches the [latest release](https://zxq.co/howl/sciopticon/releases/latest) and adds **Sciopticon for Silo** to Steam automatically. Running it again refreshes the artwork on existing shortcuts. If artwork is missing, exit Steam completely, run the installer again and reopen Steam. For older manual installations pointing at `silo-linux-tv/bin/silo-linux-tv`, change the shortcut target to `~/apps/sciopticon/run-sciopticon.sh`.
 
-- **New shortcut:** `--steam` adds **Sciopticon for Silo** and copies the original blue icon, portrait, wide capsule, logo and hero background into Steam's artwork folder. If Steam hasn't saved the shortcut yet, exit Steam and run `bash install-sciopticon.sh` once more. Reopen Steam to refresh cached artwork.
-- **Already installed Sciopticon:** omit `--steam` to upgrade and repair the artwork on existing shortcuts. The installer keeps `~/apps/sciopticon/run-sciopticon.sh` as the stable target. An old shortcut pointing directly at `silo-linux-tv/bin/silo-linux-tv` needs to be replaced with this launcher.
-- **Other Linux desktops:** run `bash install-sciopticon.sh` without arguments. If you want a Steam shortcut, choose **Games → Add a Non-Steam Game** and select **Sciopticon for Silo** (`~/.local/share/applications/sciopticon.desktop`). Run the installer again to apply artwork.
+**Other Linux desktops:** `bash install-sciopticon.sh` installs the app and uses the SteamOS helper if available. Otherwise, use **Games → Add a Non-Steam Game** to add `~/.local/share/applications/sciopticon.desktop`, then rerun the installer for artwork. Use `--no-steam` for a desktop-only install. The old `--steam` option still works.
 
 Return to Gaming Mode, open **Library → Non-Steam**, and launch Sciopticon. Use the **Gamepad** template and leave Proton off. Press A to edit your server address. The app asks Steam to show the keyboard; **Steam + X** opens it manually. Enter or A accepts the text. Choose **Use a code** for QR sign-in.
 

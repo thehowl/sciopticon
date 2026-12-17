@@ -7,11 +7,32 @@ INSTALL_ROOT="${SCIOPTICON_INSTALL_ROOT:-$HOME/apps/sciopticon}"
 DESKTOP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 MODE="${1:-}"
 case "$MODE" in
-  ""|--steam) version="${SCIOPTICON_VERSION:-}" ;;
+  ""|--steam|--no-steam) version="${SCIOPTICON_VERSION:-}" ;;
   --check) version="" ;;
   --update) version="${2:?Missing release version}" ;;
-  *) echo "Usage: $0 [--steam]" >&2; exit 2 ;;
+  *) echo "Usage: $0 [--steam|--no-steam]" >&2; exit 2 ;;
 esac
+# Dolphin launches scripts without a terminal. Keep updater calls silent.
+notify() {
+  [[ -z "$MODE" && ! -t 1 && -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] || return 0
+  if command -v notify-send >/dev/null; then
+    notify-send "Sciopticon" "$1" || true
+  elif command -v kdialog >/dev/null; then
+    kdialog --title Sciopticon --passivepopup "$1" 6 || true
+  fi
+}
+
+incoming=""
+finish() {
+  local status=$?
+  if [[ -n "$incoming" ]]; then rm -rf "$incoming"; fi
+  if (( status != 0 )); then
+    notify "Installation failed. Run the installer in Konsole to see the error."
+  fi
+}
+trap finish EXIT
+notify "Installing Sciopticon…"
+
 for tool in curl sha256sum tar python3 flock; do
   command -v "$tool" >/dev/null || { echo "Missing required command: $tool" >&2; exit 1; }
 done
@@ -36,7 +57,6 @@ mkdir -p "$INSTALL_ROOT/versions"
 exec 9>"$INSTALL_ROOT/.install.lock"
 flock -n 9 || { echo "Another Sciopticon installation is running" >&2; exit 1; }
 incoming=$(mktemp -d "$INSTALL_ROOT/versions/.incoming-XXXXXX")
-trap 'rm -rf "$incoming"' EXIT
 target="$INSTALL_ROOT/versions/$VERSION"
 if [[ ! -x "$target/sciopticon" || ! -x "$target/run-sciopticon.sh" ]]; then
   [[ ! -e "$target" ]] || { echo "Incomplete installation at $target" >&2; exit 1; }
@@ -92,21 +112,16 @@ EOF
 cp "$INSTALL_ROOT/sciopticon.desktop" "$DESKTOP_DIR/sciopticon.desktop"
 
 # Copy Sciopticon's blue artwork into Steam's grid folder for every matching
-# non-Steam shortcut. With "Sciopticon for Silo" passed as the third argument,
-# wait until that new shortcut exists instead of matching an older entry.
+# non-Steam shortcut. Never write shortcuts.vdf.
 install_steam_artwork() {
-  local require_name="${1:-}"
-  local assets="$INSTALL_ROOT/current/assets"
-  local output
-  [ -d "$assets" ] || return 1
-  if output="$(python3 - "$HOME" "$assets" "$require_name" <<'PY'
+  python3 - "$HOME" "$INSTALL_ROOT/current/assets" <<'PY'
 import glob
 import os
 import shutil
 import struct
 import sys
 
-home, assets, require_name = sys.argv[1], sys.argv[2], sys.argv[3]
+home, assets = sys.argv[1:]
 
 def read_cstr(data, pos):
     end = data.index(b"\0", pos)
@@ -177,11 +192,13 @@ for pattern in patterns:
             files.append(real)
 
 matches = []
+unreadable = False
 for path in files:
     try:
         data = open(path, "rb").read()
         root = parse_shortcuts(data)
-    except Exception:
+    except (OSError, ValueError, IndexError, struct.error):
+        unreadable = True
         continue
     found = []
     collect(root, found)
@@ -189,16 +206,7 @@ for path in files:
         matches.append((path, appid & 0xFFFFFFFF, name, exe))
 
 if not matches:
-    sys.exit(1)
-if require_name:
-    wanted = require_name.lower()
-    if not any(
-        name.lower() == wanted
-        or name.lower().startswith("sciopticon")
-        or "applications/sciopticon.desktop" in exe.lower()
-        for _, _, name, exe in matches
-    ):
-        sys.exit(1)
+    sys.exit(2 if unreadable else 3)
 
 artwork = [
     ("hero.png", "_hero.png"),
@@ -217,37 +225,36 @@ for path, appid, name, _ in matches:
             shutil.copyfile(source_path, os.path.join(grid_dir, "%d%s" % (appid, suffix)))
     print("Installed Steam artwork for %s (%d)" % (name or "Sciopticon", appid))
 PY
-  )"; then
-    printf '%s\n' "$output"
-    return 0
-  fi
-  return 1
 }
 
-if [ "${1:-}" = "--steam" ]; then
-  if command -v steamos-add-to-steam >/dev/null 2>&1; then
+# Check saved shortcuts first, including those created by the Electron installer.
+# Only status 3 means we know the shortcut is missing.
+message="Sciopticon v$VERSION installed. Launch it from the applications menu."
+if [[ "$MODE" != --no-steam ]]; then
+  if install_steam_artwork; then
+    message="Sciopticon v$VERSION installed. Steam artwork refreshed."
+  elif [[ $? != 3 ]]; then
+    message="Sciopticon installed. Could not read or update Steam shortcuts. Close Steam and run the installer again."
+  elif command -v steamos-add-to-steam >/dev/null; then
     steamos-add-to-steam "$DESKTOP_DIR/sciopticon.desktop"
-    steam_art_applied=0
-    for _ in $(seq 1 15); do
-      if install_steam_artwork "Sciopticon for Silo"; then
-        steam_art_applied=1
+    message="Sciopticon installed. Exit Steam and run the installer again if the artwork is missing."
+    for _ in {1..15}; do
+      if install_steam_artwork; then
+        message="Sciopticon v$VERSION installed. Find it in Steam under Library → Non-Steam."
         break
       fi
       sleep 1
     done
-    if [ "$steam_art_applied" -ne 1 ]; then
-      echo "Steam has not registered the new shortcut yet; run this installer again to apply the artwork." >&2
-    fi
   else
-    echo "steamos-add-to-steam was not found; add $DESKTOP_DIR/sciopticon.desktop in Steam instead." >&2
-    exit 1
-  fi
-else
-  if ! install_steam_artwork; then
-    echo "No Sciopticon shortcut found in Steam yet; add $DESKTOP_DIR/sciopticon.desktop to Steam, then run this installer again to apply its artwork."
+    echo "To add Sciopticon to Steam, select $DESKTOP_DIR/sciopticon.desktop in Add a Non-Steam Game."
+    if [[ "$MODE" == --steam ]]; then
+      echo "steamos-add-to-steam was not found." >&2
+      exit 1
+    fi
   fi
 fi
-
+echo "$message"
+notify "$message"
 echo
 echo "Installed Sciopticon v${VERSION} to $INSTALL_ROOT"
 echo "Desktop entry: $DESKTOP_DIR/sciopticon.desktop"

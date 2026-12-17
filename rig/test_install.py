@@ -23,6 +23,9 @@ def exercise(home):
     env = dict(os.environ, HOME=str(home), PATH=f"{tools}:{os.environ['PATH']}", DIST=str(DIST),
                SCIOPTICON_INSTALL_ROOT=str(root), XDG_DATA_HOME=str(home / ".local/share"))
     env.pop("SCIOPTICON_VERSION", None)
+    env.pop("WAYLAND_DISPLAY", None)
+    env.pop("DBUS_SESSION_BUS_ADDRESS", None)
+    env["DISPLAY"] = ":sciopticon-test"
     (home / "release").write_text(json.dumps({"tag_name": "v" + VERSION}))
     (home / "latest.json").write_bytes((DIST / "latest.json").read_bytes())
     # No real network, Steam library or user configuration is touched.
@@ -36,9 +39,13 @@ case "$1" in
   *) exit 1 ;;
 esac
 """)
+    (tools / "notify-send").write_text("""#!/bin/bash
+echo "$*" >> "$HOME/notifications"
+""")
     (tools / "steamos-add-to-steam").write_text("""#!/bin/bash
 set -eu
 test -f "$1"
+echo added >> "$HOME/added"
 cp "$HOME/fixture.vdf" "$HOME/.local/share/Steam/userdata/456/config/shortcuts.vdf"
 """)
     for tool in tools.iterdir():
@@ -69,7 +76,10 @@ cp "$HOME/fixture.vdf" "$HOME/.local/share/Steam/userdata/456/config/shortcuts.v
     assert os.access(current / "bin/sciopticon", os.X_OK)
     assert os.access(current / "resources/player/mpv", os.X_OK)
     print("PASS checksum rollback, atomic upgrade and v0.2.7 archive layout")
-    run("--steam")
+    assert not (home / "added").exists() and not (home / "notifications").exists()
+    run()
+    assert (home / "added").read_text().splitlines() == ["added"]
+    assert "installed" in (home / "notifications").read_text().lower()
     desktop = (home / ".local/share/applications/sciopticon.desktop").read_text()
     assert f'Exec="{root}/run-sciopticon.sh"' in desktop
     assert f"Icon={current}/assets/icon.png" in desktop
@@ -84,6 +94,22 @@ cp "$HOME/fixture.vdf" "$HOME/.local/share/Steam/userdata/456/config/shortcuts.v
     assert len(list((config / "grid").glob("*.png"))) == 6
     assert (config / "shortcuts.vdf").read_bytes() == (home / "fixture.vdf").read_bytes()
     print("PASS existing Steam shortcut artwork repair without modifying shortcuts.vdf")
+    assert (home / "added").read_text().splitlines() == ["added"]
+    run("--steam")
+    assert (home / "added").read_text().splitlines() == ["added"]
+    print("PASS both default and legacy invocations avoid duplicate shortcuts")
+
+    (config / "shortcuts.vdf").write_bytes(b"truncated")
+    run()
+    assert (home / "added").read_text().splitlines() == ["added"]
+    assert (config / "shortcuts.vdf").read_bytes() == b"truncated"
+    print("PASS unreadable shortcut data does not trigger a second Steam registration")
+    (config / "shortcuts.vdf").unlink()
+    run("--no-steam")
+    assert not (config / "shortcuts.vdf").exists()
+    run("--steam")
+    assert (home / "added").read_text().splitlines() == ["added", "added"]
+    print("PASS desktop-only opt-out and explicit --steam remain available")
 
 
 if __name__ == "__main__":
