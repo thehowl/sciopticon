@@ -25,6 +25,8 @@ lifecycle-viewmodel-kmp = { module = "org.jetbrains.androidx.lifecycle:lifecycle
 jna-jpms = { module = "net.java.dev.jna:jna-jpms", version = "5.16.0" }
 vlcj = { module = "uk.co.caprica:vlcj", version = "4.12.1" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing-core" }
+bouncycastle-tls = { module = "org.bouncycastle:bctls-jdk18on", version = "1.87" }
+jmdns = { module = "org.jmdns:jmdns", version = "3.6.5" }
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

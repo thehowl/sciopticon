@@ -29,6 +29,8 @@ dependencies {
     implementation(libs.zxing.core)
     implementation(libs.vlcj)
     implementation(libs.jna.jpms)
+    implementation(libs.bouncycastle.tls)
+    implementation(libs.jmdns)
 }
 
 val releaseVersion = rootProject.file("VERSION").readText().trim()
