@@ -4,6 +4,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 
+internal val packageRoot = System.getProperty("jpackage.app-path")?.let { Path.of(it).toRealPath().parent.parent }
+
 /** Where the Linux client keeps its durable local state. */
 data class DesktopPaths(
     val dataDir: Path,
@@ -26,7 +28,10 @@ data class DesktopPaths(
                 } else {
                     Paths.get(System.getProperty("user.home"), ".local", "share")
                 }
-                base.resolve("silo-linux-tv").toAbsolutePath().normalize()
+                // The keyring lookup includes the full path. Keep existing logins usable.
+                val previous = base.resolve("silo-linux-tv")
+                val current = base.resolve("sciopticon")
+                (if (!Files.exists(current) && Files.exists(previous)) previous else current).toAbsolutePath().normalize()
             }
             val paths = DesktopPaths(
                 dataDir = dataDir,

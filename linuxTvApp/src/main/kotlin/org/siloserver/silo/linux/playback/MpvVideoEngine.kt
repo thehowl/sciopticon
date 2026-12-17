@@ -14,6 +14,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.putJsonArray
 import uk.co.caprica.vlcj.player.base.State
+import org.siloserver.silo.linux.platform.packageRoot
 import java.awt.Window
 import java.io.IOException
 import java.net.StandardProtocolFamily
@@ -55,7 +56,8 @@ private val directRendering by lazy {
 // Only launch explicit absolute paths, never search the working directory.
 private val mpvExecutable by lazy {
     val configured = System.getenv("SILO_MPV")?.takeIf { it.isNotBlank() }
-    val paths = if (configured != null) listOf(Path.of(configured)) else listOf(
+    val paths = if (configured != null) listOf(Path.of(configured)) else listOfNotNull(
+        packageRoot?.resolve("resources/player/mpv"),
         Path.of("/usr/bin/mpv"), Path.of("/usr/local/bin/mpv"),
         Path.of(System.getProperty("user.home"), ".local", "bin", "mpv"),
     )
@@ -65,6 +67,7 @@ private val mpvExecutable by lazy {
 // The separate transparent HUD needs a compositing manager, even on Xvfb.
 fun nativePlaybackAvailable(): Boolean = runCatching {
     if (System.getenv("SILO_VIDEO_BACKEND") == "vlc" || mpvExecutable == null) return false
+    if (!System.getenv("GAMESCOPE_WAYLAND_DISPLAY").isNullOrEmpty()) return true
     val x = Native.load("X11", X11::class.java)
     val dpy = x.XOpenDisplay(null) ?: return false
     try {
@@ -104,6 +107,9 @@ class MpvVideoEngine(window: Window) : VideoEngine {
             else -> "auto-copy-safe"
         }
         val executable = mpvExecutable ?: return false
+        if (System.getenv("SILO_RIG_TRACE") == "1") {
+            System.err.println("[rig] mpv-source:" + if (executable == packageRoot?.resolve("resources/player/mpv")) "bundle" else "external")
+        }
         val builder = ProcessBuilder(
             executable.toString(), "--no-config", "--no-terminal", "--no-osc", "--no-ytdl", "--load-scripts=no",
             "--no-input-default-bindings", "--input-vo-keyboard=no", "--sub-auto=no", "--audio-file-auto=no",

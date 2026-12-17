@@ -65,15 +65,19 @@ compose.desktop {
 // SteamOS can run an unpacked app image from the user's home directory.
 tasks.register<Tar>("packageLinuxTar") {
     group = "distribution"
-    description = "Archive the Linux launcher and bundled Java runtime for a per-user install."
+    description = "Archive Sciopticon, Java and mpv. Run scripts/bundle-player.sh first."
     dependsOn("createDistributable")
-    val name = "sciopticon"
-    archiveFileName.set("$name-${System.getProperty("os.arch")}.tar.gz")
+    val player = layout.buildDirectory.dir("player")
+    inputs.file(player.map { it.file("mpv") }).withPropertyName("bundledPlayer")
+    archiveFileName.set("sciopticon-$releaseVersion-linux-x64.tar.gz")
     compression = Compression.GZIP
-    into(name) {
-        from(layout.buildDirectory.dir("compose/binaries/main/app/$name"))
-        from(rootProject.file("LICENSE"), rootProject.file("THIRD_PARTY_NOTICES.md"), rootProject.file("TRADEMARK.md"))
-        from("README.md")
+    into("sciopticon-linux-x64") {
+        from(layout.buildDirectory.dir("compose/binaries/main/app/sciopticon"))
+        from(rootProject.files("LICENSE", "THIRD_PARTY_NOTICES.md", "TRADEMARK.md", "README.md", "VERSION"))
+        from(rootProject.files("scripts/run-sciopticon.sh", "scripts/sciopticon"))
+        from("assets") { into("assets") }
+        from(player) { into("resources/player") }
+        from(rootProject.file("scripts/install-sciopticon.sh")) { into("resources") }
     }
 }
 

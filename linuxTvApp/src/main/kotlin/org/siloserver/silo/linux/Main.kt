@@ -40,6 +40,8 @@ import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.input.TvInputRegistry
 import org.siloserver.silo.linux.playback.nativePlaybackAvailable
 import org.siloserver.silo.linux.platform.DesktopPaths
+import org.siloserver.silo.linux.platform.packageRoot
+import com.sun.jna.NativeLibrary
 import org.siloserver.silo.linux.platform.SCIOPTICON_VERSION
 import org.siloserver.silo.linux.platform.desktopPlatformModule
 import org.siloserver.silo.linux.screens.AccountsScreen
@@ -72,6 +74,10 @@ import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 
 fun main() {
+    packageRoot?.resolve("resources/player/lib")?.let { dir ->
+        NativeLibrary.addSearchPath("SDL2-2.0", dir.toString())
+        NativeLibrary.addSearchPath("secret-1", dir.toString())
+    }
     val paths = DesktopPaths.resolve()
     SiloUserAgent.install(
         product = "Sciopticon",
@@ -85,7 +91,8 @@ fun main() {
     val fullscreen = when (System.getenv("SILO_FULLSCREEN") ?: System.getProperty("silo.fullscreen")) {
         "0" -> false
         "1" -> true
-        else -> !System.getenv("SteamGameId").isNullOrEmpty() || !System.getenv("GAMESCOPE_WAYLAND_DISPLAY").isNullOrEmpty()
+        else -> !System.getenv("SteamGameId").isNullOrEmpty() || !System.getenv("GAMESCOPE_WAYLAND_DISPLAY").isNullOrEmpty() ||
+            packageRoot?.resolve("resources/player/mpv")?.toFile()?.canExecute() == true
     }
     val nativeVideo = fullscreen && nativePlaybackAvailable()
     application {
