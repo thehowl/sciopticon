@@ -94,6 +94,8 @@ Added desktop platform actuals/sources:
   - Server probe (`setup` status), first-admin and first-profile creation,
     and a profile picker with a PIN prompt. The login screen discovers
     local, directory, OIDC and network providers. OIDC uses device approval.
+    Invite signup follows the server's signup flag. A restricted login
+    uses the shared temporary password flow, including on restart.
     Manage profiles verifies the primary PIN when required and supports
     adding, editing and removing other profiles,
     including child defaults, rating and library limits, PINs and requests access.
@@ -114,7 +116,8 @@ Added desktop platform actuals/sources:
   - Movies/Shows grids switch between libraries and fetch additional pages
     with catalog continuation tokens. Y opens sorting, genre and rating
     filters, sections and collections. For You opens the active profile's
-    Watchlist and Favorites. Detail actions use the shared membership writer.
+    Watchlist, Favorites, paged viewing history and Discover rows. Detail
+    actions and episode favorites use the shared membership writer.
   - Calendar follows the system time zone. Browse days, move between weeks,
     return to today, and filter releases by Following, Trending or All.
   - Search screen with a text field, Ktor `browse(query)` results grid,
@@ -179,6 +182,9 @@ Added desktop platform actuals/sources:
     replacement or end of stream. Replay starts a fresh session.
   - Holding a direction previews a continuous, accelerating seek and sends
     one decoder seek on release. Taps still jump ten seconds.
+    Video options show the decoder and source information. Chapter jumps
+    follow the file's metadata. A solo playback rate follows the viewer
+    across plans and episodes and is also visible to an approved phone.
   - Down or Y opens Up Next. Shared `nextEpisodeAfter` resolves the
     successor within the season and then in the next regular season. The
     viewer can enable a cancellable five-second countdown for automatic

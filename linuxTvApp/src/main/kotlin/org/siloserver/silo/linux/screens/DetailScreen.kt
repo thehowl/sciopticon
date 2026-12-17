@@ -480,8 +480,41 @@ private fun EpisodeOptions(
 ) {
     val data = episode.userData ?: LeafItemUserData()
     val watched = !data.played
+    val memberships = appState.mediaActions.memberships
+    val favorite = MembershipPort.Kind.FAVORITE
+    var starred by remember(episode.contentId) { mutableStateOf<Boolean?>(null) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    suspend fun readFavorite() {
+        val result = memberships.read(episode.contentId, favorite)
+        if (result is ApiResult.Success) {
+            starred = result.data
+            appState.trace("episode-favorite:$starred")
+        } else error = result.displayError("Couldn't check Favorites.")
+    }
+    LaunchedEffect(episode.contentId) { readFavorite() }
+    fun toggleFavorite() {
+        if (saving) return
+        val before = starred
+        saving = true
+        error = null
+        appState.scope.launch {
+            try {
+                if (before == null) {
+                    readFavorite()
+                } else {
+                    val intent = memberships.begin(episode.contentId, favorite, !before)
+                    memberships.perform(intent)
+                    if (memberships.confirmed(intent)) {
+                        starred = !before
+                        appState.trace("episode-favorite:$starred")
+                    } else error = "Couldn't update Favorites. Try again."
+                }
+            } finally {
+                saving = false
+            }
+        }
+    }
     fun save() {
         if (saving) return
         saving = true
@@ -504,6 +537,11 @@ private fun EpisodeOptions(
         title = episode.title?.takeIf { it.isNotBlank() }?.let { "$code   $it" } ?: code,
         items = listOf(
             TvOption(if (watched) "Mark watched" else "Mark unwatched", ::save),
+            TvOption(when (starred) {
+                true -> "Remove episode from Favorites"
+                false -> "Add episode to Favorites"
+                null -> if (error == null) "Checking Favorites…" else "Retry Favorites"
+            }, ::toggleFavorite),
             TvOption("Back", onBack),
         ),
         onBack = onBack,

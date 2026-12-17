@@ -144,6 +144,11 @@ use the password form. For OIDC, complete the code flow on the other device.
 If the server recognizes the network identity of this machine, it also
 offers a button to sign in as that user.
 
+On servers that accept invite codes, **Create account** appears at sign-in.
+If an administrator gave you a temporary password, choose your new one
+before selecting a profile. If the connection drops during that change,
+Sciopticon checks whether it succeeded before offering another attempt.
+
 **Settings → Experimental → Watch Party** enables rooms on a compatible
 server. The packaged app defaults to off; Gradle's development run defaults
 to on. Choose **Watch Party** on a movie or episode to host with a title,
@@ -188,9 +193,11 @@ switch between your requests and title search. Confirm to request a title
 or cancel your own pending request. Servers that support follows also offer
 **Notify me** on other users’ requests.
 
-Use **+ Watchlist** and **+ Favorite** on a title to save it to **For You**.
-Choose the same button again to remove it. Press X on a For You header to
-open your collections. In Calendar, use Left/Right for
+The bookmark and heart on a title save it to **Watchlist** and **Favorites**.
+Choose the same icon again to remove it. You can also favorite an individual
+episode in its options. **For You** includes both lists, dated **History**
+and **Discover** recommendations for the active profile. The shortcut on
+the list header opens your collections. In Calendar, use Left/Right for
 days, Up for filters, and X to jump back to today.
 
 During solo video playback, press Up → Subtitles → Find and manage subtitles.
