@@ -753,6 +753,7 @@ private fun HomeRow(
                         focused = focused,
                         caption = item.caption(),
                         progress = progress,
+                        watched = item.type == "episode" && item.userState?.played == true,
                         onClick = {
                             appState.homeRow = rowIndex
                             appState.homeCol = colIndex

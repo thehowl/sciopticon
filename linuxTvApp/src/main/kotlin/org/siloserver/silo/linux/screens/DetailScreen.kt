@@ -49,10 +49,13 @@ import org.siloserver.silo.linux.ui.RemoteImage
 import org.siloserver.silo.linux.ui.SciopticonLogo
 import org.siloserver.silo.linux.ui.TvActionButton
 import org.siloserver.silo.linux.ui.TvColors
+import org.siloserver.silo.linux.ui.TvOption
+import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.linux.ui.TvPillButton
 import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.EpisodeRange
 import org.siloserver.silo.model.catalog.ItemDetail
+import org.siloserver.silo.model.catalog.LeafItemUserData
 import org.siloserver.silo.model.catalog.Season
 import org.siloserver.silo.model.catalog.initialSeasonDisplayPlan
 import org.siloserver.silo.model.catalog.isSpecialsForDisplay
@@ -297,8 +300,18 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
         if (zone == 2 && episodes.isNotEmpty()) {
             val focused = episodes.getOrNull(episodeIndex) ?: return@LaunchedEffect
             episodeRowState.animateScrollToItem((episodeIndex - 1).coerceAtLeast(0))
-            appState.trace("episode-focus:season=${focused.seasonNumber}:episode=${focused.episodeNumber}")
+            appState.trace("episode-focus:season=${focused.seasonNumber}:episode=${focused.episodeNumber}:watched=${focused.userData?.played == true}")
         }
+    }
+
+    var options by remember { mutableStateOf<EpisodeListItem?>(null) }
+    val selected = options
+    if (selected != null) {
+        EpisodeOptions(appState, selected, onSaved = { updated ->
+            episodes = episodes.map { if (it.contentId == updated.contentId) updated else it }
+            options = null
+        }, onBack = { options = null })
+        return
     }
 
     RegisterTvInput { action ->
@@ -340,6 +353,10 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
                 TvAction.Left -> episodeIndex = (episodeIndex - 1).coerceAtLeast(0)
                 TvAction.Right -> episodeIndex = (episodeIndex + 1).coerceAtMost(episodes.lastIndex.coerceAtLeast(0))
                 TvAction.Up -> zone = 1
+                TvAction.Options -> episodes.getOrNull(episodeIndex)?.let { episode ->
+                    options = episode
+                    appState.trace("episode-options:season=${episode.seasonNumber}:episode=${episode.episodeNumber}")
+                }
                 TvAction.Select, TvAction.PlayPause -> if (episodesError != null) reload++ else selectEpisode(episodeIndex)
                 else -> Unit
             }
@@ -385,6 +402,48 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
             )
         }
     }
+}
+
+@Composable
+private fun EpisodeOptions(
+    appState: SiloAppState,
+    episode: EpisodeListItem,
+    onSaved: (EpisodeListItem) -> Unit,
+    onBack: () -> Unit,
+) {
+    val data = episode.userData ?: LeafItemUserData()
+    val watched = !data.played
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun save() {
+        if (saving) return
+        saving = true
+        error = null
+        appState.scope.launch {
+            val result = appState.mediaActions.setWatched(episode.contentId, watched)
+            saving = false
+            if (result is ApiResult.Success) {
+                val updated = data.copy(played = watched, isInProgress = false, positionSeconds = null)
+                onSaved(episode.copy(userData = updated))
+                appState.trace("episode-updated:season=${episode.seasonNumber}:episode=${episode.episodeNumber}:watched=$watched")
+            } else {
+                error = result.displayError("Couldn't update this episode.")
+            }
+        }
+    }
+
+    val code = "S${episode.seasonNumber} · E${episode.episodeNumber}"
+    TvOptionList(
+        title = episode.title?.takeIf { it.isNotBlank() }?.let { "$code   $it" } ?: code,
+        items = listOf(
+            TvOption(if (watched) "Mark watched" else "Mark unwatched", ::save),
+            TvOption("Back", onBack),
+        ),
+        onBack = onBack,
+        hint = if (data.resumeSeconds() > 0) "Changing watched status clears this episode's resume point." else "A  Select     B  Back",
+        busy = saving,
+        error = error,
+    )
 }
 
 @Composable
@@ -450,7 +509,7 @@ private fun DetailHero(
             ) {
                 SciopticonLogo(dimmed = true)
                 Text(
-                    "B  Back",
+                    if (zone == 2 && episodeIndex in episodes.indices) "Y  Episode options      B  Back" else "B  Back",
                     color = TvColors.SecondaryText,
                     style = MaterialTheme.typography.labelMedium,
                 )
@@ -569,6 +628,7 @@ private fun DetailHero(
                                     focused = focused,
                                     caption = episode.runtime.takeIf { it > 0 }?.let { it.toString() + " min" },
                                     progress = progress,
+                                    watched = episode.userData?.played == true,
                                     fallbackLabel = "E${episode.episodeNumber}",
                                     width = 246.dp,
                                     onClick = { onSelectEpisode(index) },

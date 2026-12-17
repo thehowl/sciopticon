@@ -275,6 +275,44 @@ def check_continue_watching() -> None:
         drive.action("Right")
     wait_log("episode-focus:season=1:episode=6", after=mark)
     check(True, "earlier seasons and episodes are reachable from Continue Watching")
+
+    # Capture the server's value, change just E6, reload the season and restore it.
+    def episode_watched(after):
+        prefix = "episode-focus:season=1:episode=6:watched="
+        log = wait_log(prefix, 6, after=after)
+        return log.split(prefix)[-1].startswith("true")
+
+    def toggle_watched(watched):
+        after = len(read_log())
+        drive.tap("Y", .3)
+        wait_log("episode-options:season=1:episode=6", 5, after=after)
+        drive.tap("A", .35)
+        wait_log(f"episode-updated:season=1:episode=6:watched={str(watched).lower()}", 6, after=after)
+        check(episode_watched(after) == watched, f"S01E06 shows watched={watched} after saving")
+
+    before = episode_watched(mark)
+    drive.tap("Y", .3)
+    wait_log("episode-options:season=1:episode=6", after=mark)
+    shot("12b-episode-options")
+    drive.tap("B", .35)
+    check("episode-updated:" not in read_log()[mark:], "B leaves episode status unchanged")
+    toggle_watched(not before)
+    shot("12c-watched")
+    mark = len(read_log())
+    drive.action("Up")
+    drive.action("Right")
+    wait_log("episodes-loaded:season=2:", after=mark)
+    drive.action("Left")
+    wait_log("episodes-loaded:season=1:", after=mark)
+    drive.action("Down")
+    for _ in range(5):
+        drive.action("Right")
+    check(episode_watched(mark) != before, "the watched change survives reloading the season")
+    toggle_watched(before)
+    mark = len(read_log())
+    drive.action("Left", .35)
+    wait_log("episode-focus:season=1:episode=5:watched=true", 6, after=mark)
+    check(True, "changing E6 leaves the completed E5 watched")
     drive.tap("B", .45)
     wait_log("back:Shell", after=mark)
     mark = len(read_log())
@@ -637,6 +675,7 @@ def main() -> int:
     check(True, "automatic advance starts the next season after a countdown")
     check_stopped(single)
     check_video("09e-next-season")
+    wait_screen(1.2)  # Leave a resume point on Continue Watching for the restart check.
     after = back_to_detail(rollover)
     wait_log("episode-focus:season=3:episode=1", after=after)
     check(True, "Up Next crosses seasons and Back restores the new season")

@@ -120,7 +120,8 @@ screenshots.
 
 The suite exercises HTTP approval, login, Home, movie controls and resume, replay,
 audio and subtitle settings, quality changes to HLS, Search, episode playback,
-manual and automatic Up Next within and across seasons, Settings and
+manual and automatic Up Next within and across seasons, Continue Watching,
+episode watched badges and actions, Settings and
 session restore. It also checks the window size, file permissions, player
 state, per-session stop acknowledgements and color-bar pixels, then navigates
 the library tabs with L1/R1, opens Home actions with Y, checks Watchlist and Favorites through For You, changes
@@ -134,7 +135,7 @@ one series *Test Show* (8 seasons, 25 episodes in season 1, one in each
 subsequent season). The suite accepts a fresh profile or a Continue Watching
 row above the movies. Playback changes
 the disposable profile's server-side history. The suite restores the initial
-watchlist and favorite choices on success. Manual app data is separate.
+watchlist, favorite and S01E06 watched choices on success. Manual app data is separate.
 
 The server features suite creates a loopback-only container from a locally
 available `ghcr.io/silo-server/silo-server:latest` image (`SILO_RIG_IMAGE`

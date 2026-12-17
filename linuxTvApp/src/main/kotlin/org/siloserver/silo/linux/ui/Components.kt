@@ -265,6 +265,7 @@ fun BackdropCard(
     modifier: Modifier = Modifier,
     caption: String? = null,
     progress: Float? = null,
+    watched: Boolean = false,
     width: Dp = 276.dp,
     fallbackLabel: String = title,
     onClick: () -> Unit = {},
@@ -293,6 +294,15 @@ fun BackdropCard(
                 ),
         ) {
             RemoteImage(url = imageUrl, modifier = Modifier.fillMaxSize(), fallbackLabel = fallbackLabel)
+            if (watched) {
+                Text(
+                    "✓  Watched",
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
+                        .background(TvColors.Scrim, TvPillShape).padding(horizontal = 10.dp, vertical = 4.dp),
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
             if (progress != null && progress > 0f) {
                 Box(
                     modifier = Modifier

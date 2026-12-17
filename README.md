@@ -52,7 +52,7 @@ The **0.2.7** Electron client can install the native package from its Start menu
 | Down | Open Up Next during episode playback when a successor is available. |
 | Start / Y / M during playback | Skip the current marked intro, recap, preview or credits. Otherwise open Up Next. |
 | L1 / R1 or Page Up / Page Down | Switch main tabs, including Search. During playback, seek 10 seconds. |
-| Y | Open options for the focused Home title, library filters or matching people in Search. |
+| Y | Open options for the focused episode or Home title, library filters or matching people in Search. |
 | Start / M in the shell | Switch profile, open Settings, check for updates, sign out, or exit Sciopticon. |
 
 For Steam Input, use the standard **Gamepad** template. SDL2 handles mapped
@@ -144,6 +144,9 @@ and resets affect everyone using that file.
 Press **A** on an episode in **Continue Watching** to open the full series
 with that episode selected. Press **X** on Home to play it directly.
 On series detail, choose a season and press Down to select an episode.
+A **✓ Watched** badge marks episodes you've seen. Press **Y** on an episode
+and choose **Mark watched** or **Mark unwatched** for your profile. Both
+clear that episode's resume point.
 Returning from the player focuses the episode you last played. Up Next
 offers **Play next** and **Keep watching**. When playback finishes, choose
 the next episode or replay the current one. To play successive episodes,
