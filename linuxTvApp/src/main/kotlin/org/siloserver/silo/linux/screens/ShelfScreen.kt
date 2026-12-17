@@ -107,7 +107,7 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     RegisterTvInput { action ->
         when {
             action == TvAction.Back -> app.back()
-            error != null && (action == TvAction.SeekForward || (action == TvAction.Select && items.isEmpty())) -> {
+            error != null && (action == TvAction.Options || (action == TvAction.Select && items.isEmpty())) -> {
                 loading = items.isEmpty()
                 error = null
                 attempt++
@@ -129,7 +129,7 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
             Text(it, color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp),
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
-        error?.let { Text("$it   ·   RB Retry", color = TvColors.Error, modifier = Modifier.padding(horizontal = 54.dp)) }
+        error?.let { Text("$it   ·   Y Retry", color = TvColors.Error, modifier = Modifier.padding(horizontal = 54.dp)) }
         when {
             loading -> LoadingView()
             items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

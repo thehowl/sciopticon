@@ -156,7 +156,7 @@ internal fun PlaybackOptions(
             TvAction.Down -> index = (index + 1).coerceAtMost(choices.lastIndex)
             TvAction.Select, TvAction.Right -> choices[index].choose()
             TvAction.Left, TvAction.Back -> back()
-            TvAction.Menu -> onDismiss()
+            TvAction.Options, TvAction.Menu -> onDismiss()
             else -> Unit
         }
     }

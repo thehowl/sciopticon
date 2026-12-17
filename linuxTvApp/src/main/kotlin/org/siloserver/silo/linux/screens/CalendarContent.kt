@@ -91,8 +91,6 @@ internal fun CalendarContent(app: SiloAppState, input: ShellContentInput) {
                 TvAction.Down -> if (zone == 0 || titles.isNotEmpty()) zone = (zone + 1).coerceAtMost(2)
                 TvAction.Left -> step(-1)
                 TvAction.Right -> step(1)
-                TvAction.SeekForward -> { zone = 1; calendar.nextWeek() }
-                TvAction.SeekBack -> { zone = 1; calendar.prevWeek() }
                 TvAction.PlayPause -> { zone = 1; calendar.goToToday() }
                 TvAction.Select -> when {
                     state.error != null -> calendar.refresh()
@@ -123,7 +121,7 @@ internal fun CalendarContent(app: SiloAppState, input: ShellContentInput) {
                     modifier = Modifier.weight(1f), selected = i == day)
             }
         }
-        Text("LB / RB  Change week      X  Today", style = MaterialTheme.typography.bodyMedium, color = TvColors.SecondaryText)
+        Text("← / →  Change day      X  Today      L1 / R1  Switch tabs", style = MaterialTheme.typography.bodyMedium, color = TvColors.SecondaryText)
         when {
             state.isLoading -> LoadingView("Loading calendar…")
             state.error != null -> Text("${state.error?.toDisplayString()}   ·   A Retry", color = TvColors.Error)

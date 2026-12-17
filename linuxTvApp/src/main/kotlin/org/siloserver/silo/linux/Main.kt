@@ -179,6 +179,7 @@ internal fun handleKeyboard(event: KeyEvent, registry: TvInputRegistry): Boolean
         Key.Escape -> TvAction.Back
         Key.Spacebar -> TvAction.PlayPause
         Key.M -> TvAction.Menu
+        Key.Y -> TvAction.Options
         Key.PageUp -> TvAction.SeekBack
         Key.PageDown -> TvAction.SeekForward
         else -> return false

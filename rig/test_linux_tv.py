@@ -387,15 +387,25 @@ def main() -> int:
           "fullscreen window matches the display (" + "×".join(dimensions) + ")")
     check(image_mean(home) > 0.015, "Home is rendered", f"mean={image_mean(home):.4f}")
 
+    # Both bumpers switch tabs directly, including from the navigation row.
+    drive.action("Up")
+    for button, tab in (("RB", "Movies"), ("LB", "Home"), ("LB", "Search"),
+                        ("LB", "Calendar"), ("RB", "Search"), ("RB", "Home")):
+        offset = len(read_log())
+        drive.tap(button, .35)
+        wait_log(f"[rig] tab:{tab}", after=offset)
+    wait_screen(.65)
+    check(True, "L1 / R1 switch tabs in both directions and wrap past the profile menu")
+
     # --- Movie playback: detect resumed rewatches, natural end and replay ---
     drive.action("Down")
     drive.action("Right")
-    drive.tap("RB", .35)
+    drive.tap("Y", .35)
     wait_log("home-actions:open")
     shot("03a-actions")
     drive.tap("B", .35)
     wait_log("home-actions:closed")
-    check(True, "Home actions open and dismiss from the pad")
+    check(True, "Y opens Home title options and B dismisses them")
     drive.tap("A")
     wait_log("[rig] detail-loaded:type=movie:title=Test Pattern", 12)
     check(True, "Home card opens movie detail")
@@ -672,7 +682,7 @@ def main() -> int:
     drive.tap("A")
     wait_log("library-loaded:Movies:count=2")
     check(True, "left stick reversals reach Movies")
-    drive.tap("RB", .5)
+    drive.tap("Y", .5)
     wait_log("library-options:sections=")
     drive.action("Right")
     drive.action("Right")  # Title Z–A
@@ -685,7 +695,7 @@ def main() -> int:
     wait_log("detail-loaded:type=movie:title=Test Pattern", after=offset)
     check(True, "Library sorting changes the first movie")
     drive.tap("B", .45)
-    drive.tap("RB", .55)
+    drive.tap("Y", .55)
     for _ in range(6):
         drive.action("Down")
     wait_screen(.4)
@@ -744,7 +754,8 @@ def main() -> int:
     text = wait_log(":following:ok=true")
     first_week = re.search(r"calendar:([\d-]+):following:ok=true", text)[1]
     next_week = date.fromisoformat(first_week) + timedelta(days=7)
-    drive.tap("RB", .5)
+    for _ in range(7):
+        drive.action("Right", .25)
     text = wait_log(f"calendar:{next_week}:following:ok=true", after=len(text))
     check(True, "Calendar loads the next week")
     drive.tap("X", .5)

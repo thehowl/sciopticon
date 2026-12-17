@@ -384,7 +384,7 @@ fun TvTextEntry(
     var field by remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
     RegisterTvInput(priority = 100, textEntry = true) { action ->
         when (action) {
-            TvAction.Select, TvAction.Menu -> onSubmit(field.text)
+            TvAction.Select, TvAction.Options, TvAction.Menu -> onSubmit(field.text)
             TvAction.Back -> onCancel()
             else -> Unit
         }

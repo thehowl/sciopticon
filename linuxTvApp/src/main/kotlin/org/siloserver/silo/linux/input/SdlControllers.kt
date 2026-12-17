@@ -28,7 +28,7 @@ private const val ADDED = 0x653
 private const val REMOVED = 0x654
 
 private val buttons = mapOf(
-    0 to TvAction.Select, 1 to TvAction.Back, 2 to TvAction.PlayPause, 3 to TvAction.Menu,
+    0 to TvAction.Select, 1 to TvAction.Back, 2 to TvAction.PlayPause, 3 to TvAction.Options,
     4 to TvAction.Back, 6 to TvAction.Menu, 9 to TvAction.SeekBack, 10 to TvAction.SeekForward,
     11 to TvAction.Up, 12 to TvAction.Down, 13 to TvAction.Left, 14 to TvAction.Right,
 )

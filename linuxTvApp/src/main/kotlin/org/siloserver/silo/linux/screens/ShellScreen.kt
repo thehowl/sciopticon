@@ -180,6 +180,12 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
             }
             return@RegisterTvInput
         }
+        if (action == TvAction.SeekBack || action == TvAction.SeekForward) {
+            // Search through Calendar are tabs. The last item opens the profile menu.
+            val step = if (action == TvAction.SeekForward) 1 else -1
+            activateTop((topIndexForTab(appState.selectedTab) + step).mod(topItems.lastIndex))
+            return@RegisterTvInput
+        }
         if (topFocused) {
             when (action) {
                 TvAction.Left -> topIndex = (topIndex - 1).coerceAtLeast(0)
@@ -483,7 +489,7 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
                     }
                     true
                 }
-                TvAction.SeekForward -> {
+                TvAction.Options -> {
                     rowItems.getOrNull(colIndex)?.let { item ->
                         menu = sections[rowIndex] to item
                         appState.trace("home-actions:open")
@@ -603,7 +609,7 @@ private fun HomeSelection(section: ResolvedSection, column: Int) {
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Text(
-                if (item == null) "A  Open" else "A  Details      X  Play      RB  More",
+                if (item == null) "A  Open" else "A  Details      X  Play      Y  More",
                 style = MaterialTheme.typography.labelMedium, color = TvColors.SecondaryText,
             )
         }
@@ -834,12 +840,12 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                 appState.navigate(AppRoute.Links("Collections"))
                 return@handler true
             }
-            if (action == TvAction.SeekForward && library != null) {
+            if (action == TvAction.Options && library != null) {
                 appState.navigate(AppRoute.LibraryOptions(library))
                 return@handler true
             }
-            if (action == TvAction.SeekForward || action == TvAction.SeekBack) {
-                switchSection(section + if (action == TvAction.SeekForward) 1 else -1)
+            if (personal && action == TvAction.Options) {
+                switchSection((section + 1) % sections.size)
                 return@handler true
             }
             if (header && sections.size > 1) {
@@ -901,7 +907,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
         }
         if (library != null) {
             val info = listOfNotNull(filter.sort.label, filter.genre, filter.rating).joinToString("  ·  ")
-            Text("RB  Filters and sections     ·     $info", color = TvColors.SecondaryText,
+            Text("Y  Filters and sections     ·     $info", color = TvColors.SecondaryText,
                 modifier = Modifier.padding(start = 54.dp, bottom = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         when {
@@ -937,15 +943,15 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
     SideEffect {
         shellInput.handler = handler@{ action ->
             if (editing) return@handler false
-            if (action == TvAction.SeekBack && appState.searchError != null) {
+            if (action == TvAction.PlayPause && appState.searchError != null) {
                 appState.runSearch(more = appState.searchItems.isNotEmpty())
                 return@handler true
             }
-            if (action == TvAction.SeekBack && requestsEnabled) {
+            if (action == TvAction.PlayPause && requestsEnabled) {
                 appState.navigate(AppRoute.Requests(appState.searchQuery))
                 return@handler true
             }
-            if (action == TvAction.SeekForward && appState.searchQuery.isNotBlank()) {
+            if (action == TvAction.Options && appState.searchQuery.isNotBlank()) {
                 appState.navigate(AppRoute.Links("People", peopleQuery = appState.searchQuery))
                 return@handler true
             }
@@ -1016,8 +1022,8 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
         Column(Modifier.fillMaxSize()) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                 Text("Search", color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall)
-                if (appState.searchQuery.isNotBlank()) Text("RB  People", color = TvColors.SecondaryText)
-                if (requestsEnabled && appState.searchError == null) Text("LB  Requests", color = TvColors.SecondaryText)
+                if (appState.searchQuery.isNotBlank()) Text("Y  People", color = TvColors.SecondaryText)
+                if (requestsEnabled && appState.searchError == null) Text("X  Requests", color = TvColors.SecondaryText)
             }
             Spacer(Modifier.height(14.dp))
             val fieldFocused = LocalContentFocused.current && appState.searchZone == 0 && !editing
@@ -1055,7 +1061,7 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                 if (appState.searchLoading) {
                     Text("Searching…", color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
                 } else if (appState.searchError != null) {
-                    Text(appState.searchError!! + "   ·   LB Retry", color = TvColors.Error, style = MaterialTheme.typography.bodyMedium)
+                    Text(appState.searchError!! + "   ·   X Retry", color = TvColors.Error, style = MaterialTheme.typography.bodyMedium)
                 } else if (appState.searchQuery.isNotBlank() && appState.searchItems.isNotEmpty()) {
                     val suffix = if (appState.searchTotal == 1) "" else "s"
                     Text(

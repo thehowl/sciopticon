@@ -509,8 +509,8 @@ private fun PlayerAttempt(
                     if (resumeAfterMenu) togglePlayback()
                     options = true
                 }
-                TvAction.Menu, TvAction.Down -> {
-                    if (action == TvAction.Menu && marker != null) {
+                TvAction.Menu, TvAction.Options, TvAction.Down -> {
+                    if (action != TvAction.Down && marker != null) {
                         if (binding == null) seekBy((marker.second * 1000).toLong() - positionMs)
                         else binding.requestSeek(marker.second, when (marker.first.wire) {
                             "intro" -> RoomTransportIntent.SkipIntro
@@ -695,7 +695,7 @@ private fun PlaybackChoices(
             TvAction.Left, TvAction.Up -> index = 0
             TvAction.Right, TvAction.Down -> index = 1
             TvAction.Select -> choose(index)
-            TvAction.Back, TvAction.Menu -> onDismiss()
+            TvAction.Back, TvAction.Options, TvAction.Menu -> onDismiss()
             else -> Unit
         }
     }

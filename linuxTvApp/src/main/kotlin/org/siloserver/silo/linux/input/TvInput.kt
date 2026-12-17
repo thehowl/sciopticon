@@ -17,7 +17,7 @@ import javax.swing.SwingUtilities
 import kotlin.concurrent.thread
 
 enum class TvAction {
-    Up, Down, Left, Right, Select, Back, PlayPause, SeekBack, SeekForward, Menu
+    Up, Down, Left, Right, Select, Back, PlayPause, SeekBack, SeekForward, Options, Menu
 }
 
 /**
@@ -183,7 +183,7 @@ class GamepadReader(
             0 -> TvAction.Select       // A
             1 -> TvAction.Back         // B
             2 -> TvAction.PlayPause    // X
-            3 -> TvAction.Menu         // Y (search / menu shortcut)
+            3 -> TvAction.Options      // Y
             4 -> TvAction.SeekBack     // LB
             5 -> TvAction.SeekForward  // RB
             8 -> TvAction.Back         // Back
