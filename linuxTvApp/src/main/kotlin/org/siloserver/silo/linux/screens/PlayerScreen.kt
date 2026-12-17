@@ -529,12 +529,12 @@ private fun PlayerAttempt(
                         seekBy(if (action == TvAction.Left || action == TvAction.SeekBack) -step else step)
                     }
                 }
-                TvAction.Up -> {
+                TvAction.Up, TvAction.Menu -> {
                     resumeAfterMenu = isPlaying && party == null
                     if (resumeAfterMenu) togglePlayback()
                     options = true
                 }
-                TvAction.Menu, TvAction.Options, TvAction.Down -> {
+                TvAction.Options, TvAction.Down -> {
                     if (action != TvAction.Down && marker != null) {
                         if (binding == null) seekBy((marker.second * 1000).toLong() - positionMs)
                         else binding.requestSeek(marker.second, when (marker.first.wire) {

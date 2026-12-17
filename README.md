@@ -48,9 +48,9 @@ The **0.2.7** Electron client can install the native package from its Start menu
 | A / Enter | Select. During playback, reveal hidden controls or toggle play/pause. |
 | X / Space | Play the Home selection or toggle playback, even with controls hidden. |
 | B / Escape | Go back or dismiss a panel. |
-| Up | Playback options: audio, subtitles, server qualities and episode autoplay. |
+| Up / Start / M during playback | Pause and open playback options. Closing them resumes a previously playing video. |
 | Down | Open Up Next during episode playback when a successor is available. |
-| Start / Y / M during playback | Skip the current marked intro, recap, preview or credits. Otherwise open Up Next. |
+| Y during playback | Skip the current marked intro, recap, preview or credits. Otherwise open Up Next. |
 | L1 / R1 or Page Up / Page Down | Switch main tabs, including Search. Seek during playback. |
 | Y | Open options for the focused episode or Home title, library filters or matching people in Search. |
 | Start / M in the shell | Switch profile, open Settings, check for updates, sign out, or exit Sciopticon. |
