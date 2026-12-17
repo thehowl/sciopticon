@@ -82,7 +82,7 @@ Added desktop platform actuals/sources:
   - Keyboard navigation uses arrows, Enter, Escape, Space and M. Text
     fields accept typing and paste, with room below for Steam's keyboard.
     Launches under Steam or Gamescope default to fullscreen. The
-    controller can exit Silo from setup, the account picker or the profile menu.
+    controller can exit Sciopticon from setup, the account picker or the profile menu.
 - **Onboarding**
   - Server setup with a text field for the server URL.
   - Server probe (`setup` status), first-admin and first-profile creation,
@@ -98,14 +98,15 @@ Added desktop platform actuals/sources:
   - Saved sessions restore Home across restarts. The account picker groups
     logins by server and asks for a profile after switching accounts.
 - **TV shell**
+  - L1/R1 switch tabs and Y opens Home title options.
   - Top menu with Search, Home, Movies, Shows, Audio, For You, Calendar and profile avatar.
-  - Press Start for Switch profile, Settings, Sign out and Exit Silo. Requests
+  - Press Start for Switch profile, Settings, Sign out and Exit Sciopticon. Requests
     and Watch Party appear when available.
   - Home rows from `HomeViewModel`, with poster rows and 16:9 backdrop/progress
     rows, a preview of the focused item and per-card actions. The desktop
     artwork loader bounds its request concurrency and Skia pixel cache.
   - Movies/Shows grids switch between libraries and fetch additional pages
-    with catalog continuation tokens. RB opens sorting, genre and rating
+    with catalog continuation tokens. Y opens sorting, genre and rating
     filters, sections and collections. For You opens the active profile's
     Watchlist and Favorites. Detail actions use the shared membership writer.
   - Calendar follows the system time zone. Browse days, move between weeks,
@@ -186,15 +187,13 @@ Added desktop platform actuals/sources:
 `linuxTvApp` targets Kotlin/JVM with Compose Multiplatform. It builds an
 executable JAR (`:linuxTvApp:packageUberJarForCurrentOS`), a Debian package
 (`:linuxTvApp:packageDeb`) and an unpackable application image
-(`:linuxTvApp:packageLinuxTar`). The last two bundle a Java runtime. Native
-players and the desktop keyring come from the host. See the [build and
-Steam setup instructions](../linuxTvApp/README.md#build).
+(`:linuxTvApp:packageLinuxTar`). The last two bundle a Java runtime. The archive includes mpv and its codecs. The desktop keyring and graphics drivers come from the host. See the [build and Steam setup instructions](../README.md#build).
 
-## Verified on the local Linux rig
+## Linux port validation before the Sciopticon migration
 
 The [rig](../rig/README.md) runs the app against Silo on `127.0.0.1:8091`.
 A virtual Xbox pad drives the app through `/dev/uinput`. The rig sends
-text directly to the focused Silo window on the test display. Playback uses
+text directly to the focused Sciopticon window on the test display. Playback uses
 muted sinks, and display servers run separately from the desktop. Each test
 starts with fresh client data and an isolated Secret Service. The Gamescope
 run and four Xvfb runs passed all **378 controller checks**. The other
@@ -207,7 +206,7 @@ suites below ran separately.
   assertion and Xvfb both missed.
 - **Gamescope Steam mode:** a synthetic overlay takes controller focus
   while leaving the keyboard on the game, then takes keyboard focus too.
-  The compositor publishes the input and graphics IDs. Silo accepts the
+  The compositor publishes the input and graphics IDs. Sciopticon accepts the
   simulated keystrokes exactly once, ignores buttons intended for the
   overlay and responds to the same pad afterward. A playback check also
   verified that the overlay's pause and Back buttons left the movie alone.
@@ -240,7 +239,7 @@ server acknowledgement and the playback journal. A separate window-close
 test sent `WM_DELETE_WINDOW` while paused, verified the acknowledgement
 and terminal journal entry, and restarted the app. Both mpv and VLC
 resumed within one second of the paused frame. On a slow connection
-Silo waits up to two seconds for the final update.
+Sciopticon waits up to two seconds for the final update.
 
 Separate local checks exercised a dual-audio clip with embedded and external
 subtitles on both players, HLS redirects and credential isolation, encrypted
@@ -253,9 +252,9 @@ or unconfigured. No external transcription or translation service was used.
 
 - **Steam Deck:** Gamescope testing covers Xwayland, compositing and
   fullscreen launch. Physical Deck controls, the Steam Input overlay,
-  Steam + X keyboard and suspend/resume still require SteamOS hardware.
-  The Linux app accepts keyboard events in focused fields. Steam opens
-  its keyboard with the user's shortcut.
+  automatic keyboard opening and suspend/resume still require SteamOS hardware.
+  Under Steam, Sciopticon requests `steam://open/keyboard` with xdg-open once
+  per edit. Steam + X remains available if Steam ignores the request.
 - **Playback:** the default declared ceiling is 1080p SDR. Driver and codec
   support vary, particularly for high-bitrate video. VLC copies frames to
   the UI, which costs CPU at high resolutions. Bandwidth tests are manual.
@@ -273,12 +272,12 @@ or unconfigured. No external transcription or translation service was used.
 
 ### Steam Deck checks still needed
 
-Use the [per-user install](../linuxTvApp/README.md#steam-deck-or-per-user-installation)
+Use the [per-user install](../README.md#installation)
 and a test account. These checks require the Steam client on a physical Deck:
 
 1. Launch from Gaming Mode with the Gamepad template. Check that the app
    fills the screen and each D-pad press moves focus once.
-2. Open the server address field with A. Use Steam + X to enter a few
+2. Open the server address field with A. Check that Steam opens its keyboard. Enter a few
    characters, dismiss the keyboard and accept the text with A.
    Check for duplicate text and for buttons leaking through the overlay.
 3. Play a movie, pause it and open the Steam menu. Navigate the menu,

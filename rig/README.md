@@ -65,14 +65,14 @@ python3 rig/test_input.py
 # Optional: test the native launcher without installing the Debian package.
 tmp=$(mktemp -d)
 dpkg-deb -x linuxTvApp/build/compose/binaries/main/deb/*.deb "$tmp"
-SILO_RIG_BINARY="$tmp/opt/silo-linux-tv/bin/silo-linux-tv" python3 rig/test_linux_tv.py
+SILO_RIG_BINARY="$tmp/opt/sciopticon/bin/sciopticon" python3 rig/test_linux_tv.py
 
 # Optional: headless Gamescope with Xwayland, Vulkan and gamescopectl.
 # Runs the full suite and checks the final composited frames at 1280×800.
-SILO_RIG_BINARY="$tmp/opt/silo-linux-tv/bin/silo-linux-tv" rig/test-gamescope.sh
+SILO_RIG_BINARY="$tmp/opt/sciopticon/bin/sciopticon" rig/test-gamescope.sh
 
 # Optional: Steam focus protocol in Gamescope. Requires python3-xlib.
-SILO_RIG_BINARY="$tmp/opt/silo-linux-tv/bin/silo-linux-tv" rig/test-gamescope.sh --overlay
+SILO_RIG_BINARY="$tmp/opt/sciopticon/bin/sciopticon" rig/test-gamescope.sh --overlay
 
 # Optional: native mpv output on a separate composited display.
 # Requires mpv, xcompmgr and a hardware decoder accessible to this user.
@@ -100,7 +100,7 @@ those logical CPUs.
 ```bash
 systemd-run --user --scope -p CPUQuota=200% -p CPUWeight=10 -p IOWeight=10 \
   -p MemoryHigh=800M -p MemoryMax=1G -p MemorySwapMax=64M \
-  nice -n 16 ionice -c3 env SILO_RIG_BINARY="$tmp/opt/silo-linux-tv/bin/silo-linux-tv" \
+  nice -n 16 ionice -c3 env SILO_RIG_BINARY="$tmp/opt/sciopticon/bin/sciopticon" \
   python3 rig/test_linux_tv.py
 ```
 
@@ -108,7 +108,7 @@ Unless `SILO_RIG_BINARY` is set, the suite builds the
 `:linuxTvApp:packageUberJarForCurrentOS` target with dependency verification.
 It resets encrypted preferences, legacy preferences and the journal in
 `rig/.state/test-app-data`, then launches with muted audio, fullscreen and
-trace logs. Xvfb tests force software UI rendering. For Gamescope, Silo
+trace logs. Xvfb tests force software UI rendering. For Gamescope, Sciopticon
 detects fullscreen from the environment and the suite checks compositor
 screenshots.
 
@@ -157,7 +157,7 @@ Useful environment switches:
 ## Build and run manually
 
 ```bash
-rig/build-app.sh          # produces linuxTvApp/build/compose/jars/silo-linux-tv-linux-x64-0.1.0.jar
+rig/build-app.sh          # produces linuxTvApp/build/compose/jars/sciopticon-linux-x64-<version>.jar
 rig/run-app.sh            # builds if needed, starts app on Xvfb :99, writes logs/app.pid
 rig/stop-app.sh
 ```
@@ -184,7 +184,7 @@ rig/pad.sh reset
 ```
 
 Use `drive.py` for controller actions. For text entry, the test driver
-checks that the focused X11 component belongs to the Silo process it
+checks that the focused X11 component belongs to the Sciopticon process it
 started. It sends key events directly to that field, including Enter.
 
 ```bash

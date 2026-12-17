@@ -1,5 +1,186 @@
 # Sciopticon
 
-A controller-first Linux client for Silo, derived from [Silo Android](https://github.com/Silo-Server/silo-android) at `6e1a13ceb`. The Linux TV port was developed on the `linux-port` branch through `3b1457277`. This checkout includes the shared Kotlin sources and the Linux application only.
+A controller-first Linux client for [Silo](https://github.com/Silo-Server). Browse movies, series and audiobooks, manage your watchlist and play media in Steam Deck Gaming Mode. The x86-64 archive includes Java, mpv and its codecs.
 
-See [the Linux guide](linuxTvApp/README.md).
+![Sciopticon for Silo](https://zxq.co/api/v1/repos/howl/sciopticon/raw/linuxTvApp/assets/capsule.png)
+
+## Installation
+
+In **Steam Deck Desktop Mode**, open Konsole. Download the [installer](https://zxq.co/api/v1/repos/howl/sciopticon/raw/scripts/install-sciopticon.sh) to install the [latest release](https://zxq.co/howl/sciopticon/releases/latest):
+
+```bash
+curl -fL https://zxq.co/api/v1/repos/howl/sciopticon/raw/scripts/install-sciopticon.sh -o install-sciopticon.sh
+bash install-sciopticon.sh --steam
+```
+
+- **New shortcut:** `--steam` adds **Sciopticon for Silo** and copies the original blue icon, portrait, wide capsule, logo and hero background into Steam's artwork folder. If Steam hasn't saved the shortcut yet, exit Steam and run `bash install-sciopticon.sh` once more. Reopen Steam to refresh cached artwork.
+- **Already installed Sciopticon:** omit `--steam` to upgrade and repair the artwork on existing shortcuts. The installer keeps `~/apps/sciopticon/run-sciopticon.sh` as the stable target. An old shortcut pointing directly at `silo-linux-tv/bin/silo-linux-tv` needs to be replaced with this launcher.
+- **Other Linux desktops:** run `bash install-sciopticon.sh` without arguments. If you want a Steam shortcut, choose **Games → Add a Non-Steam Game** and select **Sciopticon for Silo** (`~/.local/share/applications/sciopticon.desktop`). Run the installer again to apply artwork.
+
+Return to Gaming Mode, open **Library → Non-Steam**, and launch Sciopticon. Use the **Gamepad** template and leave Proton off. Press A to edit your server address. The app asks Steam to show the keyboard; **Steam + X** opens it manually. Enter or A accepts the text. Choose **Use a code** for QR sign-in.
+
+The installer runs as your normal user. It needs Bash, Python 3, curl, tar, `flock` and `sha256sum`. Playback uses X11 or Xwayland, the host graphics drivers and a composited display. Steam Deck Gaming Mode supplies these. The archive defaults to fullscreen. Keep the whole directory together if extracting it manually, and start `run-sciopticon.sh`.
+
+### Updates
+
+A managed installation checks Forgejo on startup. Press **Start → Update to v… & restart** when a newer release is available. You can run the check again from Start, including on the server setup screen. Downloads are verified against the release's SHA-256 before switching `current` to the new version. The old version remains in `~/apps/sciopticon/versions/`. A failed download leaves it active.
+
+The **0.2.7** Electron client can install the native package from its Start menu. Sign in again after that upgrade. To keep using the web-based version, see [old-main](https://zxq.co/howl/sciopticon/src/branch/old-main). For a specific release, use `SCIOPTICON_VERSION=0.2.7 bash install-sciopticon.sh`. Unmanaged extractions, JARs and Debian installations use manual updates.
+
+## Configuration
+
+- `SILO_DATA_DIR` — durable state directory (default
+  `~/.local/share/sciopticon`). Existing Linux TV installs continue using `~/.local/share/silo-linux-tv` to preserve keyring access.
+- `SILO_SERVER_URL` — optional prefill for the server setup field.
+- `SILO_MUTE_AUDIO=1` — send decoded audio to a silent output for testing.
+- `SILO_VIDEO_BACKEND=vlc` — always use the VLC callback renderer.
+- `SILO_MPV` — absolute path to a trusted native mpv executable. To use one
+  elsewhere on the Deck, put `SILO_MPV="/home/deck/Applications/mpv" %command%`
+  in Steam’s Launch Options, using your actual path.
+- `SILO_SOFTWARE_DECODE=1` — disable hardware decoding in mpv. VLC defaults
+  to software decoding; set `0` to let VLC use hardware as well.
+- `SILO_FULLSCREEN=1` — fill the display. This is automatic under Steam
+  or Gamescope and in the archive; set `0` for a window with VLC.
+- `SCIOPTICON_STEAM_KEYBOARD=0` — disable the automatic keyboard request.
+- `SILO_RIG_TRACE=1` — emit `[rig]` state events on stderr for the test rig.
+- `SILO_GAMEPAD=/dev/input/jsN` — force a specific joystick device.
+
+## Controller
+
+| Input | Action |
+|---|---|
+| D-pad / either stick | Move focus. Left and Right seek 10 seconds during playback. |
+| A / Enter | Select. During playback, reveal hidden controls or toggle play/pause. |
+| X / Space | Play the Home selection or toggle playback, even with controls hidden. |
+| B / Escape | Go back or dismiss a panel. |
+| Up | Playback options: audio, subtitles, server qualities and episode autoplay. |
+| Down | Open Up Next during episode playback when a successor is available. |
+| Start / Y / M during playback | Skip the current marked intro, recap, preview or credits. Otherwise open Up Next. |
+| L1 / R1 or Page Up / Page Down | Switch main tabs, including Search. During playback, seek 10 seconds. |
+| Y | Open options for the focused Home title, library filters or matching people in Search. |
+| Start / M in the shell | Switch profile, open Settings, sign out, or exit Sciopticon. |
+
+For Steam Input, use the standard **Gamepad** template. SDL2 handles mapped
+controllers, including disconnects and reconnects. Sciopticon ignores gamepad
+input while its windows are in the background or Gamescope reports that
+an overlay has taken input focus. Select a field with A, then type or paste
+using Steam's keyboard (Steam + X) or a physical keyboard. Press Enter or
+A to accept, or Esc or B to cancel. Y also accepts the text.
+
+## Connecting and browsing
+
+For a TV, set `SILO_FULLSCREEN=1`. A bare domain uses HTTPS. Type
+`http://` explicitly for an HTTP server. At first connection, an HTTP server
+requires explicit approval for that host and port. Use HTTPS whenever
+possible. The app encrypts preferences with a key stored in Secret Service
+and migrates the former `state.properties` on first successful unlock. When
+secure storage is unavailable, the login screen warns that your session
+will end when you exit. Unlock your keyring and restart to recover saved
+sessions. The app leaves any existing state file untouched in that mode.
+
+To quit without signing in, press B to return to **Connect to Silo** or
+**Accounts and servers**, then choose **Exit Sciopticon**. At the initial server
+screen, B focuses the exit button and A confirms.
+
+**Settings → Accounts and servers** lists saved logins by server. Choose
+**Add account** to sign in as another user, or **Connect to another server**
+to enter a new address. Switching accounts opens the profile picker, where
+protected profiles require their PIN. You can also choose **Accounts** from
+the profile picker without signing out.
+
+From **Switch profile** or the profile picker, choose **Manage profiles**
+to add, edit or remove other household profiles. Enter the primary PIN if
+asked. Child profiles start with a PG limit and require a library selection.
+Changing or removing your current profile sends you back to the picker.
+
+Choose **Use a code** at sign-in to scan a QR code or type the eight-character
+code on another device. Compare the details before approving. Back withdraws
+a pending code on servers that support cancellation. To authorize another
+screen from Linux, open **Settings → Pair a device**. Directory credentials
+use the password form. For OIDC, complete the code flow on the other device.
+If the server recognizes the network identity of this machine, it also
+offers a button to sign in as that user.
+
+**Settings → Experimental → Watch Party** enables rooms on a compatible
+server. The packaged app defaults to off; Gradle's development run defaults
+to on. Choose **Watch Party** on a movie or episode to host with a title,
+or open the profile menu to host, join by code or rejoin a recent party.
+Use **Browse for a title** to stage or suggest another selection. In a party,
+the host or an authorized guest requests play/pause and seeks from the room.
+B or Down opens the party controls. The host can stop playback for everyone
+and return to the lobby, or end the party from there.
+
+When a profile has an audio library, **Audio** appears beside the video
+tabs. Audiobooks use one timeline across all parts. Press Up to choose
+a chapter, set narration speed or a sleep timer, or add, revisit and remove
+bookmarks. Bookmarks stay on this device for the current server and profile.
+
+On Home, a preview follows the focused card. Press Y to change watchlist,
+favorite or watched status, or remove a card from Continue Watching or Next Up.
+In Movies or Shows, press Y for sorting, genre and rating filters, library
+sections and collections. In Search, Y opens matching people. Choose **More**
+on a title with cast credits, collections or a box set to browse related titles.
+On Home, **Explore all** opens the full list at the end of a row.
+
+**Settings → Notifications** opens your profile's inbox and notification
+preferences. **Settings → Connection speed** runs a manual test of your
+media connection. It can transfer up to 1 GB and reports the measurement
+to the server for automatic playback quality. Press B to cancel.
+
+When your server and profile allow Requests, press X in Search or open
+**Requests** in the profile menu. Use Left and Right on the header to
+switch between your requests and title search. Confirm to request a title
+or cancel your own pending request. Servers that support follows also offer
+**Notify me** on other users’ requests.
+
+Use **+ Watchlist** and **+ Favorite** on a title to save it to **For You**.
+Choose the same button again to remove it. Press X on a For You header to
+open your collections. In Calendar, use Left/Right for
+days, Up for filters, and X to jump back to today.
+
+During solo video playback, press Up → Subtitles → Find and manage subtitles.
+Available services depend on the server and profile. Download a matching
+subtitle to the server, sync external subtitles, or request transcription or
+translation. AI work requires confirmation. You can check or cancel jobs
+under **AI jobs**. Use **Reload tracks** to see completed subtitles. Earlier
+and Later adjust timing on the current player in 100 ms steps. Server sync
+and resets affect everyone using that file.
+
+On series detail, choose a season and press Down to select an episode.
+Returning from the player focuses the episode you last played. Up Next
+offers **Play next** and **Keep watching**. When playback finishes, choose
+the next episode or replay the current one. To play successive episodes,
+enable **Play next automatically** under **Up → Playback**. This per-profile
+setting defaults off. During the five-second countdown, move focus to
+cancel automatic playback or press B to return to detail.
+
+## Build
+
+Sciopticon uses Compose Multiplatform Desktop and the shared Kotlin domain and network code from [Silo Android](https://github.com/Silo-Server/silo-android/tree/6e1a13ceb). Use a full JDK 21. Gradle verifies the dependency checksums in `gradle/verification-metadata.xml`.
+
+```bash
+./gradlew :linuxTvApp:run
+./gradlew :linuxTvApp:packageUberJarForCurrentOS
+# Optional Debian package with host playback dependencies (dpkg-dev and fakeroot)
+./gradlew :linuxTvApp:packageDeb
+```
+
+For the **Steam Deck distribution**, use Debian 13 amd64, as in [Forgejo CI](https://zxq.co/howl/sciopticon/src/branch/main/.forgejo/workflows/release.yml):
+
+```bash
+sudo apt install openjdk-21-jdk mpv libsecret-1-0 file python3 curl
+scripts/bundle-player.sh
+./gradlew --dependency-verification=strict :linuxTvApp:packageLinuxTar
+scripts/prepare-release.sh
+python3 rig/test_install.py
+```
+
+The output is `linuxTvApp/build/distributions/sciopticon-<version>-linux-x64.tar.gz`, its SHA-256 and `latest.json`. CI builds and tests the bundle on `main`. Pushing a new `vX.Y.Z` tag matching `VERSION` publishes these files and the installer together. The minimum glibc version depends on the JDK and native libraries in the build environment.
+
+The JAR in `linuxTvApp/build/compose/jars/` and the Debian package in `linuxTvApp/build/compose/binaries/main/deb/` use the host's mpv or VLC. For development, install `libsecret-1-0`, SDL2, mpv and `libvlc5` with `vlc-plugin-base` and `vlc-plugin-video-output`. Windowed and non-composited playback require VLC. The desktop keyring must provide an unlocked Secret Service to remember sessions.
+
+See the [port notes](https://zxq.co/howl/sciopticon/src/branch/main/docs/linux-port.md) and [headless rig](https://zxq.co/howl/sciopticon/src/branch/main/rig/README.md) for architecture, coverage and limitations.
+
+## License and attribution
+
+Sciopticon is an independent fork of the Silo Android TV client, licensed under [AGPL-3.0-or-later](LICENSE). Silo is a trademark of Silo Media L.L.C. See [the trademark policy](TRADEMARK.md) and [third-party notices](THIRD_PARTY_NOTICES.md). The Steam artwork and installer come from the earlier Sciopticon project.
