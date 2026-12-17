@@ -130,7 +130,9 @@ private fun PlayerAttempt(
 ) {
     val engine = remember {
         val native = playerWindow?.let { runCatching { MpvVideoEngine(it) }.getOrNull() }
-        native ?: runCatching { DesktopVideoEngine() }.getOrNull()
+        native ?: runCatching {
+            DesktopVideoEngine(hasRetainedFrame = replacement != null && frame.width > 0)
+        }.getOrNull()
     }
     var activeSession by remember { mutableStateOf(replacement) }
     var proxy by remember { mutableStateOf<StreamProxy?>(null) }

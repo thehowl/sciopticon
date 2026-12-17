@@ -45,7 +45,7 @@ data class VideoTrackChoice(val id: Int, val label: String)
  * TV playback chrome overlay the full-screen video and auto-hide without
  * fighting heavyweight Swing/AWT interop windows.
  */
-class DesktopVideoEngine : VideoEngine {
+class DesktopVideoEngine(private val hasRetainedFrame: Boolean) : VideoEngine {
     override val name = "vlc"
     private var audioOnly = false
     private var needPosterFrame = false
@@ -55,7 +55,8 @@ class DesktopVideoEngine : VideoEngine {
     override val ready get() = when {
         audioOnly -> audioTrack() >= 0
         frameGeneration.value > 0 -> true
-        else -> initialTimeMs > 0 && player.status().state() == State.PAUSED && player.video().track() >= 0
+        else -> (hasRetainedFrame || initialTimeMs > 0) &&
+            player.status().state() == State.PAUSED && player.video().track() >= 0
     }
     override fun decoder() = "vlc"
     val frameGeneration = MutableStateFlow(0L)
@@ -137,7 +138,8 @@ class DesktopVideoEngine : VideoEngine {
     override fun play(url: String, startSeconds: Double, audioOnly: Boolean, startPaused: Boolean): Boolean {
         this.audioOnly = audioOnly
         initialTimeMs = (startSeconds * 1000).toLong()
-        needPosterFrame = startPaused && !audioOnly && initialTimeMs == 0L
+        // Stepping past frame zero on a paused track change can drop the first WebVTT cue.
+        needPosterFrame = startPaused && !audioOnly && initialTimeMs == 0L && !hasRetainedFrame
         val options = buildList {
             if (audioOnly) add(":no-video")
             if (startPaused) add(":start-paused")
