@@ -14,6 +14,7 @@ jobs:
       image: debian:trixie-slim
     env:
       DEBIAN_FRONTEND: noninteractive
+      JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=2
     steps:
       - name: Install build tools and player from Debian
         run: |
@@ -25,7 +26,14 @@ jobs:
       - name: Build and verify the Steam Deck archive
         run: |
           scripts/bundle-player.sh
-          ./gradlew --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process \
+          for limit in cpu.max memory.max; do
+            if test -r "/sys/fs/cgroup/$limit"; then
+              echo "$limit: $(cat "/sys/fs/cgroup/$limit")"
+            fi
+          done
+          ./gradlew --no-daemon --no-watch-fs --max-workers=1 --info \
+            -Dorg.gradle.jvmargs="-Xmx1536m -XX:ActiveProcessorCount=2 -XX:+ExitOnOutOfMemoryError -Dfile.encoding=UTF-8" \
+            -Pkotlin.compiler.execution.strategy=in-process \
             --dependency-verification=strict :shared:desktopTest :linuxTvApp:packageLinuxTar
           scripts/prepare-release.sh
           python3 rig/test_install.py
