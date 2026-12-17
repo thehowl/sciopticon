@@ -32,7 +32,8 @@ import java.security.MessageDigest
 import java.util.HexFormat
 import java.util.UUID
 
-const val SILO_LINUX_VERSION = "0.1.0"
+val SCIOPTICON_VERSION = DesktopDeviceMetadataProvider::class.java.getResourceAsStream("/VERSION")!!
+    .bufferedReader().use { it.readText().trim() }
 
 /** File-backed playback journal replacing the Android Room/SharedPreferences store. */
 class DesktopPlaybackJournalStore(private val file: java.nio.file.Path) : PlaybackJournalStore {
@@ -66,15 +67,15 @@ class DesktopDeviceMetadataProvider(
         }
         val os = System.getProperty("os.name")?.trim().orEmpty().ifBlank { "Linux" }
         val arch = System.getProperty("os.arch")?.trim().orEmpty()
-        val model = listOf("Silo Linux TV", os, arch).filter { it.isNotBlank() }.distinct().joinToString(" ")
+        val model = listOf("Sciopticon", os, arch).filter { it.isNotBlank() }.distinct().joinToString(" ")
         return SiloDeviceMetadata(
             id = deviceId,
             name = model,
             platform = "linux",
-            clientName = "Silo Linux TV",
-            clientVersion = SILO_LINUX_VERSION,
+            clientName = "Sciopticon",
+            clientVersion = SCIOPTICON_VERSION,
             clientBuild = null,
-            clientChannel = "dev",
+            clientChannel = if (System.getProperty("jpackage.app-path") == null) "dev" else "release",
             // This is the TV application ported to Linux, so it keeps the TV
             // server-side profile-client scope while reporting a Linux device.
             clientFamily = "tv",

@@ -14,7 +14,7 @@ mkdir -p "$LOG_DIR" "$DATA_DIR"
 if [[ -z "${SILO_RIG_BINARY:-}" && "${SILO_SKIP_BUILD:-0}" != "1" ]]; then
   "$DIR/with-display.sh" "$DIR/build-app.sh" >/dev/null
 fi
-JAR="$ROOT/linuxTvApp/build/compose/jars/silo-linux-tv-linux-x64-0.1.0.jar"
+JAR="$ROOT/linuxTvApp/build/compose/jars/sciopticon-linux-x64-$(cat "$ROOT/VERSION").jar"
 if [[ -z "${SILO_RIG_BINARY:-}" && ! -f "$JAR" ]]; then
   echo "Build first: $DIR/build-app.sh" >&2
   exit 1
@@ -40,7 +40,7 @@ if [[ -n "${SILO_RIG_BINARY:-}" ]]; then
   command=("$SILO_RIG_BINARY")
 else
   # The JAR can be rebuilt while a previous JVM is still loading classes.
-  RUN_JAR="$LOG_DIR/silo-linux-tv.jar"
+  RUN_JAR="$LOG_DIR/sciopticon.jar"
   cp --reflink=auto "$JAR" "$RUN_JAR.tmp"
   mv "$RUN_JAR.tmp" "$RUN_JAR"
   command=("$JAVA_BIN" -jar "$RUN_JAR")
@@ -63,4 +63,4 @@ nohup env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 \
   SILO_RIG_TRACE="${SILO_RIG_TRACE:-1}" \
   "${command[@]}" >"$LOG" 2>&1 &
 echo $! >"$PID_FILE"
-echo "started Silo Linux TV pid $(cat "$PID_FILE") on display $DISPLAY_NUM (data: $DATA_DIR)"
+echo "started Sciopticon pid $(cat "$PID_FILE") on display $DISPLAY_NUM (data: $DATA_DIR)"

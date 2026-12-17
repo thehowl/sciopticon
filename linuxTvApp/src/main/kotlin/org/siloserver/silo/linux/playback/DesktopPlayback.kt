@@ -4,7 +4,7 @@ import org.siloserver.silo.domain.player.MarkerTimeline
 import org.siloserver.silo.audiobook.buildAudiobookTimeline
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.SiloAppState
-import org.siloserver.silo.linux.platform.SILO_LINUX_VERSION
+import org.siloserver.silo.linux.platform.SCIOPTICON_VERSION
 import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.FileVersion
 import org.siloserver.silo.model.catalog.LeafItemUserData
@@ -130,13 +130,13 @@ private fun desktopPlaybackContext(caps: ClientCodecCapabilities): ClientPlaybac
     )
     return ClientPlaybackContext(
         formFactor = "tv",
-        appVersion = SILO_LINUX_VERSION,
+        appVersion = SCIOPTICON_VERSION,
         appBuild = null,
         appChannel = "dev",
         device = PlaybackDeviceContext(
             platform = "linux",
             osVersion = (System.getProperty("os.name") ?: "Linux") + " " + (System.getProperty("os.version") ?: ""),
-            manufacturer = "Silo",
+            manufacturer = "Sciopticon",
             model = "Linux TV",
             platformDetails = buildMap {
                 put("arch", System.getProperty("os.arch") ?: "unknown")

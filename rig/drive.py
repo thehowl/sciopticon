@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Virtual-controller driver for the Silo Linux TV rig."""
+"""Virtual-controller driver for the Sciopticon rig."""
 from __future__ import annotations
 
 import json

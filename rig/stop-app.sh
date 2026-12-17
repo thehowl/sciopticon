@@ -9,7 +9,7 @@ if [[ -f "$PID_FILE" ]]; then
   is_app() {
     [[ "$pid" =~ ^[0-9]+$ && -r "/proc/$pid/cmdline" ]] || return 1
     if [[ -n "${SILO_RIG_BINARY:-}" && "/proc/$pid/exe" -ef "$SILO_RIG_BINARY" ]]; then return 0; fi
-    grep -Fzxq -- "$LOG_DIR/silo-linux-tv.jar" "/proc/$pid/cmdline"
+    grep -Fzxq -- "$LOG_DIR/sciopticon.jar" "/proc/$pid/cmdline"
   }
   if is_app; then
     kill "$pid" 2>/dev/null || true
@@ -19,6 +19,6 @@ if [[ -f "$PID_FILE" ]]; then
     done
     if is_app; then kill -9 "$pid" 2>/dev/null || true; fi
   fi
-  rm -f "$PID_FILE" "$LOG_DIR/silo-linux-tv.jar"
+  rm -f "$PID_FILE" "$LOG_DIR/sciopticon.jar"
 fi
 echo "app stopped"

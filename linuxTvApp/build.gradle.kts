@@ -31,6 +31,12 @@ dependencies {
     implementation(libs.jna.jpms)
 }
 
+val releaseVersion = rootProject.file("VERSION").readText().trim()
+tasks.processResources {
+    from("assets") { include("icon.png", "logo.png") }
+    from(rootProject.file("VERSION"))
+}
+
 tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
     systemProperty("silo.debug", "true")
 }
@@ -40,17 +46,17 @@ compose.desktop {
         mainClass = "org.siloserver.silo.linux.MainKt"
         nativeDistributions {
             targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Deb)
-            packageName = "silo-linux-tv"
-            packageVersion = "0.1.0"
-            description = "Silo Linux TV client with controller support"
+            packageName = "sciopticon"
+            packageVersion = releaseVersion
+            description = "Sciopticon — a controller-first Linux client for Silo"
             modules("jdk.httpserver", "jdk.unsupported", "jdk.crypto.ec", "java.management", "java.naming", "java.sql")
-            vendor = "Silo Linux TV contributors"
+            vendor = "Sciopticon contributors"
             licenseFile.set(rootProject.file("LICENSE"))
             linux {
                 shortcut = true
                 appCategory = "video"
                 menuGroup = "AudioVideo"
-                iconFile.set(rootProject.file("androidTvApp/src/androidMain/res/mipmap-xxxhdpi/ic_launcher.png"))
+                iconFile.set(project.file("assets/icon.png"))
             }
         }
     }
@@ -61,7 +67,7 @@ tasks.register<Tar>("packageLinuxTar") {
     group = "distribution"
     description = "Archive the Linux launcher and bundled Java runtime for a per-user install."
     dependsOn("createDistributable")
-    val name = "silo-linux-tv"
+    val name = "sciopticon"
     archiveFileName.set("$name-${System.getProperty("os.arch")}.tar.gz")
     compression = Compression.GZIP
     into(name) {

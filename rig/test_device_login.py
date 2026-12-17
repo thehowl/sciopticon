@@ -43,7 +43,7 @@ def scan(jar):
     assert (url.scheme, url.netloc, url.path) == ("http", "127.0.0.1:8091", "/activate")
     code = urllib.parse.parse_qs(url.query)["code"][0]
     lookup = call("device?code=" + urllib.parse.quote(code))
-    assert lookup["device_name"] == "Silo Linux TV" and lookup["status"] == "pending"
+    assert lookup["device_name"] == "Sciopticon" and lookup["status"] == "pending"
     assert code not in rig.read_log() and qr not in rig.read_log()
     print("PASS scanned a valid code from Xvfb without logging it")
     return code

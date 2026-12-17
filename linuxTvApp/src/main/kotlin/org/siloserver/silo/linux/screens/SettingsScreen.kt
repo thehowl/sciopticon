@@ -11,7 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.SiloAppState
-import org.siloserver.silo.linux.platform.SILO_LINUX_VERSION
+import org.siloserver.silo.linux.platform.SCIOPTICON_VERSION
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.server.AccountEntry
@@ -36,7 +36,7 @@ fun SettingsScreen(appState: SiloAppState) {
         TvOption("Back") { appState.back() },
     )
     val hint = listOfNotNull(profile?.name, server?.displayName, server?.url).joinToString("   ·   ") +
-        "\nSilo Linux TV $SILO_LINUX_VERSION    ·    mpv or VLC    ·    Silo playback v3    ·    Gamepad or keyboard"
+        "\nSciopticon $SCIOPTICON_VERSION    ·    mpv or VLC    ·    Silo playback v3    ·    Gamepad or keyboard"
     TvOptionList("Settings", actions, { appState.back() }, hint)
 }
 
@@ -83,7 +83,7 @@ internal fun AccountsScreen(app: SiloAppState, onExit: () -> Unit) {
             add(TvOption("Add account    ·    ${server.displayName}") { open(server, null) })
         }
         add(TvOption("Connect to another server") { app.navigate(AppRoute.ServerSetup) })
-        add(TvOption("Exit Silo", onExit))
+        add(TvOption("Exit Sciopticon", onExit))
         add(TvOption("Back") { app.back() })
     }
     TvOptionList("Accounts and servers", actions, { app.back() },

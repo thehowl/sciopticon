@@ -40,7 +40,7 @@ import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.input.TvInputRegistry
 import org.siloserver.silo.linux.playback.nativePlaybackAvailable
 import org.siloserver.silo.linux.platform.DesktopPaths
-import org.siloserver.silo.linux.platform.SILO_LINUX_VERSION
+import org.siloserver.silo.linux.platform.SCIOPTICON_VERSION
 import org.siloserver.silo.linux.platform.desktopPlatformModule
 import org.siloserver.silo.linux.screens.AccountsScreen
 import org.siloserver.silo.linux.screens.DetailScreen
@@ -74,10 +74,10 @@ import java.awt.event.WindowEvent
 fun main() {
     val paths = DesktopPaths.resolve()
     SiloUserAgent.install(
-        product = "SiloLinuxTV",
-        version = SILO_LINUX_VERSION,
+        product = "Sciopticon",
+        version = SCIOPTICON_VERSION,
         build = null,
-        channel = "dev",
+        channel = if (System.getProperty("jpackage.app-path") == null) "dev" else "release",
     )
     val koinApp = startKoin {
         modules(sharedModules() + desktopPlatformModule(paths))
@@ -126,7 +126,8 @@ fun main() {
         var closing by remember { mutableStateOf(false) }
         Window(
             onCloseRequest = { closing = true },
-            title = "Silo",
+            title = "Sciopticon",
+            icon = androidx.compose.ui.res.painterResource("icon.png"),
             state = windowState,
             undecorated = fullscreen,
             onPreviewKeyEvent = { event -> handleKeyboard(event, inputRegistry) },
@@ -192,7 +193,7 @@ internal fun handleKeyboard(event: KeyEvent, registry: TvInputRegistry): Boolean
 private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?, onExit: () -> Unit) {
     Box(Modifier.fillMaxSize().background(TvColors.Background)) {
         when (val route = appState.route) {
-            AppRoute.Starting -> LoadingView("Starting Silo…")
+            AppRoute.Starting -> LoadingView("Starting Sciopticon…")
             AppRoute.ServerSetup -> ServerSetupScreen(appState, onExit)
             is AppRoute.Login -> LoginScreen(appState, route.serverUrl)
             AppRoute.SetupAdmin -> SetupAdminScreen(appState)

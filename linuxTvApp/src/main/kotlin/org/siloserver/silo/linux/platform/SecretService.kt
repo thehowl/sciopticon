@@ -54,7 +54,7 @@ fun preferencesKey(file: Path): SecretKey? = try {
                 val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
                 val encoded = Base64.getEncoder().encodeToString(key.encoded)
                 val saved = service.secret_password_store_sync(
-                    schema, null, "Silo Linux TV", encoded, null, null, "store", id, null,
+                    schema, null, "Sciopticon", encoded, null, null, "store", id, null,
                 )
                 key.takeIf { saved != 0 }
             }

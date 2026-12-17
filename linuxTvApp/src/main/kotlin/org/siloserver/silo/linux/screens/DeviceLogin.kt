@@ -45,7 +45,7 @@ import java.net.URI
 @Composable
 internal fun CodeSignIn(app: SiloAppState, serverUrl: String, onBack: () -> Unit) {
     val machine = remember(serverUrl) {
-        DeviceSignInMachine(app.deviceLogin, serverUrl, "Silo Linux TV", "linux")
+        DeviceSignInMachine(app.deviceLogin, serverUrl, "Sciopticon", "linux")
     }
     val state by machine.state.collectAsState()
     var retry by remember { mutableStateOf(0) }
@@ -102,7 +102,7 @@ internal fun CodeSignIn(app: SiloAppState, serverUrl: String, onBack: () -> Unit
         is DeviceSignInState.Unreachable -> "Can't reach the server. Retrying…"
         is DeviceSignInState.TooManyRequests -> "Too many attempts. Retrying…"
         DeviceSignInState.NoDeviceSignIn -> "This server does not support sign-in codes."
-        DeviceSignInState.UpdateRequired -> "Update Silo or the server to sign in with a code."
+        DeviceSignInState.UpdateRequired -> "Update Sciopticon or the server to sign in with a code."
         DeviceSignInState.Failed -> "Couldn't get a sign-in code."
     }
     val saving = state is DeviceSignInState.Approved && !failed

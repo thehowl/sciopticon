@@ -46,7 +46,7 @@ import org.siloserver.silo.linux.playback.resumeSeconds
 import org.siloserver.silo.linux.ui.BackdropCard
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.RemoteImage
-import org.siloserver.silo.linux.ui.SiloWordmark
+import org.siloserver.silo.linux.ui.SciopticonLogo
 import org.siloserver.silo.linux.ui.TvActionButton
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvPillButton
@@ -446,7 +446,7 @@ private fun DetailHero(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                SiloWordmark(dimmed = true)
+                SciopticonLogo(dimmed = true)
                 Text(
                     "B  Back",
                     color = TvColors.SecondaryText,

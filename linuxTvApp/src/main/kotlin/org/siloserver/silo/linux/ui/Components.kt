@@ -8,7 +8,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,25 +59,12 @@ import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 
 @Composable
-fun SiloWordmark(modifier: Modifier = Modifier, dimmed: Boolean = false) {
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier
-                .size(22.dp)
-                .background(if (dimmed) TvColors.SecondaryText else TvColors.OnSurface, RoundedCornerShape(4.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("S", color = TvColors.Background, fontSize = 14.sp, fontWeight = FontWeight.Black)
-        }
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = "SILO",
-            color = if (dimmed) TvColors.SecondaryText else TvColors.OnSurface,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = 3.sp,
-        )
-    }
+fun SciopticonLogo(modifier: Modifier = Modifier, dimmed: Boolean = false) {
+    Image(
+        painterResource("logo.png"), "Sciopticon",
+        modifier.size(126.dp, 42.dp),
+        alpha = if (dimmed) 0.72f else 1f,
+    )
 }
 
 @Composable
@@ -381,6 +371,7 @@ fun TvTextEntry(
     onSubmit: (String) -> Unit,
     onCancel: () -> Unit,
 ) {
+    val steam = !System.getenv("SteamGameId").isNullOrEmpty() || !System.getenv("SteamAppId").isNullOrEmpty()
     var field by remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
     RegisterTvInput(priority = 100, textEntry = true) { action ->
         when (action) {
@@ -421,7 +412,20 @@ fun TvTextEntry(
                 contentAlignment = Alignment.CenterStart,
             ) {
                 val focus = remember { FocusRequester() }
-                LaunchedEffect(focus) { focus.requestFocus() }
+                LaunchedEffect(focus) {
+                    focus.requestFocus()
+                    // Ask once per edit, never when the overlay returns window focus.
+                    if (steam && System.getenv("SCIOPTICON_STEAM_KEYBOARD") != "0") {
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                ProcessBuilder("xdg-open", "steam://open/keyboard")
+                                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                                    .start()
+                            }
+                        }
+                    }
+                }
                 BasicTextField(
                     value = field,
                     onValueChange = { next ->
@@ -441,7 +445,7 @@ fun TvTextEntry(
             }
             Spacer(Modifier.height(14.dp))
             Text(
-                text = if (!System.getenv("SteamGameId").isNullOrEmpty()) {
+                text = if (steam) {
                     "Steam + X   Keyboard     ·     A   Done     ·     B   Cancel"
                 } else {
                     "Enter or A   Done     ·     Esc or B   Cancel"

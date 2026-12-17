@@ -66,7 +66,7 @@ import org.siloserver.silo.linux.ui.BackdropCard
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.PosterCard
 import org.siloserver.silo.linux.ui.RemoteImage
-import org.siloserver.silo.linux.ui.SiloWordmark
+import org.siloserver.silo.linux.ui.SciopticonLogo
 import org.siloserver.silo.linux.ui.TvActionButton
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvTextEntry
@@ -123,7 +123,7 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
         if (requestsEnabled) add("Requests")
         if (partyEnabled) add("Watch Party")
         add("Sign out")
-        add("Exit Silo")
+        add("Exit Sciopticon")
     }
     val activeProfile = appState.activeProfile
 
@@ -229,7 +229,7 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
                 .padding(horizontal = 44.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SiloWordmark(dimmed = !topFocused)
+            SciopticonLogo(dimmed = !topFocused)
             Spacer(Modifier.width(34.dp))
             topItems.forEachIndexed { index, item ->
                 if (item is TopItem.Profile) {

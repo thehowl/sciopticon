@@ -319,7 +319,7 @@ private fun PlayerAttempt(
     LaunchedEffect(Unit) {
         val video = engine
         if (video == null) {
-            fail("Install libvlc with video plugins, or use fullscreen with mpv on a composited display.")
+            fail("No video player could start. Use the full Sciopticon bundle in fullscreen on Gaming Mode or a composited desktop.")
             return@LaunchedEffect
         }
         appState.awaitPlaybackStop()
@@ -637,7 +637,7 @@ private fun PlayerLayer(owner: Window?, content: @Composable BoxScope.() -> Unit
         create = {
             ComposeDialog(owner, Dialog.ModalityType.MODELESS).apply {
                 if (!System.getenv("GAMESCOPE_WAYLAND_DISPLAY").isNullOrEmpty()) type = Window.Type.POPUP
-                title = "Silo playback"
+                title = "Sciopticon playback"
                 isUndecorated = true
                 isTransparent = true
                 isResizable = false

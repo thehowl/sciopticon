@@ -50,6 +50,8 @@ def run(cmd: list[str], env: dict | None = None, check_code: bool = True) -> sub
 def rig_env(**extra: str) -> dict:
     env = os.environ.copy()
     env.pop("SILO_RIG_PASSWORD", None)
+    if not os.environ.get("RIG_GAMESCOPE") or not (DATA / "xdg-open").is_file():
+        env["SCIOPTICON_STEAM_KEYBOARD"] = "0"
     env.update({
         "RIG_LOG_DIR": str(LOGS),
         "SILO_RIG_STATE": str(STATE),
@@ -156,8 +158,8 @@ def enter_text(text: str) -> None:
         target = d.get_input_focus().focus
         frame = target.query_tree().parent
         pid = frame.get_full_property(d.intern_atom("_NET_WM_PID"), Xatom.CARDINAL)
-        if frame.get_wm_name() != "Silo" or not pid or pid.value[0] != int((LOGS / "app.pid").read_text()):
-            raise RuntimeError("The rig's Silo window does not have keyboard focus")
+        if frame.get_wm_name() != "Sciopticon" or not pid or pid.value[0] != int((LOGS / "app.pid").read_text()):
+            raise RuntimeError("The rig's Sciopticon window does not have keyboard focus")
         for symbol in [*map(ord, text), XK.XK_Return]:
             key = next(((code, level) for code, level in d.keysym_to_keycodes(symbol) if level < 2), None)
             if key is None:
@@ -262,7 +264,7 @@ def check_window_close(session: str, position_ms: int) -> None:
     from Xlib.protocol import event
 
     with closing(display.Display(DISPLAY)) as d:
-        window, = [w for w in d.screen().root.query_tree().children if w.get_wm_name() == "Silo"]
+        window, = [w for w in d.screen().root.query_tree().children if w.get_wm_name() == "Sciopticon"]
         window.send_event(event.ClientMessage(
             window=window, client_type=d.intern_atom("WM_PROTOCOLS"),
             data=(32, [d.intern_atom("WM_DELETE_WINDOW"), X.CurrentTime, 0, 0, 0]),
@@ -381,7 +383,7 @@ def main() -> int:
         check(False, "Home rows load", str(exc))
     wait_screen(0.8)
     home = shot("03-home")
-    window = run(["xwininfo", "-display", DISPLAY, "-name", "Silo"]).stdout
+    window = run(["xwininfo", "-display", DISPLAY, "-name", "Sciopticon"]).stdout
     dimensions = run(["identify", "-format", "%w %h", str(home)]).stdout.split()
     check(re.findall(r"(?:Width|Height): (\d+)", window) == dimensions,
           "fullscreen window matches the display (" + "×".join(dimensions) + ")")
@@ -786,7 +788,7 @@ def main() -> int:
     for _ in range(3):
         drive.action("Down")
     drive.tap("A")
-    check_exited("Exit Silo closes the app from the controller")
+    check_exited("Exit Sciopticon closes the app from the controller")
     stop_app()
 
     second_log = APP_LOG.read_text(errors="replace") if APP_LOG.exists() else ""

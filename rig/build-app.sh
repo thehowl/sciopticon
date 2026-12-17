@@ -32,7 +32,7 @@ export JAVA_HOME="$JDK"
 cd "$ROOT"
 ./gradlew :linuxTvApp:packageUberJarForCurrentOS \
   --console=plain "$@"
-JAR="$ROOT/linuxTvApp/build/compose/jars/silo-linux-tv-linux-x64-0.1.0.jar"
+JAR="$ROOT/linuxTvApp/build/compose/jars/sciopticon-linux-x64-$(cat "$ROOT/VERSION").jar"
 if [[ ! -f "$JAR" ]]; then
   echo "Expected app jar missing: $JAR" >&2
   exit 1

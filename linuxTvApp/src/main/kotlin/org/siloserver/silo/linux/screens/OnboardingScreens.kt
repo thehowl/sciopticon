@@ -45,7 +45,7 @@ import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.RemoteImage
-import org.siloserver.silo.linux.ui.SiloWordmark
+import org.siloserver.silo.linux.ui.SciopticonLogo
 import org.siloserver.silo.linux.ui.TvActionButton
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvTextEntry
@@ -74,7 +74,7 @@ internal fun OnboardingScaffold(
     Box(
         modifier = Modifier.fillMaxSize().background(TvColors.Background).padding(horizontal = 64.dp, vertical = 42.dp),
     ) {
-        SiloWordmark(modifier = Modifier.align(Alignment.TopStart))
+        SciopticonLogo(modifier = Modifier.align(Alignment.TopStart))
         Column(
             modifier = Modifier.align(Alignment.Center).width(780.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -253,7 +253,7 @@ fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
         ) {
             Text(
                 "This server uses HTTP. Other people on the network could see your password and playback activity. " +
-                    "Use HTTPS if possible. Silo will remember your choice for this address and port.",
+                    "Use HTTPS if possible. Sciopticon will remember your choice for this address and port.",
                 color = TvColors.SecondaryText,
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center,
@@ -263,7 +263,7 @@ fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
         return
     }
 
-    val buttons = listOf("Edit address", "Connect", "Exit Silo")
+    val buttons = listOf("Edit address", "Connect", "Exit Sciopticon")
     fun activate(index: Int) {
         if (loading) return
         focused = index
@@ -621,7 +621,7 @@ fun ProfilesScreen(appState: SiloAppState) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SiloWordmark()
+            SciopticonLogo()
             Text(
                 text = appState.serverRegistry.activeEntry.value?.displayName ?: "",
                 color = TvColors.SecondaryText,

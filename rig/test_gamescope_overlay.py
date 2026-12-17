@@ -32,9 +32,15 @@ def exercise(d):
         raise TimeoutError(f"Gamescope did not give app {target} input focus")
 
     os.environ["SteamGameId"] = str(game)
+    # Never open Steam on the host. Record requests on our private display.
+    opener = rig.DATA / "xdg-open"
+    opener.write_text('#!/bin/sh\necho "$@" >> "$SILO_DATA_DIR/keyboard-requests"\n')
+    opener.chmod(0o700)
+    os.environ["PATH"] = str(rig.DATA) + os.pathsep + os.environ["PATH"]
+    os.environ["SCIOPTICON_STEAM_KEYBOARD"] = "1"
     drive.reset_pad()
     rig.start_app("http://127.0.0.1:80")
-    win, = [w for w in root.query_tree().children if w.get_wm_name() == "Silo"]
+    win, = [w for w in root.query_tree().children if w.get_wm_name() == "Sciopticon"]
     prop(win, "STEAM_GAME", game)
     prop(root, "GAMESCOPECTRL_BASELAYER_APPID", game)
     prop(root, "GAMESCOPECTRL_BASELAYER_WINDOW", win.id)
@@ -62,11 +68,13 @@ def exercise(d):
     rig.enter_text("91")
     overlay.destroy()
     wait_focus(game)
-    # Mode 1 takes keyboard focus too. Silo must wait for the overlay to close.
+    # Mode 1 takes keyboard focus too. Sciopticon must wait for the overlay to close.
     overlay = open_overlay(1)
     assert d.get_input_focus().focus == overlay, "The game took focus from Steam"
     overlay.destroy()
     wait_focus(game)
+    assert (rig.DATA / "keyboard-requests").read_text().splitlines() == ["steam://open/keyboard"]
+    print("PASS one Steam keyboard request for the entire edit, including overlay focus changes")
     assert "http-approval-required" not in read_log()
     drive.tap("A", .4)
     wait_log("http-approval-required")
@@ -80,7 +88,7 @@ def exercise(d):
     wait_log("back:ServerSetup")
     drive.tap("B", .35)
     drive.tap("A")
-    rig.check_exited("Exit Silo closes the app before sign-in")
+    rig.check_exited("Exit Sciopticon closes the app before sign-in")
 
 
 if __name__ == "__main__":
