@@ -1,0 +1,36 @@
+name: Linux bundle
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  package:
+    runs-on: hetzner
+    timeout-minutes: 45
+    container:
+      image: debian:trixie-slim
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Install build tools and player from Debian
+        run: |
+          apt-get -o Acquire::Retries=3 update
+          apt-get install -y --no-install-recommends git ca-certificates curl nodejs python3 openjdk-21-jdk mpv libsecret-1-0 file
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and verify the Steam Deck archive
+        run: |
+          scripts/bundle-player.sh
+          ./gradlew --no-daemon --max-workers=2 --dependency-verification=strict :linuxTvApp:packageLinuxTar
+          scripts/prepare-release.sh
+          python3 rig/test_install.py
+      - name: Publish the verified release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          FORGEJO_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: scripts/publish-release.sh
