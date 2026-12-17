@@ -365,7 +365,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
 
     var options by remember { mutableStateOf<EpisodeListItem?>(null) }
     if (titleOptions && item != null) {
-        TitleOptions(appState, item, libraryId, seasons.getOrNull(seasonIndex), related, similar,
+        TitleOptions(appState, item, libraryId, seasons.getOrNull(seasonIndex), episodes, related, similar,
             onChanged = { titleOptions = false; reload++ }, onBack = { titleOptions = false })
         return
     }

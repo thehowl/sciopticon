@@ -32,6 +32,8 @@ import org.siloserver.silo.linux.ui.TvPillButton
 import org.siloserver.silo.model.catalog.CatalogFiltersResponse
 import org.siloserver.silo.model.section.LibraryCollection
 import org.siloserver.silo.model.section.ResolvedSection
+import org.siloserver.silo.model.shuffle.ShuffleScopeKind
+import org.siloserver.silo.model.shuffle.isShuffleLibraryType
 import org.siloserver.silo.network.ApiResult
 
 @Composable
@@ -59,12 +61,15 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     }
     val genres = listOf<String?>(null) + facets.genres
     val ratings = listOf<String?>(null) + facets.contentRatings
+    val shuffle = rememberShuffle(app)
+    val canShuffle = isShuffleLibraryType(library.type) && shuffle.supports(ShuffleScopeKind.LIBRARY)
     val labels = buildList {
         add("Sort    ${filter.sort.label}")
         add("Genre    ${filter.genre ?: "All"}")
         add("Rating    ${filter.rating ?: "All"}")
         add("Show results")
         add("Reset filters")
+        if (canShuffle) add("Shuffle entire library")
         sections.forEach { add("Section    ${it.title}") }
         collections.forEach { add("Collection    ${it.name}") }
         if (error != null) add("Retry")
@@ -84,14 +89,21 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         app.back()
     }
     fun select(i: Int) {
+        if (shuffle.starting) return
         route.focus = i
         when (i) {
             0, 1, 2 -> step(i, 1)
             3 -> finish()
             4 -> finish(LibraryFilter())
             else -> {
-                val section = sections.getOrNull(i - 5)
-                val collection = collections.getOrNull(i - 5 - sections.size)
+                if (i == 5 && canShuffle) {
+                    app.saveLibraryFilter(library.id, filter)
+                    shuffle.play(ShuffleScopeKind.LIBRARY, library.id.toString(), library.id)
+                    return
+                }
+                val offset = if (canShuffle) 6 else 5
+                val section = sections.getOrNull(i - offset)
+                val collection = collections.getOrNull(i - offset - sections.size)
                 if (section != null || collection != null) app.saveLibraryFilter(library.id, filter)
                 when {
                     section != null -> app.navigate(AppRoute.Shelf.Section(section.id, section.title, library.id))
@@ -116,7 +128,8 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     Column(Modifier.fillMaxSize().padding(horizontal = 100.dp, vertical = 38.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(library.name, color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall)
         PromptText("{Left}{Right} Change filter      {Select} Choose      {Back} Apply and go back", color = TvColors.SecondaryText)
-        error?.let { Text(it, color = TvColors.Error) }
+        if (shuffle.starting) Text("Starting shuffle…", color = TvColors.OnSurface)
+        (shuffle.error ?: error)?.let { Text(it, color = TvColors.Error) }
         LazyColumn(state = scroll, contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(labels) { i, label ->
                 TvPillButton(label, focused = selected == i, onClick = { select(i) }, modifier = Modifier.fillMaxWidth())

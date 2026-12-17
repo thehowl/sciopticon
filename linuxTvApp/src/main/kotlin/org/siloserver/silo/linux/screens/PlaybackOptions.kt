@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
@@ -181,7 +182,7 @@ internal fun PlaybackOptions(
             }
             if (chapters.isNotEmpty()) add(Choice("Chapters", detail = chapters.size.toString()) { open("Chapters", currentChapter) })
             add(Choice("Media info") { open("Media info") })
-            if (session.episode != null && remote != null) {
+            if ((session.episode != null || (app.route as? AppRoute.Player)?.shuffle != null) && remote != null) {
                 val detail = when {
                     app.viewing.busy -> "Saving…"
                     app.viewing.error != null -> "Check playback settings"

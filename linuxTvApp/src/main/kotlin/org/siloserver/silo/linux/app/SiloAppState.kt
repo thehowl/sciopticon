@@ -117,6 +117,7 @@ sealed interface AppRoute {
         val titleHint: String? = null,
         val series: Boolean = false,
         val party: WatchPartyPlaybackContext? = null,
+        val shuffle: org.siloserver.silo.playback.ShufflePlayback? = null,
     ) : AppRoute
     data class Party(val item: WatchPartyItem? = null) : AppRoute
     data object Experimental : AppRoute
@@ -161,6 +162,7 @@ class SiloAppState(
 ) {
     val preferences: org.siloserver.silo.network.DesktopPreferences = koin.get()
     internal val viewing = ViewingSettings(this, koin.get())
+    internal val shuffles: org.siloserver.silo.model.feature.ShuffleFeatureStore = koin.get()
     val cleartextConsent: DesktopCleartextConsent = koin.get()
     val authRepository: AuthRepository = koin.get()
     val externalSignIn: ExternalSignInRepository = koin.get()
@@ -503,6 +505,7 @@ class SiloAppState(
         route = AppRoute.Shell
         trace("shell:entered:" + tab.name)
         viewing.load()
+        scope.launch { shuffles.refresh() }
         parties.refresh()
         registerHomeViewIfNeeded()
         scope.launch {
@@ -641,6 +644,7 @@ class SiloAppState(
         pendingPinProfile = null
         requestsFeature.reset()
         viewing.clear()
+        shuffles.reset()
         parties.reset()
         homeViewModel?.viewModelScope?.cancel()
         homeViewModel = null

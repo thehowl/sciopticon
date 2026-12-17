@@ -62,7 +62,7 @@ python3 rig/test_server_features.py
 # These suites each start a new disposable server. Use the same binary,
 # display and muted playback setup as above. Run them one at a time.
 python3 rig/test_accounts.py  # invitations and temporary passwords
-python3 rig/test_titles.py    # watched status, grouped encodes, collections
+python3 rig/test_titles.py    # watched status, grouped encodes, collections, shuffle
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
 
 # Optional: SDL3 physical and Steam virtual gamepad icons, hotplug, overlay focus and mixed entry (python3-evdev, libXtst, xprop).

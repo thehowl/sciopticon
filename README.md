@@ -189,6 +189,12 @@ or remove it. In **For You**, open collections from the list header. The
 options shortcut lets you rename or delete your own manual collections.
 Deleting a collection keeps the titles in your library.
 
+On servers that offer **Shuffle**, start a series or season from title
+options. Library options can shuffle the entire library, including titles
+outside your filters. To shuffle a collection, open it and use the options
+shortcut. Open **Up Next** to see the next pick, ask Silo for another one
+or stop shuffling. A collection with just one playable item ends after it.
+
 **Settings → Notifications** opens your profile's inbox and notification
 preferences. **Settings → Connection speed** runs a manual test of your
 media connection. It can transfer up to 1 GB and reports the measurement

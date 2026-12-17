@@ -33,6 +33,7 @@ internal fun TvOptionList(
     hint: String = "{Select} Select     {Back} Back",
     error: String? = null,
     busy: Boolean = false,
+    busyLabel: String = "Saving…",
 ) {
     var position by remember { mutableStateOf(0) }
     val focused = position.coerceIn(0, items.lastIndex.coerceAtLeast(0))
@@ -60,7 +61,7 @@ internal fun TvOptionList(
     ) {
         Text(title, color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        PromptText(if (busy) "Saving…" else hint, color = TvColors.SecondaryText,
+        PromptText(if (busy) busyLabel else hint, color = TvColors.SecondaryText,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         error?.let { Text(it, color = TvColors.Error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         LazyColumn(state = scroll, contentPadding = PaddingValues(vertical = 8.dp),

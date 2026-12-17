@@ -153,6 +153,9 @@ Added desktop platform actuals/sources:
     collections can be created, renamed or deleted in For You. Renames
     and deletes use the server's edit token. The version picker groups
     files by edition and pins the chosen file through playback replans.
+  - Shuffle is gated by the server's advertised scopes. The player keeps
+    the same shuffle across picks and playback changes and releases it on
+    exit. The server chooses the next title and handles Pick another.
 - **Playback**
   - Opt-in SiloCast v2 receiver for Android Remote Control during solo video.
     It advertises via mDNS on the local network and requires local approval

@@ -15,11 +15,14 @@ import org.siloserver.silo.linux.playback.resumeSeconds
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.catalog.BrowseItem
+import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.catalog.Season
 import org.siloserver.silo.model.catalog.isSpecialsForDisplay
 import org.siloserver.silo.model.catalog.normalizedEditionKey
 import org.siloserver.silo.model.catalog.playbackEditions
+import org.siloserver.silo.model.shuffle.ShuffleScopeKind
+import org.siloserver.silo.model.shuffle.canShuffleSeason
 import org.siloserver.silo.network.ApiResult
 
 private data class WatchedChange(val id: String, val name: String, val watched: Boolean) {
@@ -32,6 +35,7 @@ internal fun TitleOptions(
     item: ItemDetail,
     libraryId: Int?,
     season: Season?,
+    episodes: List<EpisodeListItem>,
     related: List<ShelfLink>,
     similar: List<BrowseItem>,
     onChanged: () -> Unit,
@@ -77,6 +81,7 @@ internal fun TitleOptions(
         return
     }
 
+    val shuffle = rememberShuffle(app)
     val actions = buildList {
         fun watched(id: String, name: String, played: Boolean?) {
             val choice = WatchedChange(id, name, played != true)
@@ -88,6 +93,12 @@ internal fun TitleOptions(
             watched(season.contentId, name, season.userData?.played)
         }
         if (item.type != "series") add(TvOption("Play a version") { versions = true })
+        if (item.type == "series" && shuffle.supports(ShuffleScopeKind.SERIES)) {
+            add(TvOption("Shuffle series") { shuffle.play(ShuffleScopeKind.SERIES, item.contentId, libraryId) })
+        }
+        if (season != null && shuffle.supports(ShuffleScopeKind.SEASON) && canShuffleSeason(episodes)) {
+            add(TvOption("Shuffle season ${season.seasonNumber}") { shuffle.play(ShuffleScopeKind.SEASON, season.contentId, libraryId) })
+        }
         if (item.type != "episode") add(TvOption("My collections") { collections = true })
         if (related.isNotEmpty()) add(TvOption("Crew and collections") {
             app.navigate(AppRoute.Links(item.title, cards = related))
@@ -98,7 +109,7 @@ internal fun TitleOptions(
         add(TvOption("Back", onBack))
     }
     LaunchedEffect(Unit) { app.trace("title-options:${item.type}:played=${item.userData?.played == true}") }
-    TvOptionList(item.title, actions, onBack)
+    TvOptionList(item.title, actions, onBack, error = shuffle.error, busy = shuffle.starting, busyLabel = "Starting shuffle…")
 }
 
 @Composable

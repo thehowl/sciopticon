@@ -81,7 +81,8 @@ import org.siloserver.silo.linux.ui.MediaIcon
 import org.siloserver.silo.linux.ui.TvActionButton
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
-import org.siloserver.silo.model.catalog.EpisodeListItem
+import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.playback.ShufflePlayback
 import org.siloserver.silo.model.playback.PlaybackDelivery
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
 import uk.co.caprica.vlcj.player.base.State
@@ -142,6 +143,14 @@ internal fun PlayerScreen(appState: SiloAppState, route: AppRoute.Player, player
     }
 }
 
+private data class Upcoming(val contentId: String, val label: String, val title: String)
+
+private fun ShufflePlayback.upcoming(contentId: String) = nextPickAfter(contentId)?.let {
+    val label = if (it.isEpisode) "${it.seriesTitle.orEmpty()}   S${it.seasonNumber} · E${it.episodeNumber}   ${it.title}"
+        else it.title
+    Upcoming(it.contentId, label, it.title)
+}
+
 @Composable
 private fun PlayerAttempt(
     appState: SiloAppState,
@@ -175,7 +184,9 @@ private fun PlayerAttempt(
     var durationMs by remember { mutableStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
     var ended by remember { mutableStateOf(false) }
-    var next by remember { mutableStateOf<EpisodeListItem?>(null) }
+    val shuffle = route.shuffle
+    var shuffling by remember { mutableStateOf(false) }
+    var next by remember { mutableStateOf<Upcoming?>(null) }
     var showNext by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var controlsTick by remember { mutableStateOf(0) }
@@ -500,9 +511,17 @@ private fun PlayerAttempt(
 
     LaunchedEffect(activeSession?.sessionId) {
         if (party != null) return@LaunchedEffect
-        val episode = activeSession?.episode ?: return@LaunchedEffect
-        next = appState.catalogRepository.nextEpisode(episode, route.libraryId)
-        next?.let { appState.trace("next-ready:season=${it.seasonNumber}:episode=${it.episodeNumber}") }
+        val current = activeSession ?: return@LaunchedEffect
+        if (shuffle != null) {
+            next = shuffle.upcoming(current.contentId)
+            appState.trace("shuffle-ready:next=${next != null}")
+        } else if (current.episode != null) {
+            next = appState.catalogRepository.nextEpisode(current.episode, route.libraryId)?.let {
+                appState.trace("next-ready:season=${it.seasonNumber}:episode=${it.episodeNumber}")
+                val code = "S${it.seasonNumber} · E${it.episodeNumber}"
+                Upcoming(it.contentId, "$code   ${it.title.orEmpty()}", it.title ?: code)
+            }
+        }
     }
 
     LaunchedEffect(activeSession?.sessionId, stopped) {
@@ -626,13 +645,34 @@ private fun PlayerAttempt(
     }
 
     val session = activeSession
-    fun playNext(episode: EpisodeListItem) {
-        appState.replace(AppRoute.Player(
-            contentId = episode.contentId,
-            libraryId = route.libraryId,
-            startPosition = 0.0,
-            titleHint = session?.title,
-        ))
+    fun updateShuffle(advance: Boolean) {
+        if (shuffle == null || session == null || shuffling) return
+        shuffling = true
+        scope.launch {
+            val result = if (advance) shuffle.advance(session.contentId) else shuffle.pickAnother()
+            shuffling = false
+            when {
+                result !is ApiResult.Success -> {
+                    if (shuffle.exhausted) next = null
+                    notice = if (shuffle.exhausted) "Nothing else can play." else "Couldn't update shuffle. Try again."
+                }
+                advance -> {
+                    val pick = result.data.current
+                    appState.trace("shuffle-advanced")
+                    appState.replace(AppRoute.Player(pick.contentId, route.libraryId, startPosition = 0.0,
+                        titleHint = pick.title, shuffle = shuffle))
+                }
+                else -> {
+                    next = shuffle.upcoming(session.contentId)
+                    appState.trace("shuffle-picked")
+                }
+            }
+        }
+    }
+    fun playNext() {
+        val pick = next ?: return
+        if (shuffle != null) updateShuffle(true)
+        else appState.replace(AppRoute.Player(pick.contentId, route.libraryId, startPosition = 0.0, titleHint = session?.title))
     }
     fun setDelay(delta: Long) {
         if (session == null || engine == null) return
@@ -649,9 +689,9 @@ private fun PlayerAttempt(
         DisposableEffect(remote, session) {
             remote.player = RemotePlayer(
                 remote, engine, VideoChoices(session, engine),
-                isPlaying = { isPlaying }, busy = { options || stopped || gesture != null }, changing = { changing },
+                isPlaying = { isPlaying }, busy = { options || stopped || shuffling || gesture != null }, changing = { changing },
                 positionMs = { positionMs }, durationMs = { durationMs }, delayMs = { subtitleDelayMs },
-                next = { next }, toggle = ::togglePlayback,
+                nextTitle = { next?.title }, toggle = ::togglePlayback,
                 seek = { seekBy(it - positionMs) }, stop = ::back, playNext = ::playNext, delay = ::setDelay,
                 replan = { quality, tracks -> replacePlan(session, quality, tracks) },
             )
@@ -714,8 +754,12 @@ private fun PlayerAttempt(
                     autoplay = autoplay,
                     next = next,
                     onNext = ::playNext,
+                    shuffle = shuffle?.scopeLabel?.text { season -> "Season ${season ?: ""}" },
+                    shuffling = shuffling,
+                    onPick = { updateShuffle(false) },
+                    onStop = { appState.back() },
                     onReplay = {
-                        restart(AppRoute.Player(session.contentId, route.libraryId, route.fileId, 0.0, session.title), false)
+                        restart(AppRoute.Player(session.contentId, route.libraryId, route.fileId, 0.0, session.title, shuffle = shuffle), false)
                     },
                     onDismiss = {
                         if (ended) appState.back() else {
@@ -780,17 +824,21 @@ private fun PlaybackChoices(
     session: DesktopPlaybackSession,
     ended: Boolean,
     autoplay: Boolean,
-    next: EpisodeListItem?,
-    onNext: (EpisodeListItem) -> Unit,
+    next: Upcoming?,
+    onNext: () -> Unit,
+    shuffle: String?,
+    shuffling: Boolean,
+    onPick: () -> Unit,
+    onStop: () -> Unit,
     onReplay: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var index by remember(ended, next) { mutableStateOf(0) }
-    var countdown by remember(ended, next) { mutableStateOf(if (ended && autoplay && next != null) 5 else 0) }
+    var index by remember(ended, next != null) { mutableStateOf(0) }
+    var countdown by remember(ended) { mutableStateOf(if (ended && autoplay && next != null) 5 else 0) }
     LaunchedEffect(ended, next, autoplay) {
         while (countdown > 0) {
             delay(1000)
-            if (countdown > 0 && --countdown == 0 && next != null) onNext(next)
+            if (countdown > 0 && --countdown == 0 && next != null) onNext()
         }
     }
     val first = when {
@@ -803,10 +851,14 @@ private fun PlaybackChoices(
         next != null -> "Replay"
         else -> "Back"
     }
+    val canShuffle = shuffle != null && next != null
     fun choose(i: Int) {
+        if (shuffling) return
         countdown = 0
         when {
-            i == 0 && next != null -> onNext(next)
+            i == 0 && next != null -> onNext()
+            i == 2 && canShuffle -> onPick()
+            i == 3 && canShuffle -> onStop()
             ended && (i == 0 || next != null) -> onReplay()
             else -> onDismiss()
         }
@@ -814,8 +866,8 @@ private fun PlaybackChoices(
     RegisterTvInput(priority = 10) { action ->
         countdown = 0
         when (action) {
-            TvAction.Left, TvAction.Up -> index = 0
-            TvAction.Right, TvAction.Down -> index = 1
+            TvAction.Left, TvAction.Up -> index = (index - 1).coerceAtLeast(0)
+            TvAction.Right, TvAction.Down -> index = (index + 1).coerceAtMost(if (canShuffle) 3 else 1)
             TvAction.Select -> choose(index)
             TvAction.Back, TvAction.Options, TvAction.Menu -> onDismiss()
             else -> Unit
@@ -829,13 +881,17 @@ private fun PlaybackChoices(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                if (next != null) "Up next   /   ${session.title}" else "Finished",
+                when {
+                    shuffling -> "Updating shuffle…"
+                    shuffle != null -> "Shuffling   /   $shuffle"
+                    next != null -> "Up next   /   ${session.title}"
+                    else -> "Finished"
+                },
                 color = TvColors.SecondaryText,
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(
-                if (next != null) "S${next.seasonNumber} · E${next.episodeNumber}   ${next.title.orEmpty()}"
-                else session.subtitle ?: session.title,
+                next?.label ?: session.subtitle ?: session.title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 color = Color.White,
@@ -845,6 +901,10 @@ private fun PlaybackChoices(
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 TvActionButton(first, focused = index == 0) { choose(0) }
                 TvActionButton(second, focused = index == 1) { choose(1) }
+                if (canShuffle) {
+                    TvActionButton("Pick another", focused = index == 2) { choose(2) }
+                    TvActionButton("Stop shuffling", focused = index == 3) { choose(3) }
+                }
             }
         }
     }

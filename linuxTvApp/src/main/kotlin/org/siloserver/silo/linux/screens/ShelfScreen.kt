@@ -39,6 +39,7 @@ import org.siloserver.silo.model.catalog.CatalogResponse
 import org.siloserver.silo.model.catalog.boxSetCard
 import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.section.SectionCollectionCard
+import org.siloserver.silo.model.shuffle.ShuffleScopeKind
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.apiv2.CatalogContinuationV2
 import org.siloserver.silo.network.map
@@ -69,6 +70,10 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     var cursor by remember { mutableStateOf<CatalogContinuationV2?>(null) }
     var attempt by remember { mutableStateOf(0) }
     val library = if (page is Shelf.Section) page.detailLibrary else page.libraryId
+    val shuffle = rememberShuffle(app)
+    val kind = if (page is Shelf.Collection && page.personal) ShuffleScopeKind.USER_COLLECTION
+        else ShuffleScopeKind.LIBRARY_COLLECTION
+    val canShuffle = page is Shelf.Collection && items.isNotEmpty() && shuffle.supports(kind)
     val needsPage = page.focus >= items.size - 12
     val index = page.focus.coerceIn(0, items.lastIndex.coerceAtLeast(0))
     LaunchedEffect(page, attempt, needsPage, cursor) {
@@ -114,6 +119,9 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     RegisterTvInput { action ->
         when {
             action == TvAction.Back -> app.back()
+            shuffle.starting -> Unit
+            action == TvAction.Options && canShuffle && page is Shelf.Collection && error == null ->
+                shuffle.play(kind, page.id, page.libraryId)
             error != null && (action == TvAction.Options || (action == TvAction.Select && items.isEmpty())) -> {
                 loading = items.isEmpty()
                 error = null
@@ -137,6 +145,11 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         error?.let { PromptText("$it   ·   {Options} Retry", color = TvColors.Error, modifier = Modifier.padding(horizontal = 54.dp)) }
+        if (canShuffle && error == null) {
+            PromptText(if (shuffle.starting) "Starting shuffle…" else "{Options} Shuffle collection",
+                color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp))
+            shuffle.error?.let { Text(it, color = TvColors.Error, modifier = Modifier.padding(horizontal = 54.dp)) }
+        }
         when {
             loading -> LoadingView()
             items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

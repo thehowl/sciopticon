@@ -218,6 +218,10 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
             is AppRoute.Detail -> DetailScreen(appState, route)
             is AppRoute.Player -> {
                 val remote = if (route.party == null) rememberVideoRemote(appState) else null
+                // Replacing a pick keeps the same server shuffle. Leaving playback releases it.
+                DisposableEffect(route.shuffle) {
+                    onDispose { route.shuffle?.stopInBackground() }
+                }
                 key(route) { PlayerScreen(appState, route, playerWindow, remote) }
             }
             AppRoute.Settings -> SettingsScreen(appState)

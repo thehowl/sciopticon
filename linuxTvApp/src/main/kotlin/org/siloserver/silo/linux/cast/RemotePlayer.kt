@@ -7,7 +7,6 @@ import org.siloserver.silo.cast.SiloCastTrack
 import org.siloserver.silo.linux.playback.TrackOption
 import org.siloserver.silo.linux.playback.VideoChoices
 import org.siloserver.silo.linux.playback.VideoEngine
-import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
 import org.siloserver.silo.model.settings.PlaybackSpeedRange
 
@@ -24,11 +23,11 @@ internal class RemotePlayer(
     private val positionMs: () -> Long,
     private val durationMs: () -> Long,
     private val delayMs: () -> Long,
-    private val next: () -> EpisodeListItem?,
+    private val nextTitle: () -> String?,
     private val toggle: () -> Unit,
     private val seek: (Long) -> Unit,
     private val stop: () -> Unit,
-    private val playNext: (EpisodeListItem) -> Unit,
+    private val playNext: () -> Unit,
     private val delay: (Long) -> Unit,
     private val replan: (String, SelectedPlaybackTracksV3) -> Unit,
 ) {
@@ -44,7 +43,7 @@ internal class RemotePlayer(
             videoGravity = "fit", supportsVideoGravity = false, hdrEnabled = false, supportsHDRToggle = false,
             supportsSubtitleDelay = canDelay, subtitleSyncMs = delayMs().toInt(), supportsSubtitlePosition = false,
             playbackSpeed = remote.speed, volume = remote.volume, isMuted = remote.muted,
-            hasNextEpisode = next() != null, nextEpisodeTitle = next()?.title,
+            hasNextEpisode = nextTitle() != null, nextEpisodeTitle = nextTitle(),
         )
     }
 
@@ -59,7 +58,7 @@ internal class RemotePlayer(
                 val seconds = command.seconds?.takeIf { it.isFinite() } ?: return false
                 seek((seconds * 1000).toLong().coerceAtLeast(0))
             }
-            Command.PlayNext -> playNext(next() ?: return false)
+            Command.PlayNext -> if (nextTitle() != null) playNext() else return false
             Command.SetVolume -> {
                 remote.volume = command.volume?.takeIf { it in 0.0..1.0 } ?: return false
                 remote.muted = false
