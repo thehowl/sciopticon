@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Exercise the actual release tarball, installer and Steam artwork without a desktop."""
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / "linuxTvApp/build/distributions"
+VERSION = (ROOT / "VERSION").read_text().strip()
+INSTALL = ROOT / "scripts/install-sciopticon.sh"
+
+
+def exercise(home):
+    tools = home / "bin"
+    tools.mkdir()
+    root = home / "apps/sciopticon"
+    current = root / "current"
+    config = home / ".local/share/Steam/userdata/456/config"
+    config.mkdir(parents=True)
+    env = dict(os.environ, HOME=str(home), PATH=f"{tools}:{os.environ['PATH']}", DIST=str(DIST),
+               SCIOPTICON_INSTALL_ROOT=str(root), XDG_DATA_HOME=str(home / ".local/share"))
+    env.pop("SCIOPTICON_VERSION", None)
+    (home / "release").write_text(json.dumps({"tag_name": "v" + VERSION}))
+    (home / "latest.json").write_bytes((DIST / "latest.json").read_bytes())
+    # No real network, Steam library or user configuration is touched.
+    (tools / "curl").write_text("""#!/bin/bash
+set -eu
+while [[ $1 != https:* ]]; do shift; done
+case "$1" in
+  */releases/latest) cat "$HOME/release" ;;
+  */latest.json) cp "$HOME/latest.json" "$3" ;;
+  *.tar.gz) cp "$DIST/${1##*/}" "$3" ;;
+  *) exit 1 ;;
+esac
+""")
+    (tools / "steamos-add-to-steam").write_text("""#!/bin/bash
+set -eu
+test -f "$1"
+cp "$HOME/fixture.vdf" "$HOME/.local/share/Steam/userdata/456/config/shortcuts.vdf"
+""")
+    for tool in tools.iterdir():
+        tool.chmod(0o755)
+    appid = 3288844123
+    (home / "fixture.vdf").write_bytes(
+        b"\0shortcuts\0\0000\0\2appid\0" + struct.pack("<I", appid)
+        + b"\1AppName\0Sciopticon for Silo\0\1Exe\0sciopticon.desktop\0\10\10\10"
+    )
+
+    def run(*args, fail=False):
+        result = subprocess.run([INSTALL, *args], env=env, text=True, capture_output=True)
+        assert bool(result.returncode) == fail, result.stdout + result.stderr
+        return result.stdout.strip()
+
+    assert run("--check") == VERSION
+    previous = root / "versions/0.2.7"
+    previous.mkdir(parents=True)
+    current.symlink_to("versions/0.2.7")
+    manifest = json.loads((home / "latest.json").read_text())
+    (home / "latest.json").write_text(json.dumps(dict(manifest, sha256="0" * 64)))
+    run("--update", VERSION, fail=True)
+    assert current.resolve() == previous and not list(previous.parent.glob(".incoming-*"))
+    (home / "latest.json").write_text(json.dumps(manifest))
+    run("--update", VERSION)
+    assert os.readlink(current) == f"versions/{VERSION}" and previous.is_dir()
+    assert os.access(current / "sciopticon", os.X_OK) and (current / "resources").is_dir()
+    assert os.access(current / "bin/sciopticon", os.X_OK)
+    assert os.access(current / "resources/player/mpv", os.X_OK)
+    print("PASS checksum rollback, atomic upgrade and v0.2.7 archive layout")
+    run("--steam")
+    desktop = (home / ".local/share/applications/sciopticon.desktop").read_text()
+    assert f'Exec="{root}/run-sciopticon.sh"' in desktop
+    assert f"Icon={current}/assets/icon.png" in desktop
+    assert os.access(root / "run-sciopticon.sh", os.X_OK)
+    for name, suffix in (("hero", "_hero"), ("logo", "_logo"), ("portrait", "p"),
+                         ("capsule", ""), ("capsule", "_header"), ("icon", "_icon")):
+        path = config / f"grid/{appid}{suffix}.png"
+        assert path.read_bytes() == (ROOT / f"linuxTvApp/assets/{name}.png").read_bytes()
+        path.unlink()
+    print("PASS desktop shortcut and all six Steam artwork files")
+    run()
+    assert len(list((config / "grid").glob("*.png"))) == 6
+    assert (config / "shortcuts.vdf").read_bytes() == (home / "fixture.vdf").read_bytes()
+    print("PASS existing Steam shortcut artwork repair without modifying shortcuts.vdf")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="sciopticon test ") as temp:
+        exercise(Path(temp))

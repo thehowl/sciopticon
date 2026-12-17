@@ -117,11 +117,13 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
     val requestsEnabled by appState.requestsFeature.isEnabled.collectAsState()
     val partyEnabled = appState.parties.available
     var menuIndex by remember(requestsEnabled, partyEnabled) { mutableStateOf(0) }
+    val updates = appState.updates
     val menuItems = buildList {
         add("Switch profile")
         add("Settings")
         if (requestsEnabled) add("Requests")
         if (partyEnabled) add("Watch Party")
+        if (updates.enabled) add(updates.label)
         add("Sign out")
         add("Exit Sciopticon")
     }
@@ -137,6 +139,10 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
     }
 
     fun selectMenu(index: Int) {
+        if (updates.enabled && index == menuItems.lastIndex - 2) {
+            updates.activate()
+            return
+        }
         appState.profileMenuOpen = false
         when (index) {
             0 -> {
@@ -348,7 +354,7 @@ private fun ProfileMenuOverlay(
     ) {
         Column(
             modifier = Modifier
-                .width(312.dp)
+                .width(354.dp)
                 .clip(TvPanelShape)
                 .background(TvColors.SurfaceVariant)
                 .border(1.dp, TvColors.Outline, TvPanelShape)

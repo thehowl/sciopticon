@@ -46,6 +46,8 @@ import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.RemoteImage
 import org.siloserver.silo.linux.ui.SciopticonLogo
+import org.siloserver.silo.linux.ui.TvOption
+import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.linux.ui.TvActionButton
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvTextEntry
@@ -263,6 +265,17 @@ fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
         return
     }
 
+    val updates = appState.updates
+    var menu by remember { mutableStateOf(false) }
+    if (menu) {
+        TvOptionList("Sciopticon", listOf(
+            TvOption(updates.label, updates::activate),
+            TvOption("Exit Sciopticon", onExit),
+            TvOption("Back") { menu = false },
+        ), { menu = false })
+        return
+    }
+
     val buttons = listOf("Edit address", "Connect", "Exit Sciopticon")
     fun activate(index: Int) {
         if (loading) return
@@ -282,6 +295,7 @@ fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
             TvAction.Up, TvAction.Down -> focused = if (focused == 0) 1 else 0
             TvAction.Select -> activate(focused)
             TvAction.Back -> if (!appState.back()) focused = buttons.lastIndex
+            TvAction.Menu -> if (updates.enabled) menu = true
             else -> Unit
         }
     }
@@ -304,7 +318,7 @@ fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
         }
         ButtonRow(buttons, focused, primaryIndex = 1, onActivate = ::activate)
         Text(
-            "D-pad move  ·  A select  ·  B back",
+            "D-pad move  ·  A select  ·  B back" + if (updates.enabled) "  ·  Start updates" else "",
             color = TvColors.TertiaryText,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.fillMaxWidth(),

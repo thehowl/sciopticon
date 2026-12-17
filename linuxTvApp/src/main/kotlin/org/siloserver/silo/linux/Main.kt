@@ -139,7 +139,7 @@ fun main() {
             undecorated = fullscreen,
             onPreviewKeyEvent = { event -> handleKeyboard(event, inputRegistry) },
         ) {
-            if (closing) {
+            if (closing || appState.updates.restart) {
                 // Remove the player first. Its disposal posts the final sample
                 // to the app scope, which exitApplication would cancel.
                 LaunchedEffect(Unit) {
@@ -199,6 +199,10 @@ internal fun handleKeyboard(event: KeyEvent, registry: TvInputRegistry): Boolean
 @Composable
 private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?, onExit: () -> Unit) {
     Box(Modifier.fillMaxSize().background(TvColors.Background)) {
+        if (appState.updates.installing) {
+            LoadingView(appState.updates.label)
+            return@Box
+        }
         when (val route = appState.route) {
             AppRoute.Starting -> LoadingView("Starting Sciopticon…")
             AppRoute.ServerSetup -> ServerSetupScreen(appState, onExit)

@@ -16,6 +16,7 @@ import org.siloserver.silo.common.i18n.SharedString
 import org.siloserver.silo.common.i18n.UiText
 import org.siloserver.silo.domain.MediaActionsCoordinator
 import org.siloserver.silo.linux.platform.DesktopCleartextConsent
+import org.siloserver.silo.linux.platform.AppUpdates
 import org.siloserver.silo.linux.playback.EpisodeLocation
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.toSearchCard
@@ -170,6 +171,7 @@ class SiloAppState(
     val personalApi: PersonalDataApi = koin.get()
     val notifications: NotificationsRepository = koin.get()
     internal val parties = DesktopParties(koin, scope)
+    internal val updates = AppUpdates(scope)
     val requests: RequestsRepository = koin.get()
     val subtitles: SubtitlesRepository = koin.get()
     val requestsFeature: RequestsFeatureStore = koin.get()
