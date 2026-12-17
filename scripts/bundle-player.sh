@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 }
 out=linuxTvApp/build/player
 rm -rf "$out"
-mkdir -p "$out"/{bin,lib,licenses}
+mkdir -p "$out"/{bin,lib,graphics,licenses}
 install -m755 /usr/bin/mpv "$out/bin/"
 install -m755 scripts/mpv.sh "$out/mpv"
 
@@ -18,10 +18,13 @@ install -m755 scripts/mpv.sh "$out/mpv"
 ldd /usr/bin/mpv | awk '/=> \// {print $1, $3}' > "$out/dependencies"
 echo /usr/bin/mpv > "$out/paths"
 while read -r name path; do
+  dest=lib
   case "$name" in
     libc.so.*|libm.so.*|libresolv.so.*|libpthread.so.*|librt.so.*|libdl.so.*|libgcc_s.so.*|libstdc++.so.*) continue ;;
+    # A newer host Mesa can require symbols absent from Debian's libwayland.
+    libwayland*|libdrm*|libgbm*|libEGL*|libGL*|libvulkan*|libva*|libsystemd*|libudev*) dest=graphics ;;
   esac
-  cp -L "$path" "$out/lib/$name"
+  cp -L "$path" "$out/$dest/$name"
   readlink -f "$path" >> "$out/paths"
 done < "$out/dependencies"
 rm "$out/dependencies"
