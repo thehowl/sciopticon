@@ -37,12 +37,17 @@ class PersonalDataRepositoryPortTest {
         })
         try {
             val repo = PersonalDataRepository(PersonalDataApi(client, tokenManager = identity), port)
-            assertIs<ApiResult.Success<*>>(repo.setRating("item", 4))
+            for (score in listOf(1, 7, 10)) {
+                assertIs<ApiResult.Success<*>>(repo.setRating("item", score))
+                assertEquals("""{"rating":$score}""", PersonalWrite.Rating("item", score).body)
+            }
             assertIs<ApiResult.Success<*>>(repo.deleteRating("item"))
             assertIs<ApiResult.Success<*>>(repo.setWatched("item", true))
             assertIs<ApiResult.Success<*>>(repo.setWatched("item", false))
-            assertEquals(listOf("PUT /api/v2/ratings/item", "DELETE /api/v2/ratings/item", "POST /api/v2/watched/item", "DELETE /api/v2/watched/item"), calls)
-            assertEquals(4, port.completed)
+            assertEquals(List(3) { "PUT /api/v2/ratings/item" } + listOf(
+                "DELETE /api/v2/ratings/item", "POST /api/v2/watched/item", "DELETE /api/v2/watched/item"
+            ), calls)
+            assertEquals(6, port.completed)
         } finally { client.close() }
     }
 
@@ -108,7 +113,8 @@ class PersonalDataRepositoryPortTest {
         val client = HttpClient(MockEngine { error("must not send") })
         try {
             val repo = PersonalDataRepository(PersonalDataApi(client))
-            assertEquals(422, assertIs<ApiResult.Error>(repo.setRating("item", 6)).code)
+            assertEquals(422, assertIs<ApiResult.Error>(repo.setRating("item", 0)).code)
+            assertEquals(422, assertIs<ApiResult.Error>(repo.setRating("item", 11)).code)
             assertIs<ApiResult.Error>(repo.setWatched("item", true))
             assertIs<ApiResult.Error>(repo.syncProgress(emptyList()))
         } finally { client.close() }

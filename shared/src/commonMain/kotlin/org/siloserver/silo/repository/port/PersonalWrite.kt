@@ -27,7 +27,7 @@ sealed class PersonalWrite {
         override val body get() = rating?.let { buildJsonObject { put("rating", it) }.toString() }
     }
 
-    fun valid() = itemId.isNotBlank() && (this !is Rating || rating == null || rating in 1..5)
+    fun valid() = itemId.isNotBlank() && (this !is Rating || rating == null || rating in 1..10)
 }
 
 /** Scope stays in memory; persisted journals contain login/origin identifiers, never credentials. */

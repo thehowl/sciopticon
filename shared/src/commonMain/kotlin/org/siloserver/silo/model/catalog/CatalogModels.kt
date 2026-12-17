@@ -270,7 +270,7 @@ data class ItemDetail(
     @SerialName("episode_labels") val episodeLabels: String? = null,
     @SerialName("is_specials") val isSpecials: Boolean? = null,
     @SerialName("user_data") val userData: LeafItemUserData? = null,
-    /** The current user's personal star rating (1-5), when set. */
+    /** The active profile's rating in half-star units (1–10), when set. */
     @SerialName("user_rating") val userRating: Int? = null,
     val versions: List<FileVersion> = emptyList(),
     @SerialName("playback_variants") val playbackVariants: List<PlaybackVariant> = emptyList(),

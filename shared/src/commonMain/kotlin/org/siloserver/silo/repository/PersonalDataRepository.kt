@@ -172,7 +172,7 @@ open class PersonalDataRepository(
 
     // -- Ratings --
 
-    /** Sets or updates the user's star rating (integer 1-5) for a specific item. */
+    /** Sets the active profile's rating in half-star units (1–10). */
     suspend fun setRating(itemId: String, rating: Int): ApiResult<Unit> =
         writePersonal(org.siloserver.silo.repository.port.PersonalWrite.Rating(itemId, rating))
 
