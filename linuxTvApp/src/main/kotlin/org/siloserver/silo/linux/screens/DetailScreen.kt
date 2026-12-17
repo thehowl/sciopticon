@@ -51,6 +51,7 @@ import org.siloserver.silo.linux.ui.TvActionButton
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvPillButton
 import org.siloserver.silo.model.catalog.EpisodeListItem
+import org.siloserver.silo.model.catalog.EpisodeRange
 import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.catalog.Season
 import org.siloserver.silo.model.catalog.initialSeasonDisplayPlan
@@ -151,7 +152,8 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
         if (result is ApiResult.Success) {
             episodes = result.data.episodes
             val restore = restoreEpisode?.takeIf { it.season == season }
-            val index = episodes.indexOfFirst { it.episodeNumber == restore?.episode }
+            val rowId = EpisodeRange.rowIdFor(episodes, restore?.contentId)
+            val index = episodes.indexOfFirst { it.contentId == rowId }
             if (index >= 0) {
                 zone = 2
                 episodeIndex = index

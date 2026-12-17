@@ -62,6 +62,7 @@ import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
+import org.siloserver.silo.linux.playback.EpisodeLocation
 import org.siloserver.silo.linux.ui.BackdropCard
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.PosterCard
@@ -416,6 +417,15 @@ private fun SiloAppState.explore(section: ResolvedSection) {
     navigate(AppRoute.Shelf.Section(section.id, section.title, detailLibrary = section.libraryIdInt))
 }
 
+private fun SectionItem.seriesEpisode(): EpisodeLocation? =
+    if (type == "episode") EpisodeLocation.from(seriesId, seasonNumber, episodeNumber, contentId) else null
+
+private fun SiloAppState.openHomeCard(item: SectionItem, libraryId: Int?) {
+    val episode = item.seriesEpisode()
+    if (episode == null) openDetail(item.contentId, libraryId, item.title, item.type)
+    else openSeries(episode, libraryId, item.seriesTitle)
+}
+
 @Composable
 private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
     val viewModel: HomeViewModel = appState.homeViewModel ?: run {
@@ -490,7 +500,7 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
                     val item = rowItems.getOrNull(colIndex)
                     when {
                         section.isCollectionRow -> appState.openCollection(section.collections[colIndex])
-                        item != null -> appState.openDetail(item.contentId, section.libraryIdInt, item.title, item.type)
+                        item != null -> appState.openHomeCard(item, section.libraryIdInt)
                         section.offersExploreAll -> appState.explore(section)
                     }
                     true
@@ -615,7 +625,11 @@ private fun HomeSelection(section: ResolvedSection, column: Int) {
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Text(
-                if (item == null) "A  Open" else "A  Details      X  Play      Y  More",
+                when {
+                    item == null -> "A  Open"
+                    item.seriesEpisode() != null -> "A  Episodes      X  Play      Y  More"
+                    else -> "A  Details      X  Play      Y  More"
+                },
                 style = MaterialTheme.typography.labelMedium, color = TvColors.SecondaryText,
             )
         }
@@ -742,7 +756,7 @@ private fun HomeRow(
                         onClick = {
                             appState.homeRow = rowIndex
                             appState.homeCol = colIndex
-                            appState.openDetail(item.contentId, libraryId, item.title, item.type)
+                            appState.openHomeCard(item, libraryId)
                         },
                     )
                 } else {
@@ -756,7 +770,7 @@ private fun HomeRow(
                         onClick = {
                             appState.homeRow = rowIndex
                             appState.homeCol = colIndex
-                            appState.openDetail(item.contentId, libraryId, item.title, item.type)
+                            appState.openHomeCard(item, libraryId)
                         },
                     )
                 }

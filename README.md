@@ -141,6 +141,8 @@ under **AI jobs**. Use **Reload tracks** to see completed subtitles. Earlier
 and Later adjust timing on the current player in 100 ms steps. Server sync
 and resets affect everyone using that file.
 
+Press **A** on an episode in **Continue Watching** to open the full series
+with that episode selected. Press **X** on Home to play it directly.
 On series detail, choose a season and press Down to select an episode.
 Returning from the player focuses the episode you last played. Up Next
 offers **Play next** and **Keep watching**. When playback finishes, choose

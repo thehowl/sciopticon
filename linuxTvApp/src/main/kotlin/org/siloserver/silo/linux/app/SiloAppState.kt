@@ -548,6 +548,11 @@ class SiloAppState(
         navigate(AppRoute.Detail(contentId, libraryId, titleHint, typeHint))
     }
 
+    fun openSeries(episode: EpisodeLocation, libraryId: Int?, seriesTitle: String?) {
+        profileMenuOpen = false
+        navigate(AppRoute.Detail(episode.seriesId, libraryId, seriesTitle, "series", returnEpisode = episode))
+    }
+
     fun openPlayer(
         contentId: String,
         libraryId: Int?,

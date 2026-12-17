@@ -29,6 +29,7 @@ import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
+import org.siloserver.silo.linux.playback.EpisodeLocation
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.PosterCard
 import org.siloserver.silo.linux.ui.TvColors
@@ -47,9 +48,13 @@ internal fun SiloAppState.openCollection(card: SectionCollectionCard) {
 
 internal fun SiloAppState.openCard(item: BrowseItem, libraryId: Int?, play: Boolean = false) {
     val set = item.boxSetCard
+    val episode = if (item.type == "episode") {
+        EpisodeLocation.from(item.seriesId, item.seasonNumber, item.episodeNumber, item.contentId)
+    } else null
     when {
         set != null -> navigate(Shelf.BoxSet(set.id, set.title, set.libraryId))
         play -> openPlayer(item.contentId, libraryId, titleHint = item.title, series = item.type == "series")
+        episode != null -> openSeries(episode, libraryId, item.seriesTitle)
         else -> openDetail(item.contentId, libraryId, item.title, item.type)
     }
 }

@@ -157,8 +157,14 @@ private fun desktopPlaybackContext(caps: ClientCodecCapabilities): ClientPlaybac
     )
 }
 
-data class EpisodeLocation(val seriesId: String, val season: Int, val episode: Int) {
+data class EpisodeLocation(val seriesId: String, val season: Int, val episode: Int, val contentId: String) {
     val code: String get() = "S%02dE%02d".format(season, episode)
+
+    companion object {
+        fun from(seriesId: String?, season: Int?, episode: Int?, contentId: String): EpisodeLocation? =
+            if (seriesId.isNullOrBlank() || season == null || episode == null) null
+            else EpisodeLocation(seriesId, season, episode, contentId)
+    }
 }
 
 // A completed title can also have an in-progress rewatch. Use the same
@@ -259,12 +265,7 @@ suspend fun startDesktopPlayback(
         is ApiResult.Error -> return DesktopPlaybackResult.Failed(result.message.ifBlank { result.error })
         is ApiResult.NetworkError -> return DesktopPlaybackResult.Failed("Couldn't reach the server to start playback.")
     }
-    val season = watchDetail.seasonNumber
-    val number = watchDetail.episodeNumber
-    val series = watchDetail.seriesId
-    val episode = if (series != null && season != null && number != null) {
-        EpisodeLocation(series, season, number)
-    } else null
+    val episode = EpisodeLocation.from(watchDetail.seriesId, watchDetail.seasonNumber, watchDetail.episodeNumber, playableId)
     val title = watchDetail.title.ifBlank { route.titleHint ?: "Playback" }
     val markers = MarkerTimeline.resolve(
         version.markerSegments, version.intro ?: watchDetail.intro, version.credits ?: watchDetail.credits,

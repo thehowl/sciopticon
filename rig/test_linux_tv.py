@@ -258,6 +258,32 @@ def check_exited(name: str) -> None:
     check(True, name)
 
 
+def check_continue_watching() -> None:
+    # The last playback in this run stopped partway through S03E01.
+    mark = len(read_log())
+    drive.tap("A", .35)
+    wait_log("detail-loaded:type=series:title=Test Show", 6, after=mark)
+    wait_log("episode-focus:season=3:episode=1", 6, after=mark)
+    check(True, "Continue Watching opens Test Show with S03E01 selected")
+    shot("12a-continue-series")
+    drive.action("Up")
+    drive.action("Left")
+    drive.action("Left")
+    wait_log("episodes-loaded:season=1:count=25", after=mark)
+    drive.action("Down")
+    for _ in range(5):
+        drive.action("Right")
+    wait_log("episode-focus:season=1:episode=6", after=mark)
+    check(True, "earlier seasons and episodes are reachable from Continue Watching")
+    drive.tap("B", .45)
+    wait_log("back:Shell", after=mark)
+    mark = len(read_log())
+    drive.tap("A", .45)
+    wait_log("episode-focus:season=3:episode=1", after=mark)
+    check(True, "Back returns to the same Continue Watching card")
+    drive.tap("B", .45)
+
+
 def check_window_close(session: str, position_ms: int) -> None:
     """Close the paused player through X11, then verify the server's resume point."""
     from Xlib import X, display
@@ -670,6 +696,8 @@ def main() -> int:
     wait_screen(0.8)
     restored = shot("12-restored-home")
     check(image_mean(restored) > 0.015, "restored Home is rendered", f"mean={image_mean(restored):.4f}")
+
+    check_continue_watching()
 
     # Home has two movies on the Recently Added Movies row.
     if "home-loaded:rows=2:" not in read_log():
