@@ -109,7 +109,7 @@ internal fun OnboardingScaffold(
 }
 
 @Composable
-private fun FieldBox(
+internal fun FieldBox(
     label: String,
     value: String,
     placeholder: String,
@@ -348,10 +348,13 @@ fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
 }
 
 @Composable
-fun SetupAdminScreen(appState: SiloAppState) {
+internal fun CreateAccountScreen(appState: SiloAppState, backToLogin: (() -> Unit)? = null) {
+    val signup = backToLogin != null
+    val submitIndex = if (signup) 4 else 3
     var username by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
     var focused by remember { mutableStateOf(0) }
     var editingField by remember { mutableStateOf<Int?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -360,54 +363,66 @@ fun SetupAdminScreen(appState: SiloAppState) {
 
     fun submit() {
         if (loading) return
-        if (username.isBlank() || email.isBlank() || password.isBlank()) {
-            error = "Fill in the username, email and password."
-            return
+        error = when {
+            username.isBlank() -> "Enter a username."
+            '@' !in email -> "Enter an email address."
+            password.isBlank() || password.length < 8 -> "Use at least eight characters for your password."
+            signup && code.isBlank() -> "Enter the invite code from your server administrator."
+            else -> null
         }
+        if (error != null) return
         loading = true
-        error = null
         scope.launch {
-            when (val result = appState.authRepository.setup(username.trim(), email.trim(), password)) {
-                is ApiResult.Success -> {
-                    loading = false
-                    appState.onAuthenticated()
+            val result = if (signup) appState.authRepository.signup(username.trim(), email.trim(), password, code.trim())
+                else appState.authRepository.setup(username.trim(), email.trim(), password)
+            loading = false
+            when (result) {
+                is ApiResult.Success -> appState.onAuthenticated(result.data.passwordChangeRequired == true)
+                is ApiResult.Error -> error = when {
+                    signup && result.code == 409 -> "That username or email is already in use."
+                    signup && result.code == 403 -> "Check your invite code or ask for a new one."
+                    else -> result.displayError("Couldn't create the account.")
                 }
-                is ApiResult.Error -> { loading = false; error = result.displayError("Couldn't create the admin account.") }
-                is ApiResult.NetworkError -> { loading = false; error = result.displayError("Couldn't reach the server.") }
+                is ApiResult.NetworkError -> error = "Couldn't reach the server."
             }
         }
     }
 
     RegisterTvInput { action ->
         when (action) {
-            TvAction.Left -> focused = (focused - 1).coerceAtLeast(0)
-            TvAction.Right -> focused = (focused + 1).coerceAtMost(3)
-            TvAction.Up -> focused = (focused - 1).coerceAtLeast(0)
-            TvAction.Down -> focused = (focused + 1).coerceAtMost(3)
-            TvAction.Select -> if (focused < 3) editingField = focused else submit()
-            TvAction.Back -> if (!loading && !appState.back()) appState.replace(AppRoute.ServerSetup)
+            TvAction.Left, TvAction.Up -> focused = (focused - 1).coerceAtLeast(0)
+            TvAction.Right, TvAction.Down -> focused = (focused + 1).coerceAtMost(submitIndex)
+            TvAction.Select -> if (!loading) {
+                if (focused < submitIndex) editingField = focused else submit()
+            }
+            TvAction.Back -> if (!loading) {
+                if (backToLogin != null) backToLogin() else if (!appState.back()) appState.replace(AppRoute.ServerSetup)
+            }
             else -> Unit
         }
     }
 
     OnboardingScaffold(
-        title = "Set up your server",
-        subtitle = "Create the first administrator account on this Silo server.",
+        title = if (signup) "Create an account" else "Set up your server",
+        subtitle = if (signup) "Use the invite code from your server administrator."
+            else "Create the first administrator account on this Silo server.",
     ) {
         FieldBox("Username", username, "Pick a username", focused == 0 && editingField == null)
         FieldBox("Email", email, "you@example.com", focused == 1 && editingField == null)
         FieldBox("Password", password, "Choose a strong password", focused == 2 && editingField == null, masked = true)
+        if (signup) FieldBox("Invite code", code, "Enter your code", focused == 3 && editingField == null, masked = true)
         if (error != null) Text(error!!, color = TvColors.Error, style = MaterialTheme.typography.bodyMedium)
         if (loading) Text("Creating account…", color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
-        ButtonRow(labels = listOf("Create admin account"), focusedIndex = if (focused == 3) 0 else -1, primaryIndex = 0) { submit() }
+        ButtonRow(listOf(if (signup) "Create account" else "Create admin account"), focused - submitIndex) { submit() }
     }
 
     if (editingField != null) {
         val fieldIndex = editingField!!
         val (title, subtitle, initial, masked) = when (fieldIndex) {
-            0 -> Quad("Admin username", null, username, false)
-            1 -> Quad("Admin email", null, email, false)
-            else -> Quad("Admin password", "At least 8 characters", password, true)
+            0 -> Quad("Username", null, username, false)
+            1 -> Quad("Email", null, email, false)
+            2 -> Quad("Password", "At least 8 characters", password, true)
+            else -> Quad("Invite code", null, code, true)
         }
         TvTextEntry(
             title = title,
@@ -418,10 +433,11 @@ fun SetupAdminScreen(appState: SiloAppState) {
                 when (fieldIndex) {
                     0 -> username = value.trim()
                     1 -> email = value.trim()
-                    else -> password = value
+                    2 -> password = value
+                    else -> code = value.trim()
                 }
                 editingField = null
-                focused = (fieldIndex + 1).coerceAtMost(3)
+                focused = fieldIndex + 1
             },
             onCancel = { editingField = null },
         )
@@ -433,6 +449,8 @@ private data class Quad(val a: String, val b: String?, val c: String, val d: Boo
 @Composable
 fun LoginScreen(appState: SiloAppState, serverUrl: String) {
     var options by remember(serverUrl) { mutableStateOf(SignInOptions.PasswordOnly) }
+    var signupEnabled by remember(serverUrl) { mutableStateOf(false) }
+    var signup by remember(serverUrl) { mutableStateOf(false) }
     var useCode by remember(serverUrl) { mutableStateOf(false) }
     var username by remember(serverUrl) { mutableStateOf("") }
     var password by remember(serverUrl) { mutableStateOf("") }
@@ -443,6 +461,11 @@ fun LoginScreen(appState: SiloAppState, serverUrl: String) {
     val scope = rememberCoroutineScope()
     var discoveryFailed by remember(serverUrl) { mutableStateOf(false) }
     var attempt by remember(serverUrl) { mutableStateOf(0) }
+    LaunchedEffect(serverUrl) {
+        val result = appState.authRepository.getSignupStatus(serverUrl)
+        signupEnabled = result is ApiResult.Success && result.data.enabled
+        appState.trace("signup-enabled:$signupEnabled")
+    }
     LaunchedEffect(serverUrl, attempt) {
         val listed = appState.externalSignIn.signInOptions(serverUrl)
         if (listed == null) {
@@ -459,6 +482,10 @@ fun LoginScreen(appState: SiloAppState, serverUrl: String) {
         }
         appState.trace("sign-in-options:password=${listed.showPasswordForm}:network=${listed.networkProvider != null}")
     }
+    if (signup) {
+        CreateAccountScreen(appState) { signup = false }
+        return
+    }
     if (useCode) {
         CodeSignIn(appState, serverUrl) { useCode = false; focused = 0 }
         return
@@ -471,6 +498,7 @@ fun LoginScreen(appState: SiloAppState, serverUrl: String) {
     val buttons = buildList {
         if (credentials) add("Sign in")
         add("Use a code")
+        if (signupEnabled) add("Create account")
         if (discoveryFailed) add("Retry sign-in options")
         if (network != null) {
             add(network.networkIdentity?.label?.let { "Continue as $it" } ?: "Use ${network.displayName}")
@@ -496,7 +524,7 @@ fun LoginScreen(appState: SiloAppState, serverUrl: String) {
             when (result) {
                 is ApiResult.Success -> {
                     appState.trace(if (networkPath == null) "login-success:" + username.trim() else "network-sign-in:committed")
-                    appState.onAuthenticated()
+                    appState.onAuthenticated(result.data.passwordChangeRequired == true)
                 }
                 is ApiResult.Error -> error = result.displayError("Sign in failed.")
                 is ApiResult.NetworkError -> error = "Couldn't reach the server."
@@ -511,6 +539,11 @@ fun LoginScreen(appState: SiloAppState, serverUrl: String) {
             index < fields -> editingField = index
             credentials && index == fields -> submit()
             index == last -> appState.navigate(if (savedAccounts) AppRoute.Accounts else AppRoute.ServerSetup)
+            signupEnabled && index - fields == buttons.indexOf("Create account") -> {
+                password = ""
+                signup = true
+                appState.trace("signup-form")
+            }
             discoveryFailed && index == last - 1 -> {
                 focused = 0
                 discoveryFailed = false

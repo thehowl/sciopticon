@@ -18,6 +18,7 @@ import org.siloserver.silo.domain.MediaActionsCoordinator
 import org.siloserver.silo.linux.platform.DesktopCleartextConsent
 import org.siloserver.silo.linux.platform.AppUpdates
 import org.siloserver.silo.linux.playback.EpisodeLocation
+import org.siloserver.silo.model.auth.isPasswordChangeRequired
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.toSearchCard
 import org.siloserver.silo.model.feature.RequestsFeatureStore
@@ -94,6 +95,7 @@ sealed interface AppRoute {
     data object ServerSetup : AppRoute
     data class Login(val serverUrl: String) : AppRoute
     data object SetupAdmin : AppRoute
+    data object PasswordChange : AppRoute
     data object Profiles : AppRoute
     data object ManageProfiles : AppRoute
     data object Shell : AppRoute
@@ -304,6 +306,10 @@ class SiloAppState(
             }
             is ApiResult.Error -> {
                 profilesLoading = false
+                if (result.isPasswordChangeRequired()) {
+                    route = AppRoute.PasswordChange
+                    return
+                }
                 profilesError = result.displayError("Couldn't load profiles.")
                 // An expired saved login should go back to the sign-in screen.
                 if (result.code == 401 || result.error.contains("token", ignoreCase = true)) {
@@ -397,11 +403,15 @@ class SiloAppState(
     }
 
     /** Called after a successful login/setup/signup auth response. */
-    fun onAuthenticated() {
+    fun onAuthenticated(passwordChangeRequired: Boolean = false) {
         clearBrowseState()
         activeProfile = null
         profiles = emptyList()
         backStack.clear()
+        if (passwordChangeRequired) {
+            route = AppRoute.PasswordChange
+            return
+        }
         route = AppRoute.Profiles
         trace("authenticated")
         loadProfiles()
@@ -430,8 +440,9 @@ class SiloAppState(
                     profilesLoading = false
                 }
                 is ApiResult.Error -> {
-                    profilesError = result.displayError("Couldn't load profiles.")
                     profilesLoading = false
+                    if (result.isPasswordChangeRequired()) onAuthenticated(passwordChangeRequired = true)
+                    else profilesError = result.displayError("Couldn't load profiles.")
                 }
                 is ApiResult.NetworkError -> {
                     profilesError = result.displayError("Couldn't reach the server.")

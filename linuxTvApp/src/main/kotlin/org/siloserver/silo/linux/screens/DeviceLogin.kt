@@ -74,7 +74,7 @@ internal fun CodeSignIn(app: SiloAppState, serverUrl: String, onBack: () -> Unit
             app.authRepository.onSessionCommitted()
             if (app.tokenManager.captureAccountSessionExpectation()?.generation == expected.generation + 1) {
                 app.trace("device-sign-in:committed")
-                app.onAuthenticated()
+                app.onAuthenticated(approval.user?.passwordChangeRequired == true)
             } else failed = true
         } catch (e: CancellationException) {
             throw e

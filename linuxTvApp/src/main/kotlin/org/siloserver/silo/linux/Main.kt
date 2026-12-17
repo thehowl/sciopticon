@@ -65,7 +65,8 @@ import org.siloserver.silo.linux.screens.PartyScreen
 import org.siloserver.silo.linux.screens.ConnectionScreen
 import org.siloserver.silo.linux.screens.NotificationsScreen
 import org.siloserver.silo.linux.screens.ShellScreen
-import org.siloserver.silo.linux.screens.SetupAdminScreen
+import org.siloserver.silo.linux.screens.CreateAccountScreen
+import org.siloserver.silo.linux.screens.PasswordChangeScreen
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.SiloLinuxTheme
 import org.siloserver.silo.linux.ui.TvColors
@@ -207,7 +208,8 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
             AppRoute.Starting -> LoadingView("Starting Sciopticon…")
             AppRoute.ServerSetup -> ServerSetupScreen(appState, onExit)
             is AppRoute.Login -> LoginScreen(appState, route.serverUrl)
-            AppRoute.SetupAdmin -> SetupAdminScreen(appState)
+            AppRoute.SetupAdmin -> CreateAccountScreen(appState)
+            AppRoute.PasswordChange -> PasswordChangeScreen(appState)
             AppRoute.Profiles -> ProfilesScreen(appState)
             AppRoute.ManageProfiles -> ManageProfiles(appState)
             AppRoute.Shell -> ShellScreen(appState, onExit)
