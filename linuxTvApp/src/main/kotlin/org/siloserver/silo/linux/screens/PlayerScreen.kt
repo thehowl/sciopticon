@@ -1,0 +1,916 @@
+package org.siloserver.silo.linux.screens
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.ComposeDialog
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asComposeImageBitmap
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.jetbrains.skia.Bitmap
+import org.siloserver.silo.domain.player.MarkerKind
+import org.siloserver.silo.linux.app.AppRoute
+import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.input.RegisterTvInput
+import org.siloserver.silo.linux.input.TvAction
+import org.siloserver.silo.linux.playback.DesktopPlaybackResult
+import org.siloserver.silo.linux.playback.DesktopPlaybackSession
+import org.siloserver.silo.linux.playback.DesktopVideoEngine
+import org.siloserver.silo.linux.playback.MpvVideoEngine
+import org.siloserver.silo.linux.playback.PartyPlayer
+import org.siloserver.silo.watchtogether.RoomPlaybackNotice
+import org.siloserver.silo.watchtogether.RoomPlayerState
+import org.siloserver.silo.watchtogether.RoomTransportIntent
+import org.siloserver.silo.linux.playback.StreamProxy
+import org.siloserver.silo.linux.playback.absoluteUrl
+import org.siloserver.silo.linux.playback.nextEpisode
+import org.siloserver.silo.linux.playback.replan
+import org.siloserver.silo.linux.playback.startDesktopPlayback
+import org.siloserver.silo.linux.ui.LoadingView
+import org.siloserver.silo.linux.ui.TvActionButton
+import org.siloserver.silo.linux.ui.TvColors
+import org.siloserver.silo.model.catalog.EpisodeListItem
+import org.siloserver.silo.model.playback.PlaybackDelivery
+import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
+import uk.co.caprica.vlcj.player.base.State
+import java.awt.Dialog
+import java.awt.Window
+import java.time.Instant
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+@Composable
+fun PlayerScreen(appState: SiloAppState, route: AppRoute.Player, playerWindow: Window?) {
+    var request by remember { mutableStateOf(route) }
+    var attempt by remember { mutableStateOf(0) }
+    var replacement by remember { mutableStateOf<DesktopPlaybackSession?>(null) }
+    var paused by remember { mutableStateOf(false) }
+    val listening = remember { ListeningState() }
+    // Keep the last VLC frame on screen across a paused track/quality change.
+    val frame = remember { Bitmap() }
+    DisposableEffect(frame) { onDispose { frame.close() } }
+    var useNative by remember { mutableStateOf(playerWindow != null) }
+    // A replacement plan keeps its session; Replay starts a new one.
+    key(attempt) {
+        PlayerAttempt(
+            appState, request, replacement, paused, playerWindow.takeIf { useNative }, listening, frame,
+            fallback = { session ->
+                useNative = false
+                replacement = session
+                attempt++
+            },
+            remount = { session, startPaused ->
+                replacement = session
+                paused = startPaused
+                attempt++
+            },
+            restart = { next, hold ->
+                request = next
+                replacement = null
+                paused = hold
+                attempt++
+            },
+        )
+    }
+}
+
+@Composable
+private fun PlayerAttempt(
+    appState: SiloAppState,
+    route: AppRoute.Player,
+    replacement: DesktopPlaybackSession?,
+    startPaused: Boolean,
+    playerWindow: Window?,
+    listening: ListeningState,
+    frame: Bitmap,
+    fallback: (DesktopPlaybackSession) -> Unit,
+    remount: (DesktopPlaybackSession, Boolean) -> Unit,
+    restart: (AppRoute.Player, Boolean) -> Unit,
+) {
+    val engine = remember {
+        val native = playerWindow?.let { runCatching { MpvVideoEngine(it) }.getOrNull() }
+        native ?: runCatching { DesktopVideoEngine() }.getOrNull()
+    }
+    var activeSession by remember { mutableStateOf(replacement) }
+    var proxy by remember { mutableStateOf<StreamProxy?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var stopped by remember { mutableStateOf(false) }
+    var positionMs by remember { mutableStateOf(0L) }
+    var subtitleDelayMs by remember { mutableStateOf(0L) }
+    var durationMs by remember { mutableStateOf(0L) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var ended by remember { mutableStateOf(false) }
+    var next by remember { mutableStateOf<EpisodeListItem?>(null) }
+    var showNext by remember { mutableStateOf(false) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var controlsTick by remember { mutableStateOf(0) }
+
+    val scope = rememberCoroutineScope()
+    var partyMenu by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+
+    fun seekSource(targetMs: Long): Long {
+        val timeline = activeSession?.timeline ?: return positionMs
+        val offsetMs = (timeline.timelineOffsetSeconds * 1000).toLong()
+        val low = maxOf(0L, offsetMs, ((timeline.seekWindowStartSeconds ?: 0.0) * 1000).toLong())
+        val high = timeline.seekWindowEndSeconds?.let { (it * 1000).toLong() }
+            ?: durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE
+        val target = targetMs.coerceIn(low, high.coerceAtLeast(low))
+        engine?.seekTo(target - offsetMs)
+        appState.trace("player-seek:position_ms=$target")
+        return target
+    }
+
+    val party = remember {
+        if (route.party != null && engine != null) PartyPlayer(appState, route.party, engine, scope) { seekSource(it) }
+        else null
+    }
+    val binding = party?.binding
+    LaunchedEffect(binding) {
+        binding?.notices?.collect {
+            notice = when (it) {
+                is RoomPlaybackNotice.Denied -> "Only the host can do this now."
+                RoomPlaybackNotice.Reconnecting -> "Reconnecting to Watch Party…"
+                RoomPlaybackNotice.ClockUnavailable -> "Waiting for the server clock…"
+                RoomPlaybackNotice.Undelivered -> "Couldn't send playback request."
+            }
+        }
+    }
+    LaunchedEffect(notice) {
+        if (notice != null) { delay(3_500); notice = null }
+    }
+
+    fun saveBookPosition(): Job? {
+        val session = activeSession ?: return null
+        val part = session.audio ?: return null
+        val local = positionMs
+        val at = Instant.now()
+        return appState.scope.launch { part.save(appState, session.contentId, local, at) }
+    }
+
+    fun stopSession() {
+        val session = activeSession ?: return
+        if (stopped) return
+        stopped = true
+        val finalPosition = if (loading || party?.preparing == true) null else positionMs / 1000.0
+        appState.stopPlayback(session.sessionId, finalPosition, if (loading) null else saveBookPosition())
+    }
+
+    fun fail(message: String) {
+        engine?.pause()
+        stopSession()
+        error = message
+        loading = false
+        appState.trace("player-failed:$message")
+    }
+
+    fun showControls() {
+        controlsVisible = true
+        controlsTick++
+    }
+
+    fun sendSample() {
+        val session = activeSession ?: return
+        val seconds = positionMs / 1000.0
+        val paused = !isPlaying
+        saveBookPosition()
+        appState.scope.launch {
+            appState.playbackRepository.updateProgress(session.sessionId, seconds, paused)
+        }
+    }
+
+    fun togglePlayback() {
+        val video = engine ?: return
+        showControls()
+        if (binding != null) {
+            party.toggle()
+            return
+        }
+        if (isPlaying) {
+            video.pause()
+            isPlaying = false
+            appState.trace("player-pause:position_ms=$positionMs")
+        } else {
+            video.resume()
+            isPlaying = true
+            appState.trace("player-play:position_ms=$positionMs")
+        }
+        sendSample()
+    }
+
+    var resumeAfterMenu by remember { mutableStateOf(false) }
+
+    fun seekBy(deltaMs: Long) {
+        val active = activeSession ?: return
+        showControls()
+        if (binding != null) {
+            val origin = binding.relativeSeekOrigin(positionMs / 1000.0)
+            val target = (origin + deltaMs / 1000.0).coerceIn(0.0, durationMs / 1000.0)
+            appState.trace("party-seek:${binding.requestSeek(target)}")
+            return
+        }
+        val audio = active.audio
+        if (audio != null) {
+            val global = (audio.offsetMs + positionMs + deltaMs).coerceIn(0, audio.durationMs)
+            if (audio.timeline.trackIndexAt(global / 1000.0) != audio.track.index) {
+                restart(route.copy(fileId = null, startPosition = global / 1000.0), !isPlaying && !resumeAfterMenu)
+                return
+            }
+        }
+        positionMs = seekSource(positionMs + deltaMs)
+        sendSample()
+    }
+
+    var options by remember { mutableStateOf(false) }
+    var changing by remember { mutableStateOf(false) }
+    val autoplayKey = "autoplay:${appState.serverRegistry.activeEntry.value?.id}:${appState.activeProfile?.id}"
+    var autoplay by remember { mutableStateOf(appState.preferences.getBoolean(autoplayKey)) }
+
+    fun closeOptions() {
+        options = false
+        if (resumeAfterMenu && !isPlaying) togglePlayback() else showControls()
+        resumeAfterMenu = false
+    }
+
+    fun replacePlan(
+        session: DesktopPlaybackSession,
+        quality: String,
+        tracks: SelectedPlaybackTracksV3,
+        failure: String? = null,
+        refresh: Boolean = false,
+    ) {
+        if (changing || stopped) return
+        if (!refresh && failure == null && session.request.qualityPreference == quality && tracks == session.plan.selectedTracks) {
+            closeOptions()
+            return
+        }
+        options = false
+        changing = true
+        scope.launch {
+            when (val result = session.replan(appState, positionMs / 1000.0, quality, tracks, failure)) {
+                is DesktopPlaybackResult.Ready -> {
+                    stopped = true // The replacement owns the session from here.
+                    remount(result.session, failure == null && !resumeAfterMenu)
+                }
+                is DesktopPlaybackResult.Failed -> {
+                    changing = false
+                    fail(result.message)
+                }
+            }
+        }
+    }
+
+    val marker = activeSession?.markers?.let { timeline ->
+        MarkerKind.entries.firstNotNullOfOrNull { kind ->
+            timeline.active(kind, positionMs / 1000.0)?.let { kind to it.end }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            binding?.dispose()
+            stopSession()
+            proxy?.close()
+            engine?.close()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val video = engine
+        if (video == null) {
+            fail("Install libvlc with video plugins, or use fullscreen with mpv on a composited display.")
+            return@LaunchedEffect
+        }
+        appState.awaitPlaybackStop()
+        val result = replacement?.let { DesktopPlaybackResult.Ready(it) } ?: startDesktopPlayback(appState, route)
+        if (result is DesktopPlaybackResult.Failed) {
+            fail(result.message)
+            return@LaunchedEffect
+        }
+        val session = (result as DesktopPlaybackResult.Ready).session
+        activeSession = session
+        val relay = runCatching { StreamProxy(session.streamUrl, session.headers) }.getOrNull()
+        if (relay == null) {
+            fail("Couldn't open the local stream relay.")
+            return@LaunchedEffect
+        }
+        proxy = relay
+        val timeline = session.timeline
+        val offsetMs = (timeline.timelineOffsetSeconds * 1000).toLong()
+        val startMs = (timeline.playerStartSeconds * 1000).toLong()
+        positionMs = (startMs + offsetMs).coerceAtLeast(0)
+        durationMs = ((session.durationSeconds ?: 0.0) * 1000).toLong()
+        // A compositor can be present without working EGL. Try VLC once,
+        // keeping the server session, its timeline and the initial pause state.
+        fun failedToStart(message: String) {
+            if (video is MpvVideoEngine) {
+                stopped = true
+                appState.trace("video-fallback:vlc")
+                fallback(session)
+            } else fail(message)
+        }
+        if (!video.play(relay.streamUrl, timeline.playerStartSeconds, audioOnly = session.audio != null,
+                startPaused = startPaused || party != null)) {
+            failedToStart("Couldn't open the stream.")
+            return@LaunchedEffect
+        }
+        val startedAt = System.nanoTime()
+        var previous: State? = null
+        var previousAudio: Int? = null
+        while (isActive) {
+            val state = video.state()
+            if (error != null) return@LaunchedEffect
+            if (changing) { delay(100); continue }
+            if (state == State.ERROR || (!loading && state == State.STOPPED && previous == State.STOPPED)) {
+                if (loading && video is MpvVideoEngine) {
+                    failedToStart("Couldn't initialize mpv.")
+                } else {
+                    replacePlan(session, session.request.qualityPreference, session.plan.selectedTracks, "decoder_failed")
+                }
+                return@LaunchedEffect
+            }
+            if (loading && System.nanoTime() - startedAt > 30_000_000_000L) {
+                failedToStart("Timed out waiting for video.")
+                return@LaunchedEffect
+            }
+            if (state == State.ENDED && loading) {
+                failedToStart("Playback ended before any video was shown.")
+                return@LaunchedEffect
+            }
+            if (state == State.ENDED) {
+                isPlaying = false
+                ended = true
+                loading = false
+                if (durationMs > 0) positionMs = durationMs
+                party?.sample(session.sessionId, positionMs, durationMs, false, RoomPlayerState.Ended)
+                stopSession()
+                session.audio?.next?.let { track ->
+                    restart(route.copy(fileId = null, startPosition = track.startOffsetSeconds), false)
+                    return@LaunchedEffect
+                }
+                appState.trace("player-ended:session=${session.sessionId}:position_ms=$positionMs")
+                return@LaunchedEffect
+            }
+            if (state == State.PLAYING || state == State.PAUSED) {
+                if (loading && video.ready) {
+                    appState.trace("video-engine:${video.name}:decoder=${video.decoder()}")
+                    loading = false
+                    if (session.delivery == PlaybackDelivery.ORIGINAL_HTTP) {
+                        session.plan.selectedTracks.audio?.index?.let { index ->
+                            video.audioTracks().getOrNull(index)?.let { video.selectAudio(it.id) }
+                        }
+                    }
+                    val subtitle = session.plan.subtitle
+                    when {
+                        subtitle.artifact != null -> {
+                            val artifact = requireNotNull(subtitle.artifact)
+                            val url = relay.subtitleUrl(session.absoluteUrl(artifact.url))
+                            val delay = (artifact.timingOriginSeconds * 1000).toLong() - offsetMs
+                            if (!video.addSubtitle(url, delay)) appState.trace("subtitle-mount-failed")
+                        }
+                        subtitle.embedded != null || subtitle.hlsRendition != null -> {
+                            val index = session.plan.selectedTracks.subtitle?.index ?: 0
+                            val embedded = subtitle.inventory.filter { it.source == "embedded" }
+                            val ordinal = embedded.indexOfFirst { it.combinedIndex == index }.coerceAtLeast(0)
+                            video.subtitleTracks().getOrNull(ordinal)?.let { video.selectSubtitle(it.id) }
+                        }
+                        else -> video.selectSubtitle(-1)
+                    }
+                    session.audio?.let { audio ->
+                        appState.trace("audio-ready:part=${audio.track.index + 1}:chapters=${audio.timeline.chapters.size}:offset_ms=${audio.offsetMs}")
+                    }
+                    if (startPaused || party != null) video.pause()
+                    binding?.start()
+                    appState.trace("player-plan:quality=${session.request.qualityPreference}:audio=${video.audioTracks().size}" +
+                        ":subtitles=${subtitle.inventory.size}:qualities=${session.plan.availableQualities.size}")
+                    if (party == null) session.episode?.let { appState.rememberPlayingEpisode(it) }
+                    appState.trace("player-started:session=${session.sessionId}:title=${session.title}" +
+                        ":start_ms=$positionMs:episode=${session.episode?.code}:hls=${session.hls}:delivery=${session.delivery.name}")
+                }
+                isPlaying = state == State.PLAYING
+                val audioId = video.audioTrack()
+                if (previousAudio != null && previousAudio != audioId) appState.trace("player-audio:id=$audioId")
+                previousAudio = audioId
+                val time = video.timeMs()
+                if (time >= 0 && !loading) positionMs = (time + offsetMs).coerceAtLeast(0)
+                val length = video.lengthMs()
+                if (length > 0 && (durationMs <= 0 || !session.hls)) durationMs = length + offsetMs
+                if (state != previous) appState.trace("video-state:$state:position_ms=$positionMs")
+                if (!loading && time >= 0) party?.sample(session.sessionId, positionMs, durationMs, isPlaying, RoomPlayerState.Ready)
+            } else if (!loading) {
+                party?.sample(session.sessionId, positionMs, durationMs, false, RoomPlayerState.Buffering)
+            }
+            previous = state
+            delay(150)
+        }
+    }
+
+    LaunchedEffect(activeSession?.sessionId) {
+        if (party != null) return@LaunchedEffect
+        val episode = activeSession?.episode ?: return@LaunchedEffect
+        next = appState.catalogRepository.nextEpisode(episode, route.libraryId)
+        next?.let { appState.trace("next-ready:season=${it.seasonNumber}:episode=${it.episodeNumber}") }
+    }
+
+    LaunchedEffect(activeSession?.sessionId, stopped) {
+        val current = activeSession ?: return@LaunchedEffect
+        while (isActive && !stopped) {
+            delay(5_000)
+            if (!loading && !stopped && !changing && positionMs > 0 && party?.preparing != true) {
+                appState.playbackRepository.updateProgress(current.sessionId, positionMs / 1000.0, !isPlaying)
+                if (isPlaying) saveBookPosition()
+            }
+        }
+    }
+
+    LaunchedEffect(listening.rate, loading) {
+        if (!loading && activeSession?.audio != null) {
+            engine?.setRate(listening.rate)
+            appState.trace("audio-rate:${listening.rate}")
+        }
+    }
+    LaunchedEffect(listening.sleepAt, loading) {
+        val deadline = listening.sleepAt ?: return@LaunchedEffect
+        if (loading) return@LaunchedEffect
+        delay(((deadline - System.nanoTime()) / 1_000_000).coerceAtLeast(0))
+        listening.sleepAt = null
+        resumeAfterMenu = false
+        if (isPlaying) togglePlayback()
+    }
+
+    LaunchedEffect(isPlaying, controlsTick, loading, showNext, options) {
+        if (isPlaying && !loading && !showNext && !options && activeSession?.audio == null) {
+            delay(4_200)
+            controlsVisible = false
+            appState.trace("hud-hidden")
+        }
+    }
+
+    fun back() {
+        if (route.party != null) partyMenu = true else appState.back()
+    }
+
+    RegisterTvInput { action ->
+        when {
+            action == TvAction.Back -> {
+                appState.trace("player-back")
+                back()
+            }
+            error != null -> if (action == TvAction.Select) restart(route, false)
+            loading || ended || changing -> Unit
+            else -> when (action) {
+                TvAction.Select -> if (controlsVisible) togglePlayback() else showControls()
+                TvAction.PlayPause -> togglePlayback()
+                TvAction.Left, TvAction.SeekBack -> seekBy(-10_000)
+                TvAction.Right, TvAction.SeekForward -> seekBy(10_000)
+                TvAction.Up -> {
+                    resumeAfterMenu = isPlaying && party == null
+                    if (resumeAfterMenu) togglePlayback()
+                    options = true
+                }
+                TvAction.Menu, TvAction.Down -> {
+                    if (action == TvAction.Menu && marker != null) {
+                        if (binding == null) seekBy((marker.second * 1000).toLong() - positionMs)
+                        else binding.requestSeek(marker.second, when (marker.first.wire) {
+                            "intro" -> RoomTransportIntent.SkipIntro
+                            "recap" -> RoomTransportIntent.SkipRecap
+                            else -> RoomTransportIntent.Seek
+                        })
+                        return@RegisterTvInput
+                    }
+                    showControls()
+                    if (party != null) partyMenu = true else showNext = next != null
+                }
+                TvAction.Back -> Unit // handled before loading and playback states
+            }
+        }
+    }
+
+    val session = activeSession
+    PlayerLayer(playerWindow?.takeIf { engine is MpvVideoEngine }) {
+        val audio = session?.audio
+        val globalMs = positionMs + (audio?.offsetMs ?: 0L)
+        if (audio != null && !loading && !ended && !options) {
+            AudioArtwork(audio, globalMs, listening)
+        } else if (session != null && audio == null && engine is DesktopVideoEngine && error == null) {
+            VideoFrame(engine, frame, Modifier.fillMaxSize())
+        }
+        if (route.party != null && (partyMenu || ended)) {
+            PartyControls(appState, ended) { partyMenu = false }
+            return@PlayerLayer
+        }
+        notice?.let { Box(Modifier.align(Alignment.TopCenter).padding(40.dp)) { HudChip(it) } }
+        if (loading) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.86f))) {
+                LoadingView("Preparing playback…")
+            }
+        }
+        if (error != null) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center).padding(48.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    Text("Playback unavailable", color = TvColors.OnSurface, style = MaterialTheme.typography.headlineMedium)
+                    Text(error!!, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyLarge)
+                    TvActionButton("Try again", focused = true, primary = true, onClick = { restart(route, false) })
+                    Text("A retry  ·  B back", color = TvColors.TertiaryText, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        if (session != null && !loading && error == null) {
+            if (changing) {
+                LoadingView("Changing playback…")
+            } else if (options && audio != null && !ended) {
+                AudioOptions(appState, session, globalMs, listening, { seekBy(it - globalMs) }, ::closeOptions)
+            } else if (options && engine != null && !ended) {
+                PlaybackOptions(
+                    appState, session, engine, autoplay, positionMs, subtitleDelayMs,
+                    onDelay = { delta ->
+                        val artifact = session.plan.subtitle.artifact
+                        val origin = artifact?.let {
+                            (it.timingOriginSeconds * 1000).toLong() - (session.timeline.timelineOffsetSeconds * 1000).toLong()
+                        } ?: 0L
+                        subtitleDelayMs = delta
+                        engine.setSubtitleDelay(origin + delta)
+                        appState.trace("subtitle-delay:ms=$delta")
+                    },
+                    onRefresh = {
+                        replacePlan(session, session.request.qualityPreference, session.plan.selectedTracks, refresh = true)
+                    },
+                    onAutoplay = {
+                        autoplay = it
+                        appState.preferences.edit().putBoolean(autoplayKey, it).apply()
+                        appState.trace("autoplay:$it")
+                    },
+                    onChange = { quality, tracks -> replacePlan(session, quality, tracks) },
+                    onDismiss = ::closeOptions,
+                )
+            } else if (ended || showNext) {
+                PlaybackChoices(
+                    session = session,
+                    ended = ended,
+                    autoplay = autoplay,
+                    next = next,
+                    onNext = { episode ->
+                        appState.replace(AppRoute.Player(
+                            contentId = episode.contentId,
+                            libraryId = route.libraryId,
+                            startPosition = 0.0,
+                            titleHint = session.title,
+                        ))
+                    },
+                    onReplay = {
+                        restart(AppRoute.Player(session.contentId, route.libraryId, route.fileId, 0.0, session.title), false)
+                    },
+                    onDismiss = {
+                        if (ended) appState.back() else {
+                            showNext = false
+                            showControls()
+                        }
+                    },
+                )
+            } else if (controlsVisible) {
+                PlayerHud(session, globalMs, audio?.durationMs ?: durationMs, isPlaying, next != null)
+            }
+            if (marker != null && !ended && !changing && !showNext && !options) {
+                Box(Modifier.align(Alignment.CenterEnd).padding(48.dp)) { HudChip("Y   Skip ${marker.first.wire}") }
+            }
+        }
+    }
+}
+
+/** Native mpv sits above the main Compose surface. Its HUD needs its own transparent layer. */
+@Composable
+private fun PlayerLayer(owner: Window?, content: @Composable BoxScope.() -> Unit) {
+    if (owner == null) {
+        Box(Modifier.fillMaxSize().background(Color.Black), content = content)
+        return
+    }
+    val density = LocalDensity.current
+    // Keep focus on the main window: on X11 without a window manager,
+    // closing a focused dialog can leave the controller permanently inactive.
+    // Gamescope composites a popup over the game but replaces it with a dialog.
+    DialogWindow(
+        create = {
+            ComposeDialog(owner, Dialog.ModalityType.MODELESS).apply {
+                if (!System.getenv("GAMESCOPE_WAYLAND_DISPLAY").isNullOrEmpty()) type = Window.Type.POPUP
+                title = "Silo playback"
+                isUndecorated = true
+                isTransparent = true
+                isResizable = false
+                focusableWindowState = false
+                bounds = owner.bounds
+            }
+        },
+        dispose = ComposeDialog::dispose,
+    ) {
+        CompositionLocalProvider(LocalDensity provides density) {
+            Box(Modifier.fillMaxSize(), content = content)
+        }
+    }
+}
+
+@Composable
+private fun PlaybackChoices(
+    session: DesktopPlaybackSession,
+    ended: Boolean,
+    autoplay: Boolean,
+    next: EpisodeListItem?,
+    onNext: (EpisodeListItem) -> Unit,
+    onReplay: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var index by remember(ended, next) { mutableStateOf(0) }
+    var countdown by remember(ended, next) { mutableStateOf(if (ended && autoplay && next != null) 5 else 0) }
+    LaunchedEffect(ended, next, autoplay) {
+        while (countdown > 0) {
+            delay(1000)
+            if (countdown > 0 && --countdown == 0 && next != null) onNext(next)
+        }
+    }
+    val first = when {
+        countdown > 0 -> "Play next in ${countdown}s"
+        next != null -> "Play next"
+        else -> "Replay"
+    }
+    val second = when {
+        !ended -> "Keep watching"
+        next != null -> "Replay"
+        else -> "Back"
+    }
+    fun choose(i: Int) {
+        countdown = 0
+        when {
+            i == 0 && next != null -> onNext(next)
+            ended && (i == 0 || next != null) -> onReplay()
+            else -> onDismiss()
+        }
+    }
+    RegisterTvInput(priority = 10) { action ->
+        countdown = 0
+        when (action) {
+            TvAction.Left, TvAction.Up -> index = 0
+            TvAction.Right, TvAction.Down -> index = 1
+            TvAction.Select -> choose(index)
+            TvAction.Back, TvAction.Menu -> onDismiss()
+            else -> Unit
+        }
+    }
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.46f), Color.Black))
+        ).padding(horizontal = 54.dp, vertical = 46.dp),
+        contentAlignment = Alignment.BottomStart,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                if (next != null) "Up next   /   ${session.title}" else "Finished",
+                color = TvColors.SecondaryText,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                if (next != null) "S${next.seasonNumber} · E${next.episodeNumber}   ${next.title.orEmpty()}"
+                else session.subtitle ?: session.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = Color.White,
+                style = MaterialTheme.typography.displayMedium,
+            )
+            Spacer(Modifier.height(2.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                TvActionButton(first, focused = index == 0) { choose(0) }
+                TvActionButton(second, focused = index == 1) { choose(1) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoFrame(engine: DesktopVideoEngine, frame: Bitmap, modifier: Modifier = Modifier) {
+    val imageBitmap: ImageBitmap = remember(frame) { frame.asComposeImageBitmap() }
+    val version by engine.frameGeneration.collectAsState()
+    Canvas(modifier.background(Color.Black)) {
+        if (version != 0L) engine.updateBitmap(frame)
+        val sourceWidth = frame.width
+        val sourceHeight = frame.height
+        if (sourceWidth <= 0 || sourceHeight <= 0) return@Canvas
+        val width = size.width
+        val height = size.height
+        val scale = min(width / sourceWidth.toFloat(), height / sourceHeight.toFloat())
+        val targetWidth = (sourceWidth * scale).roundToInt().coerceAtLeast(1)
+        val targetHeight = (sourceHeight * scale).roundToInt().coerceAtLeast(1)
+        val left = ((width - targetWidth) / 2f).roundToInt()
+        val top = ((height - targetHeight) / 2f).roundToInt()
+        drawImage(
+            image = imageBitmap,
+            srcOffset = IntOffset.Zero,
+            srcSize = IntSize(sourceWidth, sourceHeight),
+            dstOffset = IntOffset(left, top),
+            dstSize = IntSize(targetWidth, targetHeight),
+            filterQuality = FilterQuality.Low,
+        )
+    }
+}
+
+@Composable
+private fun PlayerHud(
+    session: DesktopPlaybackSession,
+    positionMs: Long,
+    durationMs: Long,
+    isPlaying: Boolean,
+    hasNext: Boolean,
+) {
+    val duration = if (durationMs > 0) durationMs else ((session.durationSeconds ?: 0.0) * 1000.0).toLong()
+    val progress = if (duration > 0) (positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
+    val deliveryLabel = when {
+        session.hls -> "HLS stream"
+        session.delivery.name == "ORIGINAL_HTTP" -> "Direct stream"
+        else -> session.delivery.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }
+    }
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(190.dp)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Black.copy(alpha = 0.80f), Color.Black.copy(alpha = 0.34f), Color.Transparent)
+                    )
+                )
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(270.dp)
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.94f))
+                    )
+                )
+        )
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 30.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = session.title,
+                    color = TvColors.OnSurface,
+                    style = MaterialTheme.typography.headlineMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!session.subtitle.isNullOrBlank()) {
+                    Text(
+                        text = session.subtitle,
+                        color = TvColors.SecondaryText,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.width(24.dp))
+            Text(
+                text = deliveryLabel,
+                color = TvColors.SecondaryText,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 48.dp, vertical = 30.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = formatPlayerTime(positionMs),
+                    color = TvColors.OnSurface,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Text(
+                    text = if (duration > 0) formatPlayerTime(duration) else "--:--",
+                    color = TvColors.SecondaryText,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+            Spacer(Modifier.height(7.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Color.White.copy(alpha = 0.26f))
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(progress)
+                        .fillMaxHeight()
+                        .background(Color.White)
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HudChip("−10s")
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(TvColors.FocusedContainer)
+                        .padding(horizontal = 26.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = if (isPlaying) "Pause" else "Play",
+                        color = TvColors.FocusedContent,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+                HudChip("+10s")
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "A Play/Pause  ·  ◀ ▶ Seek  ·  ↑ Options  ·  " + (if (hasNext) "↓ Up next  ·  " else "") + "B Back",
+                    color = TvColors.SecondaryText,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HudChip(label: String) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(TvColors.SelectedContainer)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+    ) {
+        Text(label, color = TvColors.OnSurface, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+internal fun formatPlayerTime(ms: Long): String {
+    val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+        String.format(java.util.Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(java.util.Locale.US, "%d:%02d", minutes, seconds)
+    }
+}

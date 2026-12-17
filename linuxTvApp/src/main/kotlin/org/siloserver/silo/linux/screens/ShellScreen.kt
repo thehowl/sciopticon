@@ -1,0 +1,1158 @@
+package org.siloserver.silo.linux.screens
+
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import org.siloserver.silo.linux.app.AppRoute
+import org.siloserver.silo.linux.app.LibraryFilter
+import org.siloserver.silo.linux.app.ShellTab
+import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.app.displayError
+import org.siloserver.silo.linux.app.toDisplayString
+import org.siloserver.silo.linux.input.RegisterTvInput
+import org.siloserver.silo.linux.input.TvAction
+import org.siloserver.silo.linux.ui.BackdropCard
+import org.siloserver.silo.linux.ui.LoadingView
+import org.siloserver.silo.linux.ui.PosterCard
+import org.siloserver.silo.linux.ui.RemoteImage
+import org.siloserver.silo.linux.ui.SiloWordmark
+import org.siloserver.silo.linux.ui.TvActionButton
+import org.siloserver.silo.linux.ui.TvColors
+import org.siloserver.silo.linux.ui.TvTextEntry
+import org.siloserver.silo.linux.ui.TvOption
+import org.siloserver.silo.linux.ui.TvOptionList
+import org.siloserver.silo.linux.ui.TvPanelShape
+import org.siloserver.silo.linux.ui.TvPillButton
+import org.siloserver.silo.model.catalog.BrowseItem
+import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
+import org.siloserver.silo.model.section.ResolvedSection
+import org.siloserver.silo.model.section.SectionItem
+import org.siloserver.silo.model.section.cappedForRow
+import org.siloserver.silo.model.section.offersExploreAll
+import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.network.apiv2.CatalogContinuationV2
+import org.siloserver.silo.viewmodel.HomeDismissal
+import org.siloserver.silo.viewmodel.HomeViewModel
+
+private sealed interface TopItem {
+    data object Search : TopItem
+    data class Tab(val tab: ShellTab, val label: String) : TopItem
+    data object Profile : TopItem
+}
+
+internal val LocalContentFocused = compositionLocalOf { true }
+
+internal class ShellContentInput {
+    var handler: (TvAction) -> Boolean = { false }
+}
+
+@Composable
+fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
+    val topItems = remember(appState.libraries) {
+        buildList {
+            add(TopItem.Search)
+            add(TopItem.Tab(ShellTab.Home, "Home"))
+            if (appState.hasMovieLibrary()) add(TopItem.Tab(ShellTab.Movies, "Movies"))
+            if (appState.hasShowLibrary()) add(TopItem.Tab(ShellTab.Shows, "Shows"))
+            if (appState.librariesFor(ShellTab.Audio).isNotEmpty()) add(TopItem.Tab(ShellTab.Audio, "Audio"))
+            add(TopItem.Tab(ShellTab.ForYou, "For You"))
+            add(TopItem.Tab(ShellTab.Calendar, "Calendar"))
+            add(TopItem.Profile)
+        }
+    }
+    val shellInput = remember { ShellContentInput() }
+    var topFocused by remember { mutableStateOf(false) }
+    var topIndex by remember { mutableStateOf(1) }
+    val requestsEnabled by appState.requestsFeature.isEnabled.collectAsState()
+    val partyEnabled = appState.parties.available
+    var menuIndex by remember(requestsEnabled, partyEnabled) { mutableStateOf(0) }
+    val menuItems = buildList {
+        add("Switch profile")
+        add("Settings")
+        if (requestsEnabled) add("Requests")
+        if (partyEnabled) add("Watch Party")
+        add("Sign out")
+        add("Exit Silo")
+    }
+    val activeProfile = appState.activeProfile
+
+    fun topIndexForTab(tab: ShellTab): Int = topItems.indexOfFirst {
+        if (tab == ShellTab.Search) it is TopItem.Search else it is TopItem.Tab && it.tab == tab
+    }.coerceAtLeast(0)
+
+    fun openMenu() {
+        menuIndex = 0
+        appState.profileMenuOpen = true
+    }
+
+    fun selectMenu(index: Int) {
+        appState.profileMenuOpen = false
+        when (index) {
+            0 -> {
+                appState.loadProfiles()
+                appState.navigate(AppRoute.Profiles)
+            }
+            1 -> appState.navigate(AppRoute.Settings)
+            menuItems.lastIndex -> onExit()
+            menuItems.lastIndex - 1 -> appState.signOut()
+            else -> if (requestsEnabled && index == 2) appState.navigate(AppRoute.Requests())
+                else if (partyEnabled) appState.navigate(AppRoute.Party())
+        }
+    }
+
+    fun activateTop(index: Int) {
+        when (val item = topItems.getOrNull(index)) {
+            TopItem.Search -> {
+                appState.selectedTab = ShellTab.Search
+                appState.searchZone = 0
+                topFocused = false
+                appState.trace("tab:Search")
+            }
+            is TopItem.Tab -> {
+                appState.selectedTab = item.tab
+                topFocused = false
+                appState.trace("tab:" + item.tab.name)
+            }
+            TopItem.Profile -> openMenu()
+            null -> Unit
+        }
+    }
+
+    RegisterTvInput { action ->
+        if (appState.profileMenuOpen) {
+            when (action) {
+                TvAction.Up -> menuIndex = (menuIndex - 1).coerceAtLeast(0)
+                TvAction.Down -> menuIndex = (menuIndex + 1).coerceAtMost(menuItems.lastIndex)
+                TvAction.Select -> selectMenu(menuIndex)
+                TvAction.Back, TvAction.Menu -> appState.profileMenuOpen = false
+                else -> Unit
+            }
+            return@RegisterTvInput
+        }
+        if (topFocused) {
+            when (action) {
+                TvAction.Left -> topIndex = (topIndex - 1).coerceAtLeast(0)
+                TvAction.Right -> topIndex = (topIndex + 1).coerceAtMost(topItems.lastIndex)
+                TvAction.Select -> activateTop(topIndex)
+                TvAction.Down -> topFocused = false
+                TvAction.Back -> topFocused = false
+                TvAction.Menu -> openMenu()
+                else -> Unit
+            }
+            return@RegisterTvInput
+        }
+        val consumed = shellInput.handler(action)
+        if (consumed) return@RegisterTvInput
+        when (action) {
+            TvAction.Up -> {
+                topFocused = true
+                topIndex = topIndexForTab(appState.selectedTab)
+            }
+            TvAction.Back -> {
+                if (appState.selectedTab != ShellTab.Home) {
+                    appState.selectedTab = ShellTab.Home
+                } else {
+                    topFocused = true
+                    topIndex = topIndexForTab(ShellTab.Home)
+                }
+            }
+            TvAction.Menu -> openMenu()
+            else -> Unit
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(TvColors.Background)) {
+        Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(76.dp)
+                .background(TvColors.Background)
+                .graphicsLayer { alpha = if (topFocused || appState.profileMenuOpen) 1f else 0.72f }
+                .padding(horizontal = 44.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SiloWordmark(dimmed = !topFocused)
+            Spacer(Modifier.width(34.dp))
+            topItems.forEachIndexed { index, item ->
+                if (item is TopItem.Profile) {
+                    Spacer(Modifier.weight(1f))
+                    val focused = topFocused && topIndex == index
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(TvColors.SurfaceElevated)
+                            .border(
+                                if (focused) 3.dp else 1.dp,
+                                if (focused) Color.White else TvColors.Outline,
+                                CircleShape,
+                            )
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                topFocused = true
+                                topIndex = index
+                                openMenu()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!activeProfile?.avatarUrl.isNullOrBlank()) {
+                            RemoteImage(
+                                url = activeProfile.avatarUrl,
+                                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                contentScale = ContentScale.Crop,
+                            )
+                        } else {
+                            Text(
+                                text = activeProfile?.name?.take(1)?.uppercase() ?: "?",
+                                color = TvColors.OnSurface,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp,
+                            )
+                        }
+                    }
+                } else {
+                    val focused = topFocused && topIndex == index
+                    val selected = when (item) {
+                        TopItem.Search -> appState.selectedTab == ShellTab.Search
+                        is TopItem.Tab -> appState.selectedTab == item.tab
+                    }
+                    val label = if (item is TopItem.Tab) item.label else "Search"
+                    TvPillButton(
+                        label = label,
+                        focused = focused,
+                        selected = selected,
+                        onClick = {
+                            topFocused = true
+                            topIndex = index
+                            activateTop(index)
+                        },
+                        modifier = Modifier.padding(horizontal = 3.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            CompositionLocalProvider(
+                LocalContentFocused provides (!topFocused && !appState.profileMenuOpen)
+            ) {
+                when (appState.selectedTab) {
+                    ShellTab.Home -> HomeContent(appState, shellInput)
+                    ShellTab.Movies -> LibraryContent(appState, ShellTab.Movies, shellInput)
+                    ShellTab.Shows -> LibraryContent(appState, ShellTab.Shows, shellInput)
+                    ShellTab.Audio -> LibraryContent(appState, ShellTab.Audio, shellInput)
+                    ShellTab.ForYou -> LibraryContent(appState, ShellTab.ForYou, shellInput)
+                    ShellTab.Calendar -> CalendarContent(appState, shellInput)
+                    ShellTab.Search -> SearchContent(appState, shellInput)
+                }
+            }
+        }
+        }
+
+        if (appState.profileMenuOpen) {
+            ProfileMenuOverlay(
+                appState = appState,
+                menuItems = menuItems,
+                menuIndex = menuIndex,
+                onSelect = ::selectMenu,
+                onDismiss = { appState.profileMenuOpen = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProfileMenuOverlay(
+    appState: SiloAppState,
+    menuItems: List<String>,
+    menuIndex: Int,
+    onSelect: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val profile = appState.activeProfile
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.28f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(top = 82.dp, start = 44.dp, end = 44.dp, bottom = 36.dp),
+        horizontalAlignment = Alignment.End,
+    ) {
+        Column(
+            modifier = Modifier
+                .width(312.dp)
+                .clip(TvPanelShape)
+                .background(TvColors.SurfaceVariant)
+                .border(1.dp, TvColors.Outline, TvPanelShape)
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(TvColors.SurfaceElevated)
+                        .border(1.dp, TvColors.Outline, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        profile?.name?.take(1)?.uppercase() ?: "?",
+                        color = TvColors.OnSurface,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(profile?.name ?: "Profile", color = TvColors.OnSurface, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        appState.serverRegistry.activeEntry.value?.displayName ?: "Silo",
+                        color = TvColors.SecondaryText,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            menuItems.forEachIndexed { index, item ->
+                TvPillButton(
+                    label = item,
+                    focused = menuIndex == index,
+                    onClick = { onSelect(index) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Text(
+                "D-pad move  ·  A select  ·  B close",
+                color = TvColors.TertiaryText,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            )
+        }
+    }
+}
+
+private val ResolvedSection.lastCard: Int
+    get() = when {
+        isCollectionRow -> collections.lastIndex
+        offersExploreAll -> items.size
+        else -> items.lastIndex
+    }
+
+private fun SiloAppState.explore(section: ResolvedSection) {
+    navigate(AppRoute.Shelf.Section(section.id, section.title, detailLibrary = section.libraryIdInt))
+}
+
+@Composable
+private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
+    val viewModel: HomeViewModel = appState.homeViewModel ?: run {
+        LoadingView("Loading Home…")
+        return
+    }
+    val state by viewModel.uiState.collectAsState()
+    val sections = remember(state.sections) {
+        state.sections.map { section ->
+            if (section.isCollectionRow) section.copy(collections = section.collections.filter { it.isOpenable })
+            else section.copy(items = section.items.filterNot { isEbookLikeLibraryType(it.type) }).cappedForRow()
+        }.filter { it.hasCards }
+    }
+    val rowListState = rememberLazyListState()
+    var menu by remember { mutableStateOf<Pair<ResolvedSection, SectionItem>?>(null) }
+
+    LaunchedEffect(sections) {
+        if (sections.isNotEmpty()) {
+            appState.trace("home-loaded:rows=" + sections.size + ":items=" + sections.sumOf { it.items.size })
+        }
+        if (sections.isEmpty()) {
+            appState.homeRow = 0
+            appState.homeCol = 0
+        } else {
+            appState.homeRow = appState.homeRow.coerceIn(0, sections.lastIndex)
+            appState.homeCol = appState.homeCol.coerceIn(0, sections[appState.homeRow].lastCard)
+        }
+    }
+    LaunchedEffect(appState.homeRow, sections.size) {
+        if (sections.isNotEmpty()) {
+            rowListState.animateScrollToItem(appState.homeRow.coerceIn(0, sections.lastIndex))
+        }
+    }
+
+    SideEffect {
+        shellInput.handler = handler@{ action ->
+            if (sections.isEmpty()) {
+                if (action == TvAction.Select) {
+                    viewModel.loadSections()
+                    return@handler true
+                }
+                return@handler false
+            }
+            val rowIndex = appState.homeRow.coerceIn(0, sections.lastIndex)
+            val rowItems = sections[rowIndex].items
+            val colIndex = appState.homeCol.coerceIn(0, sections[rowIndex].lastCard)
+            when (action) {
+                TvAction.Up -> {
+                    if (rowIndex > 0) {
+                        appState.homeRow = rowIndex - 1
+                        appState.homeCol = colIndex.coerceAtMost(sections[rowIndex - 1].lastCard)
+                        true
+                    } else false
+                }
+                TvAction.Down -> {
+                    if (rowIndex < sections.lastIndex) {
+                        appState.homeRow = rowIndex + 1
+                        appState.homeCol = colIndex.coerceAtMost(sections[rowIndex + 1].lastCard)
+                    }
+                    true
+                }
+                TvAction.Left -> {
+                    if (colIndex > 0) appState.homeCol = colIndex - 1
+                    true
+                }
+                TvAction.Right -> {
+                    if (colIndex < sections[rowIndex].lastCard) appState.homeCol = colIndex + 1
+                    true
+                }
+                TvAction.Select -> {
+                    val section = sections[rowIndex]
+                    val item = rowItems.getOrNull(colIndex)
+                    when {
+                        section.isCollectionRow -> appState.openCollection(section.collections[colIndex])
+                        item != null -> appState.openDetail(item.contentId, section.libraryIdInt, item.title, item.type)
+                        section.offersExploreAll -> appState.explore(section)
+                    }
+                    true
+                }
+                TvAction.SeekForward -> {
+                    rowItems.getOrNull(colIndex)?.let { item ->
+                        menu = sections[rowIndex] to item
+                        appState.trace("home-actions:open")
+                    }
+                    true
+                }
+                TvAction.PlayPause -> {
+                    val section = sections[rowIndex]
+                    val item = rowItems.getOrNull(colIndex)
+                    if (item != null) {
+                        appState.openPlayer(
+                            contentId = item.contentId,
+                            libraryId = section.libraryIdInt,
+                            titleHint = item.title,
+                            series = item.type == "series",
+                        )
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    when {
+        state.isLoading && sections.isEmpty() -> LoadingView("Loading Home…")
+        sections.isEmpty() && state.error != null -> {
+            Box(Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    Text(
+                        state.error?.toDisplayString() ?: "Couldn't load Home.",
+                        color = TvColors.OnSurface,
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                    TvActionButton("Try again", focused = true, primary = true, onClick = { viewModel.refresh() })
+                    Text("A retry  ·  Up navigation", color = TvColors.TertiaryText, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        sections.isEmpty() && !state.isLoading -> {
+            Box(Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Text("Home is empty", color = TvColors.OnSurface, style = MaterialTheme.typography.headlineMedium)
+                    Text(
+                        "Nothing is on your Home rows yet. Watch something or pick a library above.",
+                        color = TvColors.SecondaryText,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            }
+        }
+        else -> Column(Modifier.fillMaxSize()) {
+            val current = sections[appState.homeRow.coerceIn(0, sections.lastIndex)]
+            HomeSelection(current, appState.homeCol)
+            HomeRailList(sections, appState, rowListState)
+        }
+    }
+    menu?.let { (section, item) ->
+        HomeActions(item, section, viewModel) {
+            appState.trace("home-actions:closed")
+            menu = null
+        }
+    }
+}
+
+@Composable
+private fun HomeSelection(section: ResolvedSection, column: Int) {
+    val item = section.items.getOrNull(column)
+    val collection = section.collections.getOrNull(column)
+    val title = item?.seriesTitle ?: item?.title ?: collection?.title ?: section.title
+    val metadata = buildList {
+        item?.caption()?.let(::add)
+        if (item?.seriesTitle != null) add(item.title)
+        item?.contentRating?.let(::add)
+        item?.genres?.take(2)?.let(::addAll)
+        if (item?.userState?.played == true) add("Watched")
+        if (collection != null) add("${collection.itemCount} titles")
+    }.joinToString("    ·    ")
+    val backdrop = item?.backdropUrl ?: item?.seriesBackdropUrl
+    var art by remember { mutableStateOf(backdrop) }
+    // Skip artwork requests for titles passed over while holding the stick.
+    LaunchedEffect(backdrop) {
+        delay(180)
+        art = backdrop
+    }
+    Box(Modifier.fillMaxWidth().height(172.dp)) {
+        Crossfade(art, Modifier.matchParentSize(), tween(240), label = "homeBackdrop") { url ->
+            if (url != null) {
+                Box(Modifier.fillMaxSize()) {
+                    RemoteImage(url, Modifier.fillMaxWidth(.65f).fillMaxHeight().align(Alignment.CenterEnd))
+                    Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
+                        .36f to Color.Black, .61f to Color.Black.copy(alpha = .8f), 1f to Color.Black.copy(alpha = .2f),
+                    )).background(Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = .45f), .38f to Color.Transparent, 1f to Color.Black,
+                    )))
+                }
+            }
+        }
+        Column(
+            Modifier.align(Alignment.CenterStart).padding(start = 52.dp).width(780.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.displaySmall, color = TvColors.OnSurface,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.bodyMedium,
+                color = TvColors.SecondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            item?.overview?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = TvColors.SecondaryText,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Text(
+                if (item == null) "A  Open" else "A  Details      X  Play      RB  More",
+                style = MaterialTheme.typography.labelMedium, color = TvColors.SecondaryText,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeActions(item: SectionItem, section: ResolvedSection, vm: HomeViewModel, close: () -> Unit) {
+    var confirm by remember { mutableStateOf<TvOption?>(null) }
+    val state = item.userState
+    val watched = state?.played == true
+    val favorite = state?.isFavorite == true
+    val watchlist = state?.inWatchlist == true
+    val actions = buildList {
+        add(TvOption(if (watchlist) "Remove from Watchlist" else "Add to Watchlist") {
+            vm.toggleWatchlist(item.contentId, !watchlist)
+            close()
+        })
+        add(TvOption(if (favorite) "Remove from Favorites" else "Add to Favorites") {
+            vm.toggleFavorite(item.contentId, !favorite)
+            close()
+        })
+        val label = if (watched) "Mark unwatched" else "Mark watched"
+        add(TvOption(label) {
+            confirm = TvOption(label) { vm.setWatched(item.contentId, !watched); close() }
+        })
+        if (section.sectionType in HomeDismissal.sectionTypes) {
+            HomeDismissal.of(item)?.let { dismissal ->
+                add(TvOption(dismissal.menuLabel) {
+                    confirm = TvOption(dismissal.menuLabel) { vm.dismissFromHome(item); close() }
+                })
+            }
+        }
+        add(TvOption("Back", close))
+    }
+    Box(Modifier.fillMaxSize().background(TvColors.Background)) {
+        val pending = confirm
+        if (pending == null) {
+            TvOptionList(item.title, actions, close)
+        } else {
+            TvOptionList(item.title, listOf(TvOption("Cancel") { confirm = null }, pending), { confirm = null },
+                "${pending.label} for this profile?")
+        }
+    }
+}
+
+@Composable
+private fun HomeRailList(
+    sections: List<ResolvedSection>,
+    appState: SiloAppState,
+    rowListState: LazyListState,
+) {
+    LazyColumn(
+        state = rowListState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 10.dp, bottom = 36.dp, start = 44.dp, end = 44.dp),
+        verticalArrangement = Arrangement.spacedBy(26.dp),
+    ) {
+        itemsIndexed(sections, key = { _, section -> section.id }) { rowIndex, section ->
+            HomeRow(
+                section = section,
+                rowIndex = rowIndex,
+                appState = appState,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeRow(
+    section: ResolvedSection,
+    rowIndex: Int,
+    appState: SiloAppState,
+) {
+    val rowState = rememberLazyListState()
+    val focusedHere = appState.homeRow == rowIndex
+    val progressRow = remember(section.sectionType) {
+        val type = section.sectionType.lowercase()
+        type.contains("continue") || type.contains("next_up") || type.contains("progress") ||
+            type.contains("resume") || type.contains("in_progress")
+    }
+    LaunchedEffect(focusedHere, appState.homeCol, section.lastCard) {
+        if (focusedHere && section.hasCards) {
+            rowState.animateScrollToItem((appState.homeCol - 1).coerceAtLeast(0))
+        }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text = section.title,
+            color = TvColors.OnSurface,
+            style = MaterialTheme.typography.headlineMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 9.dp, bottom = 6.dp),
+        )
+        LazyRow(
+            state = rowState,
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 11.dp),
+        ) {
+            if (section.isCollectionRow) {
+                itemsIndexed(section.collections, key = { _, card -> card.rowKey }) { i, card ->
+                    PosterCard(card.title, card.posterUrl, LocalContentFocused.current && focusedHere && appState.homeCol == i,
+                        caption = "${card.itemCount} titles", onClick = {
+                            appState.homeRow = rowIndex
+                            appState.homeCol = i
+                            appState.openCollection(card)
+                        })
+                }
+                return@LazyRow
+            }
+            itemsIndexed(section.items, key = { index, item -> item.contentId + "-" + index }) { colIndex, item ->
+                val focused = LocalContentFocused.current && focusedHere && appState.homeCol == colIndex
+                val progress = item.progressFraction()
+                val episodeBadge = item.episodeBadge()
+                val libraryId = section.libraryIdInt
+                if (progressRow) {
+                    BackdropCard(
+                        title = item.title,
+                        imageUrl = item.backdropUrl ?: item.seriesBackdropUrl ?: item.posterUrl ?: item.seriesPosterUrl,
+                        focused = focused,
+                        caption = item.caption(),
+                        progress = progress,
+                        onClick = {
+                            appState.homeRow = rowIndex
+                            appState.homeCol = colIndex
+                            appState.openDetail(item.contentId, libraryId, item.title, item.type)
+                        },
+                    )
+                } else {
+                    PosterCard(
+                        title = item.title,
+                        imageUrl = item.posterUrl ?: item.seriesPosterUrl ?: item.backdropUrl ?: item.seriesBackdropUrl,
+                        focused = focused,
+                        caption = item.caption(),
+                        progress = progress,
+                        badge = episodeBadge,
+                        onClick = {
+                            appState.homeRow = rowIndex
+                            appState.homeCol = colIndex
+                            appState.openDetail(item.contentId, libraryId, item.title, item.type)
+                        },
+                    )
+                }
+            }
+            if (section.offersExploreAll) item {
+                val focused = LocalContentFocused.current && focusedHere && appState.homeCol == section.items.size
+                val open = {
+                    appState.homeRow = rowIndex
+                    appState.homeCol = section.items.size
+                    appState.explore(section)
+                }
+                if (progressRow) BackdropCard("Explore all", null, focused, onClick = open)
+                else PosterCard("Explore all", null, focused, onClick = open)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: ShellContentInput) {
+    val personal = tab == ShellTab.ForYou
+    val choices = remember(appState.libraries, tab) {
+        appState.librariesFor(tab)
+    }
+    val sections = if (personal) listOf("Watchlist", "Favorites") else choices.map { it.name }
+    val section = (appState.browseSection[tab] ?: 0).coerceIn(0, sections.lastIndex.coerceAtLeast(0))
+    val library = choices.getOrNull(section)
+    val source = if (personal) sections[section].lowercase() else null
+    val filter = library?.let { appState.libraryFilters[it.id] } ?: LibraryFilter()
+    val type = if (library?.type == "mixed") (if (tab == ShellTab.Movies) "movie" else "series") else null
+    suspend fun load(cursor: CatalogContinuationV2?) = appState.catalogRepository.browse(
+        source = source, libraryId = library?.id, mediaType = type, continuation = cursor, limit = 60,
+        sort = filter.sort.field, order = filter.sort.order, genre = filter.genre, contentRating = filter.rating,
+    )
+    val title = if (personal) sections[section] else tab.name
+    var header by remember(tab) { mutableStateOf(personal && tab !in appState.browseFocus) }
+    var reload by remember(tab) { mutableStateOf(0) }
+    var loading by remember(tab, section) { mutableStateOf(true) }
+    var error by remember(tab, section) { mutableStateOf<String?>(null) }
+    var items by remember(tab, section) { mutableStateOf<List<BrowseItem>>(emptyList()) }
+    var continuation by remember(tab, section) { mutableStateOf<CatalogContinuationV2?>(null) }
+    fun focusNow() = appState.browseFocus[tab] ?: 0
+    fun setFocus(index: Int) { appState.browseFocus[tab] = index }
+    fun switchSection(index: Int) {
+        if (index !in sections.indices || section == index) return
+        appState.browseSection[tab] = index
+        setFocus(0)
+    }
+
+    LaunchedEffect(tab, library?.id, section, filter, appState.librariesLoading, reload) {
+        if (!personal && library == null) {
+            loading = appState.librariesLoading
+            error = appState.librariesError
+            return@LaunchedEffect
+        }
+        loading = true
+        error = null
+        continuation = null
+        val result = load(null)
+        loading = false
+        when (result) {
+            is ApiResult.Success -> {
+                items = result.data.items.filterNot { isEbookLikeLibraryType(it.type) }
+                continuation = result.data.continuation
+                if (items.isNotEmpty() && continuation == null) setFocus(focusNow().coerceIn(0, items.lastIndex))
+                appState.trace("library-loaded:$title:count=${items.size}:sort=${filter.sort.name}")
+            }
+            else -> error = result.displayError("Couldn't load $title.")
+        }
+    }
+
+    val loadMore = !loading && focusNow() >= items.size - 12
+    LaunchedEffect(tab, section, filter, continuation, loadMore) {
+        val cursor = continuation ?: return@LaunchedEffect
+        if (!loadMore) return@LaunchedEffect
+        val page = load(cursor)
+        if (page is ApiResult.Success) {
+            items = (items + page.data.items.filterNot { isEbookLikeLibraryType(it.type) }).distinctBy { it.contentId }
+            continuation = page.data.continuation
+            if (continuation == null) setFocus(focusNow().coerceAtMost(items.lastIndex.coerceAtLeast(0)))
+        } else error = page.displayError("Couldn't load more titles.")
+    }
+
+    SideEffect {
+        shellInput.handler = handler@{ action ->
+            if (personal && action == TvAction.PlayPause && (header || items.isEmpty())) {
+                appState.navigate(AppRoute.Links("Collections"))
+                return@handler true
+            }
+            if (action == TvAction.SeekForward && library != null) {
+                appState.navigate(AppRoute.LibraryOptions(library))
+                return@handler true
+            }
+            if (action == TvAction.SeekForward || action == TvAction.SeekBack) {
+                switchSection(section + if (action == TvAction.SeekForward) 1 else -1)
+                return@handler true
+            }
+            if (header && sections.size > 1) {
+                when (action) {
+                    TvAction.Left -> switchSection(section - 1)
+                    TvAction.Right -> switchSection(section + 1)
+                    TvAction.Down, TvAction.Select -> {
+                        if (items.isNotEmpty()) header = false else if (error != null) reload++
+                    }
+                    else -> return@handler false
+                }
+                return@handler true
+            }
+            if (items.isEmpty()) {
+                if (action == TvAction.Select && !loading) {
+                    if (!personal && library == null) appState.loadLibraries() else reload++
+                    return@handler true
+                }
+                if (action == TvAction.Up && sections.size > 1) {
+                    header = true
+                    return@handler true
+                }
+                return@handler false
+            }
+            val index = focusNow().coerceIn(0, items.lastIndex)
+            val item = items[index]
+            when (action) {
+                TvAction.Left -> if (index % 6 > 0) setFocus(index - 1)
+                TvAction.Right -> if (index < items.lastIndex && index % 6 < 5) setFocus(index + 1)
+                TvAction.Up -> when {
+                    index >= 6 -> setFocus(index - 6)
+                    sections.size > 1 -> header = true
+                    else -> return@handler false
+                }
+                TvAction.Down -> if (index / 6 < items.lastIndex / 6) setFocus((index + 6).coerceAtMost(items.lastIndex))
+                TvAction.Select, TvAction.PlayPause -> appState.openCard(item, library?.id, action == TvAction.PlayPause)
+                else -> return@handler false
+            }
+            true
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        if (sections.size > 1) {
+            val sectionRow = rememberLazyListState()
+            LaunchedEffect(section) { sectionRow.scrollToItem((section - 1).coerceAtLeast(0)) }
+            LazyRow(state = sectionRow, contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp)) {
+                itemsIndexed(sections) { i, label ->
+                    TvPillButton(label, LocalContentFocused.current && header && section == i,
+                        { header = true; switchSection(i) }, selected = section == i)
+                }
+            }
+        } else {
+            Text(title, color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall,
+                modifier = Modifier.padding(horizontal = 48.dp, vertical = 10.dp))
+        }
+        if (personal && (header || items.isEmpty())) {
+            Text("X  Collections", color = TvColors.SecondaryText, modifier = Modifier.padding(start = 54.dp, bottom = 8.dp))
+        }
+        if (library != null) {
+            val info = listOfNotNull(filter.sort.label, filter.genre, filter.rating).joinToString("  ·  ")
+            Text("RB  Filters and sections     ·     $info", color = TvColors.SecondaryText,
+                modifier = Modifier.padding(start = 54.dp, bottom = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        when {
+            loading -> LoadingView("Loading $title…")
+            items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(error?.let { "$it   ·   A Retry" } ?: "$title is empty",
+                    color = TvColors.SecondaryText, style = MaterialTheme.typography.headlineSmall)
+            }
+            else -> {
+                error?.let { Text(it, color = TvColors.Error, modifier = Modifier.padding(horizontal = 48.dp)) }
+                CatalogGrid(items, focusNow(), LocalContentFocused.current && !header) { index ->
+                    setFocus(index)
+                    appState.openCard(items[index], library?.id)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput) {
+    val requestsEnabled by appState.requestsFeature.isEnabled.collectAsState()
+    var editing by remember { mutableStateOf(false) }
+    val gridState = rememberLazyGridState()
+
+    LaunchedEffect(appState.searchIndex, appState.searchItems.size) {
+        if (appState.searchItems.isNotEmpty()) {
+            if (appState.searchIndex >= appState.searchItems.size - 12) appState.runSearch(more = true)
+            gridState.animateScrollToItem(((appState.searchIndex / 6) * 6).coerceIn(0, appState.searchItems.lastIndex))
+        }
+    }
+
+    SideEffect {
+        shellInput.handler = handler@{ action ->
+            if (editing) return@handler false
+            if (action == TvAction.SeekBack && appState.searchError != null) {
+                appState.runSearch(more = appState.searchItems.isNotEmpty())
+                return@handler true
+            }
+            if (action == TvAction.SeekBack && requestsEnabled) {
+                appState.navigate(AppRoute.Requests(appState.searchQuery))
+                return@handler true
+            }
+            if (action == TvAction.SeekForward && appState.searchQuery.isNotBlank()) {
+                appState.navigate(AppRoute.Links("People", peopleQuery = appState.searchQuery))
+                return@handler true
+            }
+            if (appState.searchZone == 0) {
+                when (action) {
+                    TvAction.Select -> {
+                        editing = true
+                        true
+                    }
+                    TvAction.Down -> {
+                        if (appState.searchItems.isNotEmpty()) {
+                            appState.searchZone = 1
+                            appState.searchIndex = appState.searchIndex.coerceIn(0, appState.searchItems.lastIndex)
+                        }
+                        true
+                    }
+                    TvAction.Up -> false
+                    else -> false
+                }
+            } else {
+                val results = appState.searchItems
+                if (results.isEmpty()) {
+                    when (action) {
+                        TvAction.Up -> {
+                            appState.searchZone = 0
+                            true
+                        }
+                        TvAction.Select -> {
+                            appState.searchZone = 0
+                            editing = true
+                            true
+                        }
+                        else -> false
+                    }
+                } else {
+                    val index = appState.searchIndex.coerceIn(0, results.lastIndex)
+                    when (action) {
+                        TvAction.Left -> {
+                            if (index % 6 > 0) appState.searchIndex = index - 1
+                            true
+                        }
+                        TvAction.Right -> {
+                            if (index < results.lastIndex && index % 6 < 5) appState.searchIndex = index + 1
+                            true
+                        }
+                        TvAction.Up -> {
+                            if (index >= 6) appState.searchIndex = index - 6
+                            else appState.searchZone = 0
+                            true
+                        }
+                        TvAction.Down -> {
+                            if (index / 6 < results.lastIndex / 6) appState.searchIndex = (index + 6).coerceAtMost(results.lastIndex)
+                            true
+                        }
+                        TvAction.Select -> {
+                            val item = results.getOrNull(index)
+                            if (item != null) appState.openCard(item, null)
+                            true
+                        }
+                        else -> false
+                    }
+                }
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp)) {
+        Column(Modifier.fillMaxSize()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                Text("Search", color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall)
+                if (appState.searchQuery.isNotBlank()) Text("RB  People", color = TvColors.SecondaryText)
+                if (requestsEnabled && appState.searchError == null) Text("LB  Requests", color = TvColors.SecondaryText)
+            }
+            Spacer(Modifier.height(14.dp))
+            val fieldFocused = LocalContentFocused.current && appState.searchZone == 0 && !editing
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(58.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .border(
+                        if (fieldFocused) 2.dp else 1.dp,
+                        if (fieldFocused) Color.White else TvColors.Outline,
+                        RoundedCornerShape(12.dp),
+                    )
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        appState.searchZone = 0
+                        editing = true
+                    }
+                    .padding(horizontal = 18.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = appState.searchQuery.ifBlank { "Search movies, shows and episodes" },
+                    color = if (appState.searchQuery.isBlank()) TvColors.TertiaryText else TvColors.OnSurface,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (appState.searchLoading) {
+                    Text("Searching…", color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
+                } else if (appState.searchError != null) {
+                    Text(appState.searchError!! + "   ·   LB Retry", color = TvColors.Error, style = MaterialTheme.typography.bodyMedium)
+                } else if (appState.searchQuery.isNotBlank() && appState.searchItems.isNotEmpty()) {
+                    val suffix = if (appState.searchTotal == 1) "" else "s"
+                    Text(
+                        appState.searchTotal.toString() + " result" + suffix + " for \u201c" + appState.searchQuery + "\u201d",
+                        color = TvColors.SecondaryText,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else if (appState.searchQuery.isNotBlank() && !appState.searchLoading) {
+                    Text(
+                        "No matches for \u201c" + appState.searchQuery + "\u201d",
+                        color = TvColors.SecondaryText,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else {
+                    Text(
+                        "Press A to type · pick a result with the D-pad",
+                        color = TvColors.TertiaryText,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            if (appState.searchItems.isNotEmpty()) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(6),
+                    state = gridState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 13.dp, bottom = 30.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    itemsIndexed(appState.searchItems, key = { _, item -> item.contentId }) { index, item ->
+                        val focused = LocalContentFocused.current && appState.searchZone == 1 && appState.searchIndex == index
+                        PosterCard(
+                            title = item.title,
+                            imageUrl = item.posterUrl ?: item.seriesPosterUrl ?: item.backdropUrl,
+                            focused = focused,
+                            caption = item.caption(),
+                            onClick = {
+                                appState.searchZone = 1
+                                appState.searchIndex = index
+                                appState.openCard(item, null)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (editing) {
+        TvTextEntry(
+            title = "Search",
+            subTitle = "Search across your libraries",
+            initial = appState.searchQuery,
+            onSubmit = { value ->
+                appState.searchQuery = value.trim()
+                editing = false
+                appState.trace("search:" + appState.searchQuery)
+                appState.runSearch()
+                appState.searchZone = if (value.isBlank()) 0 else 1
+                appState.searchIndex = 0
+            },
+            onCancel = { editing = false },
+        )
+    }
+}
+
+private fun SectionItem.progressFraction(): Float? {
+    val position = positionSeconds ?: return null
+    val duration = durationSeconds ?: return null
+    if (duration <= 0.0) return null
+    return (position / duration).toFloat().coerceIn(0f, 1f).takeIf { it > 0.005f }
+}
+
+private fun SectionItem.caption(): String? = buildList {
+    if (year > 0) add(year.toString())
+    if (episodeNumber != null && seasonNumber != null && type == "episode") {
+        add(String.format("S%02dE%02d", seasonNumber, episodeNumber))
+    }
+}.joinToString(" · ").takeIf { it.isNotEmpty() }
+
+private fun SectionItem.episodeBadge(): String? {
+    if (type != "episode" || seasonNumber == null || episodeNumber == null) return null
+    return String.format("S%02dE%02d", seasonNumber, episodeNumber)
+}
+
+internal fun BrowseItem.progressFraction(): Float? {
+    val position = positionSeconds ?: return null
+    val duration = durationSeconds ?: return null
+    if (duration <= 0.0) return null
+    return (position / duration).toFloat().coerceIn(0f, 1f).takeIf { it > 0.005f }
+}
+
+internal fun BrowseItem.caption(): String? = buildList {
+    if (year > 0) add(year.toString())
+    if (type == "episode" && seasonNumber != null && episodeNumber != null) {
+        add(String.format("S%02dE%02d", seasonNumber, episodeNumber))
+    }
+}.joinToString(" · ").takeIf { it.isNotEmpty() }

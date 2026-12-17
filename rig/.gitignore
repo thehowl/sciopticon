@@ -1,0 +1,4 @@
+.state/
+.venv/
+screenshots/
+__pycache__/

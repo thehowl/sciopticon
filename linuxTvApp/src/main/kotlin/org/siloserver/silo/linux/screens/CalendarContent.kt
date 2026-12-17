@@ -1,0 +1,140 @@
+package org.siloserver.silo.linux.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
+import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.app.toDisplayString
+import org.siloserver.silo.linux.input.TvAction
+import org.siloserver.silo.linux.ui.LoadingView
+import org.siloserver.silo.linux.ui.PosterCard
+import org.siloserver.silo.linux.ui.TvColors
+import org.siloserver.silo.linux.ui.TvPillButton
+import org.siloserver.silo.model.calendar.CalendarFilter
+import org.siloserver.silo.viewmodel.CalendarFilterStore
+import org.siloserver.silo.viewmodel.CalendarViewModel
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+@Composable
+internal fun CalendarContent(app: SiloAppState, input: ShellContentInput) {
+    val filters = listOf(CalendarFilter.Following, CalendarFilter.Trending, CalendarFilter.All)
+    val calendar = remember {
+        val key = "calendar:${app.serverRegistry.activeEntry.value?.id}:${app.activeProfile?.id}"
+        val store = object : CalendarFilterStore {
+            override fun read() = app.preferences.getString(key)?.takeIf { it in filters }
+            override fun write(filter: String) = app.preferences.edit().putString(key, filter).apply()
+        }
+        CalendarViewModel(app.calendarRepository, ZoneId.systemDefault().id, { LocalDate.now().toString() }, store)
+    }
+    DisposableEffect(calendar) { onDispose { calendar.viewModelScope.cancel() } }
+    val state by calendar.uiState.collectAsState()
+    val days = state.weekDates
+    val day = days.indexOf(state.selectedDay).coerceAtLeast(0)
+    val titles = state.itemsFor(state.selectedDay)
+    var zone by remember { mutableStateOf(1) }
+    var index by remember(state.selectedDay, state.filter) { mutableStateOf(0) }
+    val list = rememberLazyListState()
+    val focused = LocalContentFocused.current
+    LaunchedEffect(index, titles) {
+        if (titles.isEmpty() && zone == 2) zone = 1
+        index = index.coerceAtMost(titles.lastIndex.coerceAtLeast(0))
+        if (titles.isNotEmpty()) list.scrollToItem((index - 1).coerceIn(0, titles.lastIndex))
+    }
+    LaunchedEffect(state.weekStart, state.isLoading, state.filter, state.error) {
+        if (!state.isLoading) app.trace("calendar:${state.weekStart}:${state.filter}:ok=${state.error == null}")
+    }
+    fun step(delta: Int) {
+        when (zone) {
+            0 -> calendar.setFilter(filters[(filters.indexOf(state.filter) + delta).coerceIn(0, filters.lastIndex)])
+            1 -> when (val target = day + delta) {
+                -1, days.size -> {
+                    val adjacent = LocalDate.parse(state.selectedDay).plusDays(delta.toLong())
+                    if (delta < 0) calendar.prevWeek() else calendar.nextWeek()
+                    calendar.selectDay(adjacent.toString())
+                }
+                else -> days.getOrNull(target)?.let(calendar::selectDay)
+            }
+            2 -> index = (index + delta).coerceIn(0, titles.lastIndex.coerceAtLeast(0))
+        }
+    }
+    fun open(i: Int) {
+        val item = titles.getOrNull(i) ?: return
+        app.openDetail(item.detailContentId, null, item.title, if (item.isEpisode) "series" else item.type)
+    }
+    SideEffect {
+        input.handler = handler@{ action ->
+            when (action) {
+                TvAction.Up -> if (zone > 0) zone-- else return@handler false
+                TvAction.Down -> if (zone == 0 || titles.isNotEmpty()) zone = (zone + 1).coerceAtMost(2)
+                TvAction.Left -> step(-1)
+                TvAction.Right -> step(1)
+                TvAction.SeekForward -> { zone = 1; calendar.nextWeek() }
+                TvAction.SeekBack -> { zone = 1; calendar.prevWeek() }
+                TvAction.PlayPause -> { zone = 1; calendar.goToToday() }
+                TvAction.Select -> when {
+                    state.error != null -> calendar.refresh()
+                    zone == 0 -> zone = 1
+                    zone == 1 && titles.isNotEmpty() -> zone = 2
+                    zone == 2 -> open(index)
+                }
+                else -> return@handler false
+            }
+            true
+        }
+    }
+    val date = remember { DateTimeFormatter.ofPattern("EEE d") }
+    val month = remember { DateTimeFormatter.ofPattern("MMMM yyyy") }
+    Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            filters.forEach { filter ->
+                val selected = state.filter == filter
+                TvPillButton(filter.replaceFirstChar { it.uppercase() }, focused && zone == 0 && selected,
+                    { zone = 0; calendar.setFilter(filter) }, selected = selected)
+            }
+        }
+        Text(LocalDate.parse(state.selectedDay).format(month), color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            days.forEachIndexed { i, iso ->
+                TvPillButton(if (iso == state.today) "Today" else LocalDate.parse(iso).format(date),
+                    focused && zone == 1 && i == day, { zone = 1; calendar.selectDay(iso) },
+                    modifier = Modifier.weight(1f), selected = i == day)
+            }
+        }
+        Text("LB / RB  Change week      X  Today", style = MaterialTheme.typography.bodyMedium, color = TvColors.SecondaryText)
+        when {
+            state.isLoading -> LoadingView("Loading calendar…")
+            state.error != null -> Text("${state.error?.toDisplayString()}   ·   A Retry", color = TvColors.Error)
+            titles.isEmpty() -> Text("No releases on this day.", color = TvColors.SecondaryText, style = MaterialTheme.typography.titleLarge)
+            else -> LazyRow(state = list, horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(10.dp)) {
+                itemsIndexed(titles) { i, item ->
+                    val caption = item.episodeTitle ?: item.airTime
+                    PosterCard(item.title, item.posterUrl, focused && zone == 2 && index == i,
+                        caption = caption, onClick = { index = i; open(i) })
+                }
+            }
+        }
+    }
+}

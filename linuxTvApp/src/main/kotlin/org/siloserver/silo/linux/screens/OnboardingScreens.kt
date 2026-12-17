@@ -1,0 +1,796 @@
+package org.siloserver.silo.linux.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import org.siloserver.silo.linux.app.AppRoute
+import org.siloserver.silo.linux.app.ShellTab
+import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.app.displayError
+import org.siloserver.silo.linux.input.RegisterTvInput
+import org.siloserver.silo.linux.input.TvAction
+import org.siloserver.silo.linux.ui.LoadingView
+import org.siloserver.silo.linux.ui.RemoteImage
+import org.siloserver.silo.linux.ui.SiloWordmark
+import org.siloserver.silo.linux.ui.TvActionButton
+import org.siloserver.silo.linux.ui.TvColors
+import org.siloserver.silo.linux.ui.TvTextEntry
+import org.siloserver.silo.linux.ui.TvPanelShape
+import org.siloserver.silo.linux.ui.TvPillButton
+import org.siloserver.silo.linux.ui.TvPillShape
+import org.siloserver.silo.model.auth.SignInOptions
+import org.siloserver.silo.model.profile.CreateProfileRequest
+import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.network.canonicalHttpOrigin
+import org.siloserver.silo.network.requiresApproval
+
+private fun normalizeServerInput(raw: String): String {
+    var value = raw.trim()
+    if (value.isEmpty()) return value
+    if (!value.contains("://")) value = "https://$value"
+    return value.trimEnd('/')
+}
+
+@Composable
+internal fun OnboardingScaffold(
+    title: String,
+    subtitle: String? = null,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier.fillMaxSize().background(TvColors.Background).padding(horizontal = 64.dp, vertical = 42.dp),
+    ) {
+        SiloWordmark(modifier = Modifier.align(Alignment.TopStart))
+        Column(
+            modifier = Modifier.align(Alignment.Center).width(780.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(title, color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    subtitle,
+                    color = TvColors.SecondaryText,
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Spacer(Modifier.height(28.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(TvPanelShape)
+                    .background(TvColors.SurfaceVariant)
+                    .border(1.dp, TvColors.Outline, TvPanelShape)
+                    .padding(horizontal = 38.dp, vertical = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun FieldBox(
+    label: String,
+    value: String,
+    placeholder: String,
+    focused: Boolean,
+    masked: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(label, color = TvColors.SecondaryText, style = MaterialTheme.typography.labelMedium)
+        Spacer(Modifier.height(7.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (focused) TvColors.FocusedContainer.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.45f))
+                .border(
+                    if (focused) 2.dp else 1.dp,
+                    if (focused) Color.White else TvColors.Outline,
+                    RoundedCornerShape(10.dp),
+                )
+                .padding(horizontal = 16.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            val shown = if (masked) "•".repeat(value.length) else value
+            Text(
+                text = shown.ifEmpty { placeholder },
+                color = if (value.isEmpty()) TvColors.TertiaryText else TvColors.OnSurface,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ButtonRow(
+    labels: List<String>,
+    focusedIndex: Int,
+    primaryIndex: Int = 0,
+    onActivate: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        labels.forEachIndexed { index, label ->
+            TvActionButton(
+                label = label,
+                focused = focusedIndex == index,
+                primary = index == primaryIndex,
+                onClick = { onActivate(index) },
+            )
+        }
+    }
+}
+
+@Composable
+fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
+    var approval by remember { mutableStateOf<String?>(null) }
+    val existing = appState.serverRegistry.activeEntry.value?.url
+    var url by remember { mutableStateOf(existing ?: appState.initialServerUrl ?: "") }
+    var focused by remember { mutableStateOf(if (url.isBlank()) 0 else 1) }
+    var editing by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { appState.trace("server-setup:ready") }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun submit() {
+        if (loading) return
+        val normalized = normalizeServerInput(url)
+        if (normalized.isBlank()) {
+            error = "Enter your Silo server address."
+            focused = 0
+            return
+        }
+        val origin = canonicalHttpOrigin(normalized)
+        if (origin == null || normalized.substringBefore(':').lowercase() !in listOf("https", "http") ||
+            '?' in normalized || '#' in normalized) {
+            error = "Enter an HTTP or HTTPS address without credentials, query, or fragment."
+            focused = 0
+            return
+        }
+        url = normalized
+        loading = true
+        error = null
+        scope.launch {
+            if (appState.cleartextConsent.requiresApproval(normalized)) {
+                loading = false
+                approval = origin
+                return@launch
+            }
+            when (val result = appState.authRepository.getSetupStatus(normalized)) {
+                is ApiResult.Success -> {
+                    appState.selectServerForLogin(normalized)
+                    loading = false
+                    appState.trace("server-connected:" + normalized)
+                    if (result.data.needsSetup) {
+                        appState.navigate(AppRoute.SetupAdmin)
+                    } else {
+                        appState.navigate(AppRoute.Login(normalized))
+                    }
+                }
+                is ApiResult.Error -> {
+                    loading = false
+                    error = result.displayError("Couldn't connect to that server.")
+                }
+                is ApiResult.NetworkError -> {
+                    loading = false
+                    error = result.displayError("Couldn't reach that server.")
+                }
+            }
+        }
+    }
+
+    val pending = approval
+    if (pending != null) {
+        var allowHttp by remember { mutableStateOf(false) }
+        LaunchedEffect(pending) { appState.trace("http-approval-required") }
+        fun decide(approved: Boolean) {
+            approval = null
+            if (approved) {
+                appState.cleartextConsent.approve(pending)
+                submit()
+            } else {
+                appState.trace("http-declined")
+            }
+        }
+        RegisterTvInput(priority = 10) { action ->
+            when (action) {
+                TvAction.Left -> allowHttp = false
+                TvAction.Right -> allowHttp = true
+                TvAction.Back -> decide(false)
+                TvAction.Select -> decide(allowHttp)
+                else -> Unit
+            }
+        }
+        OnboardingScaffold(
+            title = "Use an unencrypted connection?",
+            subtitle = pending,
+        ) {
+            Text(
+                "This server uses HTTP. Other people on the network could see your password and playback activity. " +
+                    "Use HTTPS if possible. Silo will remember your choice for this address and port.",
+                color = TvColors.SecondaryText,
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center,
+            )
+            ButtonRow(listOf("Cancel", "Allow HTTP"), if (allowHttp) 1 else 0, primaryIndex = -1) { decide(it == 1) }
+        }
+        return
+    }
+
+    val buttons = listOf("Edit address", "Connect", "Exit Silo")
+    fun activate(index: Int) {
+        if (loading) return
+        focused = index
+        when (index) {
+            0 -> editing = true
+            1 -> submit()
+            2 -> onExit()
+        }
+    }
+
+    RegisterTvInput { action ->
+        if (loading) return@RegisterTvInput
+        when (action) {
+            TvAction.Left -> focused = (focused - 1).coerceAtLeast(0)
+            TvAction.Right -> focused = (focused + 1).coerceAtMost(buttons.lastIndex)
+            TvAction.Up, TvAction.Down -> focused = if (focused == 0) 1 else 0
+            TvAction.Select -> activate(focused)
+            TvAction.Back -> if (!appState.back()) focused = buttons.lastIndex
+            else -> Unit
+        }
+    }
+
+    OnboardingScaffold(
+        title = "Connect to Silo",
+        subtitle = "Point this TV at your Silo server to get started.",
+    ) {
+        FieldBox(
+            label = "Server address",
+            value = url,
+            placeholder = "media.example.org",
+            focused = focused == 0 && !editing,
+        )
+        if (error != null) {
+            Text(error!!, color = TvColors.Error, style = MaterialTheme.typography.bodyMedium)
+        }
+        if (loading) {
+            Text("Connecting…", color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
+        }
+        ButtonRow(buttons, focused, primaryIndex = 1, onActivate = ::activate)
+        Text(
+            "D-pad move  ·  A select  ·  B back",
+            color = TvColors.TertiaryText,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center,
+        )
+    }
+
+    if (editing) {
+        TvTextEntry(
+            title = "Server address",
+            subTitle = "Enter the address of your Silo server",
+            initial = url,
+            onSubmit = { value ->
+                url = value.trim()
+                editing = false
+                focused = 1
+            },
+            onCancel = { editing = false },
+        )
+    }
+}
+
+@Composable
+fun SetupAdminScreen(appState: SiloAppState) {
+    var username by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var focused by remember { mutableStateOf(0) }
+    var editingField by remember { mutableStateOf<Int?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun submit() {
+        if (loading) return
+        if (username.isBlank() || email.isBlank() || password.isBlank()) {
+            error = "Fill in the username, email and password."
+            return
+        }
+        loading = true
+        error = null
+        scope.launch {
+            when (val result = appState.authRepository.setup(username.trim(), email.trim(), password)) {
+                is ApiResult.Success -> {
+                    loading = false
+                    appState.onAuthenticated()
+                }
+                is ApiResult.Error -> { loading = false; error = result.displayError("Couldn't create the admin account.") }
+                is ApiResult.NetworkError -> { loading = false; error = result.displayError("Couldn't reach the server.") }
+            }
+        }
+    }
+
+    RegisterTvInput { action ->
+        when (action) {
+            TvAction.Left -> focused = (focused - 1).coerceAtLeast(0)
+            TvAction.Right -> focused = (focused + 1).coerceAtMost(3)
+            TvAction.Up -> focused = (focused - 1).coerceAtLeast(0)
+            TvAction.Down -> focused = (focused + 1).coerceAtMost(3)
+            TvAction.Select -> if (focused < 3) editingField = focused else submit()
+            TvAction.Back -> if (!loading && !appState.back()) appState.replace(AppRoute.ServerSetup)
+            else -> Unit
+        }
+    }
+
+    OnboardingScaffold(
+        title = "Set up your server",
+        subtitle = "Create the first administrator account on this Silo server.",
+    ) {
+        FieldBox("Username", username, "Pick a username", focused == 0 && editingField == null)
+        FieldBox("Email", email, "you@example.com", focused == 1 && editingField == null)
+        FieldBox("Password", password, "Choose a strong password", focused == 2 && editingField == null, masked = true)
+        if (error != null) Text(error!!, color = TvColors.Error, style = MaterialTheme.typography.bodyMedium)
+        if (loading) Text("Creating account…", color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
+        ButtonRow(labels = listOf("Create admin account"), focusedIndex = if (focused == 3) 0 else -1, primaryIndex = 0) { submit() }
+    }
+
+    if (editingField != null) {
+        val fieldIndex = editingField!!
+        val (title, subtitle, initial, masked) = when (fieldIndex) {
+            0 -> Quad("Admin username", null, username, false)
+            1 -> Quad("Admin email", null, email, false)
+            else -> Quad("Admin password", "At least 8 characters", password, true)
+        }
+        TvTextEntry(
+            title = title,
+            subTitle = subtitle,
+            initial = initial,
+            masked = masked,
+            onSubmit = { value ->
+                when (fieldIndex) {
+                    0 -> username = value.trim()
+                    1 -> email = value.trim()
+                    else -> password = value
+                }
+                editingField = null
+                focused = (fieldIndex + 1).coerceAtMost(3)
+            },
+            onCancel = { editingField = null },
+        )
+    }
+}
+
+private data class Quad(val a: String, val b: String?, val c: String, val d: Boolean)
+
+@Composable
+fun LoginScreen(appState: SiloAppState, serverUrl: String) {
+    var options by remember(serverUrl) { mutableStateOf(SignInOptions.PasswordOnly) }
+    var useCode by remember(serverUrl) { mutableStateOf(false) }
+    var username by remember(serverUrl) { mutableStateOf("") }
+    var password by remember(serverUrl) { mutableStateOf("") }
+    var focused by remember { mutableStateOf(0) }
+    var editingField by remember { mutableStateOf<Int?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    var discoveryFailed by remember(serverUrl) { mutableStateOf(false) }
+    var attempt by remember(serverUrl) { mutableStateOf(0) }
+    LaunchedEffect(serverUrl, attempt) {
+        val listed = appState.externalSignIn.signInOptions(serverUrl)
+        if (listed == null) {
+            discoveryFailed = true
+            return@LaunchedEffect
+        }
+        if (appState.serverRegistry.activeEntry.value?.url?.trimEnd('/') != serverUrl.trimEnd('/')) return@LaunchedEffect
+        options = listed
+        if (!listed.showPasswordForm) {
+            editingField = null
+            username = ""
+            password = ""
+            focused = 0
+        }
+        appState.trace("sign-in-options:password=${listed.showPasswordForm}:network=${listed.networkProvider != null}")
+    }
+    if (useCode) {
+        CodeSignIn(appState, serverUrl) { useCode = false; focused = 0 }
+        return
+    }
+
+    val savedAccounts = appState.serverRegistry.accounts.value.isNotEmpty()
+    val network = options.networkProvider
+    val credentials = options.showPasswordForm
+    val fields = if (credentials) 2 else 0
+    val buttons = buildList {
+        if (credentials) add("Sign in")
+        add("Use a code")
+        if (discoveryFailed) add("Retry sign-in options")
+        if (network != null) {
+            add(network.networkIdentity?.label?.let { "Continue as $it" } ?: "Use ${network.displayName}")
+        }
+        add(if (savedAccounts) "Accounts" else "Change server")
+    }
+    val last = fields + buttons.lastIndex
+
+    fun submit(networkPath: String? = null) {
+        if (networkPath == null && (username.isBlank() || password.isBlank())) {
+            error = "Enter your username and password."
+            return
+        }
+        loading = true
+        error = null
+        scope.launch {
+            val result = if (networkPath == null) appState.authRepository.login(username.trim(), password)
+            else appState.authRepository.signInWith { base ->
+                if (base.trimEnd('/') != serverUrl.trimEnd('/')) ApiResult.Error(0, "identity_changed", "Server changed.")
+                else appState.externalSignIn.signInWithNetworkIdentity(base, networkPath)
+            }
+            loading = false
+            when (result) {
+                is ApiResult.Success -> {
+                    appState.trace(if (networkPath == null) "login-success:" + username.trim() else "network-sign-in:committed")
+                    appState.onAuthenticated()
+                }
+                is ApiResult.Error -> error = result.displayError("Sign in failed.")
+                is ApiResult.NetworkError -> error = "Couldn't reach the server."
+            }
+        }
+    }
+
+    fun activate(index: Int) {
+        if (loading) return
+        focused = index
+        when {
+            index < fields -> editingField = index
+            credentials && index == fields -> submit()
+            index == last -> appState.navigate(if (savedAccounts) AppRoute.Accounts else AppRoute.ServerSetup)
+            discoveryFailed && index == last - 1 -> {
+                focused = 0
+                discoveryFailed = false
+                attempt++
+            }
+            network != null && index == last - 1 -> network.networkSignInPath?.let { submit(it) }
+            else -> useCode = true
+        }
+    }
+    RegisterTvInput { action ->
+        when (action) {
+            TvAction.Left, TvAction.Up -> focused = (focused - 1).coerceAtLeast(0)
+            TvAction.Right, TvAction.Down -> focused = (focused + 1).coerceAtMost(last)
+            TvAction.Select -> activate(focused)
+            TvAction.Back -> if (!loading && !appState.back()) activate(last)
+            else -> Unit
+        }
+    }
+
+    OnboardingScaffold(
+        title = "Sign in",
+        subtitle = if (appState.preferences.persistent) serverUrl else "$serverUrl\nKeyring unavailable. Sign-in lasts until you exit.",
+    ) {
+        if (credentials) {
+            val label = options.directoryProvider?.displayName?.let { "Username   ·   $it" } ?: "Username"
+            FieldBox(label, username, "Username", focused == 0 && editingField == null)
+            FieldBox("Password", password, "Password", focused == 1 && editingField == null, masked = true)
+        }
+        if (options.oauthProviders.isNotEmpty() || !credentials) {
+            val provider = options.oauthProviders.firstOrNull()?.displayName ?: "your account"
+            Text("Use a code to sign in with $provider on another device.", color = TvColors.SecondaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (error != null) Text(error!!, color = TvColors.Error, style = MaterialTheme.typography.bodyMedium)
+        if (loading) Text("Signing in…", color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
+        if (network != null || discoveryFailed) {
+            val providerIndex = last - 1
+            ButtonRow(buttons.take(buttons.size - 2), focused - fields) { activate(it + fields) }
+            TvActionButton(buttons[buttons.lastIndex - 1], focused == providerIndex, Modifier.fillMaxWidth()) {
+                activate(providerIndex)
+            }
+            ButtonRow(listOf(buttons.last()), focused - last, primaryIndex = -1) { activate(last) }
+        } else {
+            ButtonRow(buttons, focused - fields) { activate(it + fields) }
+        }
+    }
+
+    if (editingField != null) {
+        val isPassword = editingField == 1
+        TvTextEntry(
+            title = if (isPassword) "Password" else "Username",
+            initial = if (isPassword) password else username,
+            masked = isPassword,
+            onSubmit = { value ->
+                if (isPassword) password = value else username = value.trim()
+                editingField = null
+                focused = if (isPassword) 2 else 1
+            },
+            onCancel = { editingField = null },
+        )
+    }
+}
+
+@Composable
+fun ProfilesScreen(appState: SiloAppState) {
+    val profiles = appState.profiles
+    val loading = appState.profilesLoading
+    val error = appState.profilesError
+    var focused by remember { mutableStateOf(0) }
+    var actionError by remember { mutableStateOf<String?>(null) }
+    var selecting by remember { mutableStateOf(false) }
+    val columns = if (profiles.size >= 4) 4 else profiles.size.coerceAtLeast(1)
+    val totalItems = profiles.size + 3 // Manage (or Add/Retry), Accounts and Sign out
+    val pinProfile = appState.pendingPinProfile
+    val scope = rememberCoroutineScope()
+    var creating by remember { mutableStateOf(false) }
+
+    LaunchedEffect(totalItems) { focused = focused.coerceIn(0, totalItems - 1) }
+
+    fun activate(index: Int) {
+        if (selecting || loading) return
+        if (profiles.isEmpty() && index == 0) {
+            if (error == null) creating = true else appState.loadProfiles()
+            return
+        }
+        if (index >= profiles.size) {
+            when (index - profiles.size) {
+                0 -> appState.navigate(AppRoute.ManageProfiles)
+                1 -> appState.navigate(AppRoute.Accounts)
+                else -> appState.signOut()
+            }
+            return
+        }
+        val profile = profiles[index]
+        if (profile.hasPin) {
+            appState.pendingPinProfile = profile
+            actionError = null
+            return
+        }
+        selecting = true
+        actionError = null
+        appState.selectProfile(
+            profile = profile,
+            onError = { message -> selecting = false; actionError = message },
+            onSuccess = {
+                selecting = false
+                appState.trace("profile-selected:" + profile.name)
+                appState.enterShell(ShellTab.Home)
+            },
+        )
+    }
+
+    RegisterTvInput { action ->
+        if (pinProfile != null || selecting) return@RegisterTvInput
+        when (action) {
+            TvAction.Left -> focused = (focused - 1).coerceAtLeast(0)
+            TvAction.Right -> focused = (focused + 1).coerceAtMost(totalItems - 1)
+            TvAction.Up -> focused = (focused - columns).coerceAtLeast(0)
+            TvAction.Down -> focused = (focused + columns).coerceAtMost(totalItems - 1)
+            TvAction.Select -> activate(focused)
+            TvAction.Back -> if (!appState.back()) appState.navigate(AppRoute.Accounts)
+            else -> Unit
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(TvColors.Background).padding(horizontal = 56.dp, vertical = 40.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SiloWordmark()
+            Text(
+                text = appState.serverRegistry.activeEntry.value?.displayName ?: "",
+                color = TvColors.SecondaryText,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        when {
+            loading && profiles.isEmpty() -> LoadingView("Loading profiles…")
+            profiles.isEmpty() -> Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Text(
+                    error ?: actionError ?: if (selecting) "Creating profile…" else "Create your first profile",
+                    color = TvColors.OnSurface,
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    TvActionButton(if (error == null) "Add profile" else "Retry", focused = focused == 0, primary = true) { activate(0) }
+                    TvActionButton("Accounts", focused = focused == 1) { activate(1) }
+                    TvActionButton("Sign out", focused = focused == 2) { activate(2) }
+                }
+            }
+            else -> Column(
+                modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.82f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("Who's watching?", color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall)
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Choose a profile to continue",
+                    color = TvColors.SecondaryText,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Spacer(Modifier.height(34.dp))
+                profiles.chunked(columns).forEachIndexed { rowIndex, rowProfiles ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(30.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        rowProfiles.forEachIndexed { colIndex, profile ->
+                            val index = rowIndex * columns + colIndex
+                            val isFocused = focused == index && pinProfile == null
+                            val focusedScale by androidx.compose.animation.core.animateFloatAsState(
+                                if (isFocused) 1.06f else 1f, label = "profileScale",
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .width(150.dp)
+                                    .padding(vertical = 6.dp)
+                                    .graphicsLayer {
+                                        scaleX = focusedScale
+                                        scaleY = focusedScale
+                                        transformOrigin = TransformOrigin(0.5f, 0.5f)
+                                    },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(116.dp)
+                                        .clip(CircleShape)
+                                        .background(TvColors.SurfaceElevated)
+                                        .border(
+                                            if (isFocused) 4.dp else 2.dp,
+                                            if (isFocused) Color.White else TvColors.Outline,
+                                            CircleShape,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (!profile.avatarUrl.isNullOrBlank()) {
+                                        RemoteImage(
+                                            url = profile.avatarUrl,
+                                            modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                            contentScale = ContentScale.Crop,
+                                        )
+                                    } else {
+                                        Text(
+                                            profile.name.take(1).uppercase(),
+                                            color = TvColors.OnSurface,
+                                            fontSize = 42.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    profile.name,
+                                    color = if (isFocused) Color.White else TvColors.OnSurface,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (profile.isPrimary) {
+                                    Text("Primary", color = TvColors.TertiaryText, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
+                if (actionError != null) {
+                    Text(actionError!!, color = TvColors.Error, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(10.dp))
+                }
+                if (selecting) {
+                    Text("Loading profile…", color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(10.dp))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    listOf("Manage profiles", "Accounts", "Sign out").forEachIndexed { index, label ->
+                        val i = profiles.size + index
+                        TvPillButton(label, focused == i, onClick = { focused = i; activate(i) })
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "D-pad move  ·  A select",
+                    color = TvColors.TertiaryText,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+
+    if (creating) {
+        TvTextEntry("Name your profile", onSubmit = { value ->
+            creating = false
+            if (value.isBlank()) {
+                actionError = "Enter a profile name."
+            } else {
+                actionError = null
+                selecting = true
+                scope.launch {
+                    val repo = appState.profileRepository
+                    val owner = repo.captureIdentityScope()
+                    val result = repo.createProfile(CreateProfileRequest(value.trim()))
+                    selecting = false
+                    if (!repo.identityScopeUnchanged(owner)) return@launch
+                    if (result !is ApiResult.Success) actionError = result.displayError("Couldn't create profile.")
+                    else appState.trace("first-profile-created")
+                    // A timed-out create may still have reached the server.
+                    appState.loadProfiles()
+                }
+            }
+        }, onCancel = { creating = false })
+    }
+    if (pinProfile != null) {
+        TvTextEntry(
+            title = "Enter PIN for " + pinProfile.name,
+            initial = "",
+            masked = true,
+            onSubmit = { pin ->
+                appState.pendingPinProfile = null
+                selecting = true
+                actionError = null
+                appState.selectProfile(
+                    profile = pinProfile,
+                    pin = pin,
+                    onError = { message -> selecting = false; actionError = message },
+                    onSuccess = {
+                        selecting = false
+                        appState.trace("profile-selected:" + pinProfile.name)
+                        appState.enterShell(ShellTab.Home)
+                    },
+                )
+            },
+            onCancel = { appState.pendingPinProfile = null },
+        )
+    }
+}

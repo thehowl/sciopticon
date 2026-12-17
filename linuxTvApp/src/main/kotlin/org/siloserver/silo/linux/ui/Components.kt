@@ -1,0 +1,454 @@
+package org.siloserver.silo.linux.ui
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.siloserver.silo.linux.input.RegisterTvInput
+import org.siloserver.silo.linux.input.TvAction
+
+@Composable
+fun SiloWordmark(modifier: Modifier = Modifier, dimmed: Boolean = false) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .background(if (dimmed) TvColors.SecondaryText else TvColors.OnSurface, RoundedCornerShape(4.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("S", color = TvColors.Background, fontSize = 14.sp, fontWeight = FontWeight.Black)
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "SILO",
+            color = if (dimmed) TvColors.SecondaryText else TvColors.OnSurface,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 3.sp,
+        )
+    }
+}
+
+@Composable
+fun TvPillButton(
+    label: String,
+    focused: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+) {
+    val background = when {
+        focused -> TvColors.FocusedContainer
+        selected -> TvColors.SelectedContainer
+        else -> Color.Transparent
+    }
+    val content = when {
+        focused -> TvColors.FocusedContent
+        enabled -> TvColors.OnSurface
+        else -> TvColors.TertiaryText
+    }
+    Box(
+        modifier = modifier
+            .clip(TvPillShape)
+            .background(background)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 18.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = content,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun TvActionButton(
+    label: String,
+    focused: Boolean,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val scale by animateFloatAsState(if (focused) 1.04f else 1f, label = "actionScale")
+    val background = when {
+        focused -> TvColors.FocusedContainer
+        primary -> TvColors.OnSurface.copy(alpha = 0.26f)
+        else -> TvColors.SelectedContainer
+    }
+    val content = when {
+        focused -> TvColors.FocusedContent
+        enabled -> TvColors.OnSurface
+        else -> TvColors.TertiaryText
+    }
+    Box(
+        modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(TvPillShape)
+            .background(background)
+            .border(
+                width = if (focused) 2.dp else 1.dp,
+                color = if (focused) Color.White else TvColors.Outline,
+                shape = TvPillShape,
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 26.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = content,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun PosterCard(
+    title: String,
+    imageUrl: String?,
+    focused: Boolean,
+    modifier: Modifier = Modifier,
+    caption: String? = null,
+    progress: Float? = null,
+    badge: String? = null,
+    width: Dp = 164.dp,
+    onClick: () -> Unit = {},
+) {
+    val scale by animateFloatAsState(if (focused) 1.065f else 1f, label = "posterScale")
+    Column(
+        modifier = modifier
+            .width(width)
+            .graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f) }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(TvCardShape)
+                .background(TvColors.SurfaceElevated)
+                .border(
+                    width = if (focused) 3.dp else 1.dp,
+                    color = if (focused) Color.White else TvColors.Outline.copy(alpha = 0.22f),
+                    shape = TvCardShape,
+                ),
+        ) {
+            RemoteImage(
+                url = imageUrl,
+                fallbackLabel = title,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (badge != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .clip(TvPillShape)
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                ) {
+                    Text(badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            if (progress != null && progress > 0f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .background(Color.White.copy(alpha = 0.30f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress.coerceIn(0f, 1f))
+                            .height(5.dp)
+                            .background(Color.White),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = title,
+            color = if (focused) TvColors.OnSurface else TvColors.OnSurface.copy(alpha = 0.94f),
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val second = caption?.takeIf { it.isNotBlank() }
+        if (second != null) {
+            Text(
+                text = second,
+                color = TvColors.SecondaryText,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+fun BackdropCard(
+    title: String,
+    imageUrl: String?,
+    focused: Boolean,
+    modifier: Modifier = Modifier,
+    caption: String? = null,
+    progress: Float? = null,
+    width: Dp = 276.dp,
+    fallbackLabel: String = title,
+    onClick: () -> Unit = {},
+) {
+    val scale by animateFloatAsState(if (focused) 1.055f else 1f, label = "backdropScale")
+    Column(
+        modifier = modifier
+            .width(width)
+            .graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f) }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(TvCardShape)
+                .background(TvColors.SurfaceElevated)
+                .border(
+                    width = if (focused) 3.dp else 1.dp,
+                    color = if (focused) Color.White else TvColors.Outline.copy(alpha = 0.22f),
+                    shape = TvCardShape,
+                ),
+        ) {
+            RemoteImage(url = imageUrl, modifier = Modifier.fillMaxSize(), fallbackLabel = fallbackLabel)
+            if (progress != null && progress > 0f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .background(Color.White.copy(alpha = 0.30f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress.coerceIn(0f, 1f))
+                            .height(5.dp)
+                            .background(Color.White),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = title,
+            color = TvColors.OnSurface,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val second = caption?.takeIf { it.isNotBlank() }
+        if (second != null) {
+            Text(
+                text = second,
+                color = TvColors.SecondaryText,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+fun LoadingView(label: String = "Loading…") {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(38.dp))
+            Text(label, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+}
+
+@Composable
+fun MessagePanel(
+    title: String,
+    message: String? = null,
+    actionLabel: String? = null,
+    actionFocused: Boolean = true,
+    subtitle: String? = null,
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(64.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(title, color = TvColors.OnSurface, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        if (message != null) {
+            Spacer(Modifier.height(14.dp))
+            Text(
+                message,
+                color = TvColors.SecondaryText,
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (subtitle != null) {
+            Spacer(Modifier.height(10.dp))
+            Text(subtitle, color = TvColors.TertiaryText, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        }
+        if (actionLabel != null) {
+            Spacer(Modifier.height(26.dp))
+            TvActionButton(label = actionLabel, focused = actionFocused, onClick = {}, primary = true)
+        }
+    }
+}
+
+@Composable
+fun TvTextEntry(
+    title: String,
+    subTitle: String? = null,
+    initial: String = "",
+    masked: Boolean = false,
+    onSubmit: (String) -> Unit,
+    onCancel: () -> Unit,
+) {
+    var field by remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
+    RegisterTvInput(priority = 100, textEntry = true) { action ->
+        when (action) {
+            TvAction.Select, TvAction.Menu -> onSubmit(field.text)
+            TvAction.Back -> onCancel()
+            else -> Unit
+        }
+    }
+
+    // Leave the bottom half of the screen free for Steam's keyboard.
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.84f)).padding(top = 52.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            modifier = Modifier
+                .width(780.dp)
+                .clip(TvPanelShape)
+                .background(TvColors.SurfaceVariant)
+                .border(1.dp, TvColors.Outline, TvPanelShape)
+                .padding(horizontal = 34.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(title, color = TvColors.OnSurface, style = MaterialTheme.typography.headlineSmall)
+            if (!subTitle.isNullOrBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(subTitle, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(Modifier.height(14.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .border(1.dp, TvColors.Outline, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(focus) { focus.requestFocus() }
+                BasicTextField(
+                    value = field,
+                    onValueChange = { next ->
+                        if ('\n' !in next.text && '\r' !in next.text) field = next
+                    },
+                    textStyle = MaterialTheme.typography.titleLarge.copy(color = TvColors.OnSurface),
+                    singleLine = true,
+                    cursorBrush = SolidColor(Color.White),
+                    visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None,
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent {
+                        if (it.type == KeyEventType.KeyDown && (it.key == Key.Enter || it.key == Key.NumPadEnter)) {
+                            onSubmit(field.text)
+                            true
+                        } else false
+                    },
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = if (!System.getenv("SteamGameId").isNullOrEmpty()) {
+                    "Steam + X   Keyboard     ·     A   Done     ·     B   Cancel"
+                } else {
+                    "Enter or A   Done     ·     Esc or B   Cancel"
+                },
+                color = TvColors.SecondaryText,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}

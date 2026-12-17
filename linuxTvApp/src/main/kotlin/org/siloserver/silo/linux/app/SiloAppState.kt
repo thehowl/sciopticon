@@ -1,0 +1,631 @@
+package org.siloserver.silo.linux.app
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.koin.core.Koin
+import org.siloserver.silo.common.i18n.SharedString
+import org.siloserver.silo.common.i18n.UiText
+import org.siloserver.silo.domain.MediaActionsCoordinator
+import org.siloserver.silo.linux.platform.DesktopCleartextConsent
+import org.siloserver.silo.linux.playback.EpisodeLocation
+import org.siloserver.silo.model.catalog.BrowseItem
+import org.siloserver.silo.model.catalog.toSearchCard
+import org.siloserver.silo.model.feature.RequestsFeatureStore
+import org.siloserver.silo.model.navigation.MediaMode
+import org.siloserver.silo.model.navigation.tvMediaModeForLibraryType
+import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
+import org.siloserver.silo.model.personal.UserLibrary
+import org.siloserver.silo.model.profile.Profile
+import org.siloserver.silo.model.profile.authorizedProfileToken
+import org.siloserver.silo.model.server.AccountEntry
+import org.siloserver.silo.model.server.ServerEntry
+import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.network.api.PersonalDataApi
+import org.siloserver.silo.network.apiv2.PlaybackV2Api
+import org.siloserver.silo.repository.NotificationsRepository
+import org.siloserver.silo.network.ServerRegistry
+import org.siloserver.silo.network.TokenManager
+import org.siloserver.silo.network.requiresApproval
+import org.siloserver.silo.network.apiv2.CatalogContinuationV2
+import org.siloserver.silo.repository.AuthRepository
+import org.siloserver.silo.repository.ExternalSignInRepository
+import org.siloserver.silo.viewmodel.WatchPartyItem
+import org.siloserver.silo.watchtogether.WatchPartyPlaybackContext
+import org.siloserver.silo.repository.CONTRACT_PROVEN_BY_V2_RESPONSE
+import org.siloserver.silo.repository.CalendarRepository
+import org.siloserver.silo.repository.CatalogRepository
+import org.siloserver.silo.repository.CollectionRepository
+import org.siloserver.silo.repository.DeviceLoginRepository
+import org.siloserver.silo.repository.PersonalDataRepository
+import org.siloserver.silo.repository.PlaybackRepository
+import org.siloserver.silo.repository.ProfileCommitResult
+import org.siloserver.silo.repository.ProfileRepository
+import org.siloserver.silo.repository.RequestsRepository
+import org.siloserver.silo.repository.SubtitlesRepository
+import org.siloserver.silo.repository.SectionRepository
+import org.siloserver.silo.viewmodel.HomeViewModel
+
+enum class ShellTab { Home, Movies, Shows, Audio, ForYou, Calendar, Search }
+
+enum class LibrarySort(val label: String, val field: String? = null, val order: String? = null) {
+    Default("Server order"),
+    Title("Title A–Z", "title", "asc"),
+    ReverseTitle("Title Z–A", "title", "desc"),
+    Newest("Newest year", "year", "desc"),
+    Oldest("Oldest year", "year", "asc"),
+    Recent("Recently added", "added_at", "desc"),
+}
+
+data class LibraryFilter(
+    val sort: LibrarySort = LibrarySort.Default,
+    val genre: String? = null,
+    val rating: String? = null,
+)
+
+data class ShelfLink(val page: AppRoute.Shelf, val poster: String?, val caption: String?)
+
+sealed interface AppRoute {
+    class Links(val title: String, val cards: List<ShelfLink> = emptyList(), val peopleQuery: String? = null) : AppRoute {
+        var focus by mutableStateOf(0)
+    }
+    class LibraryOptions(val library: UserLibrary) : AppRoute {
+        var focus by mutableStateOf(0)
+    }
+    sealed class Shelf(val title: String, val libraryId: Int?) : AppRoute {
+        var focus by mutableStateOf(0)
+        class Section(val id: String, title: String, library: Int? = null, val detailLibrary: Int? = library) : Shelf(title, library)
+        class Collection(val id: String, title: String, library: Int?, val personal: Boolean) : Shelf(title, library)
+        class BoxSet(val id: String, title: String, val library: String) : Shelf(title, library.toIntOrNull())
+        class Person(val id: Long, name: String) : Shelf(name, null)
+    }
+    data object Starting : AppRoute
+    data object ServerSetup : AppRoute
+    data class Login(val serverUrl: String) : AppRoute
+    data object SetupAdmin : AppRoute
+    data object Profiles : AppRoute
+    data object ManageProfiles : AppRoute
+    data object Shell : AppRoute
+    data class Detail(
+        val contentId: String,
+        val libraryId: Int?,
+        val titleHint: String? = null,
+        val typeHint: String? = null,
+        val returnEpisode: EpisodeLocation? = null,
+    ) : AppRoute
+    data class Player(
+        val contentId: String,
+        val libraryId: Int?,
+        val fileId: Int? = null,
+        val startPosition: Double? = null,
+        val titleHint: String? = null,
+        val series: Boolean = false,
+        val party: WatchPartyPlaybackContext? = null,
+    ) : AppRoute
+    data class Party(val item: WatchPartyItem? = null) : AppRoute
+    data object Experimental : AppRoute
+    data object Settings : AppRoute
+    data object Accounts : AppRoute
+    data object Connection : AppRoute
+    data object Notifications : AppRoute
+    data object PairDevice : AppRoute
+    data class Requests(val query: String = "") : AppRoute
+}
+
+fun UiText.toDisplayString(): String = when (this) {
+    is UiText.Raw -> text
+    is UiText.Key -> when (key) {
+        SharedString.NetworkError, SharedString.NetworkErrorPleaseCheck, SharedString.NetworkErrorDetail -> "Network error. Check your connection."
+        SharedString.RequestTimeout -> "The server took too long to respond."
+        SharedString.HomeSignedOut -> "You are signed out."
+        SharedString.HomeLoadFailed -> "Couldn't load Home."
+        else -> key.name.replace(Regex("([a-z])([A-Z])"), "$1 $2")
+    }
+    is UiText.Res -> args.joinToString(" ") { it.toString() }
+    is UiText.Plural -> key.name.replace(Regex("([a-z])([A-Z])"), "$1 $2")
+    is UiText.Number -> value.toInt().toString()
+    is UiText.GroupedCount -> value.toString()
+    is UiText.CalendarDate -> "$year-$month-$day"
+    is UiText.LanguageName -> tag
+}
+
+fun ApiResult<*>.displayError(fallback: String = "Something went wrong"): String = when (this) {
+    is ApiResult.Success -> ""
+    is ApiResult.Error -> text?.toDisplayString() ?: message.ifBlank { detail }.ifBlank { fallback }
+    is ApiResult.NetworkError -> {
+        val detail = exception.message?.takeIf { it.isNotBlank() }
+        if (detail != null) "Can't reach the server: $detail" else "Can't reach the server. Check the address and network."
+    }
+}
+
+class SiloAppState(
+    koin: Koin,
+    val scope: CoroutineScope,
+    initialServerUrl: String? = System.getenv("SILO_SERVER_URL")?.trim()?.takeIf { it.isNotBlank() },
+) {
+    val preferences: org.siloserver.silo.network.DesktopPreferences = koin.get()
+    val cleartextConsent: DesktopCleartextConsent = koin.get()
+    val authRepository: AuthRepository = koin.get()
+    val externalSignIn: ExternalSignInRepository = koin.get()
+    val deviceLogin: DeviceLoginRepository = koin.get()
+    val collectionRepository: CollectionRepository = koin.get()
+    val profileRepository: ProfileRepository = koin.get()
+    val catalogRepository: CatalogRepository = koin.get()
+    val calendarRepository: CalendarRepository = koin.get()
+    val personalDataRepository: PersonalDataRepository = koin.get()
+    val sectionRepository: SectionRepository = koin.get()
+    val mediaActions: MediaActionsCoordinator = koin.get()
+    val serverRegistry: ServerRegistry = koin.get()
+    val tokenManager: TokenManager = koin.get()
+    val playbackRepository: PlaybackRepository = koin.get()
+    val playbackApi: PlaybackV2Api = koin.get()
+    val personalApi: PersonalDataApi = koin.get()
+    val notifications: NotificationsRepository = koin.get()
+    internal val parties = DesktopParties(koin, scope)
+    val requests: RequestsRepository = koin.get()
+    val subtitles: SubtitlesRepository = koin.get()
+    val requestsFeature: RequestsFeatureStore = koin.get()
+
+    val initialServerUrl: String? = initialServerUrl
+
+    var route by mutableStateOf<AppRoute>(AppRoute.Starting)
+        private set
+    private val backStack = mutableStateListOf<AppRoute>()
+
+    var profiles by mutableStateOf<List<Profile>>(emptyList())
+        private set
+    var profilesLoading by mutableStateOf(false)
+        private set
+    var profilesError by mutableStateOf<String?>(null)
+        private set
+    var activeProfile by mutableStateOf<Profile?>(null)
+        private set
+
+    private var librariesJob: Job? = null
+    var libraries by mutableStateOf<List<UserLibrary>>(emptyList())
+        private set
+    var librariesError by mutableStateOf<String?>(null)
+        private set
+    var librariesLoading by mutableStateOf(false)
+        private set
+
+    var selectedTab by mutableStateOf(ShellTab.Home)
+
+    var homeViewModel by mutableStateOf<HomeViewModel?>(null)
+        private set
+
+    var homeRow by mutableStateOf(0)
+    var homeCol by mutableStateOf(0)
+    val browseFocus = mutableStateMapOf<ShellTab, Int>()
+    val browseSection = mutableStateMapOf<ShellTab, Int>()
+    val libraryFilters = mutableStateMapOf<Int, LibraryFilter>()
+
+    var searchQuery by mutableStateOf("")
+    var searchItems by mutableStateOf<List<BrowseItem>>(emptyList())
+    var searchLoading by mutableStateOf(false)
+    var searchError by mutableStateOf<String?>(null)
+    var searchZone by mutableStateOf(0) // 0 field, 1 results
+    var searchIndex by mutableStateOf(0)
+    var searchTotal by mutableStateOf(0)
+    private var searchGeneration = 0
+    private var searchCursor: CatalogContinuationV2? = null
+
+    var profileMenuOpen by mutableStateOf(false)
+    var pendingPinProfile by mutableStateOf<Profile?>(null)
+
+    private var bootstrapped = false
+
+    fun trace(event: String) {
+        if (System.getenv("SILO_RIG_TRACE") == "1") System.err.println("[rig] " + event)
+    }
+
+    fun bootstrap() {
+        if (bootstrapped) return
+        bootstrapped = true
+        scope.launch {
+            val entry = serverRegistry.activeEntry.value
+            if (entry == null || cleartextConsent.requiresApproval(entry.url)) {
+                route = AppRoute.ServerSetup
+                return@launch
+            }
+            val token = runCatching { tokenManager.getAccessToken() }.getOrNull()
+            if (token.isNullOrBlank()) {
+                val setup = authRepository.getSetupStatus(entry.url)
+                route = if (setup is ApiResult.Success && setup.data.needsSetup) {
+                    AppRoute.SetupAdmin
+                } else {
+                    AppRoute.Login(entry.url)
+                }
+                return@launch
+            }
+            restoreSession()
+        }
+    }
+
+    private suspend fun restoreSession() {
+        val entry = serverRegistry.activeEntry.value ?: run { route = AppRoute.ServerSetup; return }
+        val storedProfileId = runCatching { tokenManager.getProfileId() }.getOrNull()
+            ?: serverRegistry.activeAccount.value?.profileId
+        profilesLoading = true
+        profilesError = null
+        when (val result = profileRepository.householdProfiles()) {
+            is ApiResult.Success -> {
+                profilesLoading = false
+                profiles = result.data.profiles
+                val selected = result.data.profiles.firstOrNull { it.id == storedProfileId }
+                if (selected != null) {
+                    activeProfile = selected
+                    enterShell()
+                } else {
+                    route = AppRoute.Profiles
+                }
+            }
+            is ApiResult.Error -> {
+                profilesLoading = false
+                profilesError = result.displayError("Couldn't load profiles.")
+                // An expired saved login should go back to the sign-in screen.
+                if (result.code == 401 || result.error.contains("token", ignoreCase = true)) {
+                    route = AppRoute.Login(entry.url)
+                } else {
+                    route = AppRoute.Profiles
+                }
+            }
+            is ApiResult.NetworkError -> {
+                profilesLoading = false
+                profilesError = result.displayError("Couldn't reach " + entry.displayName + ".")
+                route = AppRoute.Profiles
+            }
+        }
+    }
+
+    fun navigate(route: AppRoute) {
+        backStack.add(this.route)
+        this.route = route
+        trace("navigate:" + route::class.simpleName)
+    }
+
+    fun replace(route: AppRoute) {
+        this.route = route
+        trace("replace:" + route::class.simpleName)
+    }
+
+    fun goToShell(tab: ShellTab = ShellTab.Home) {
+        selectedTab = tab
+        backStack.clear()
+        route = AppRoute.Shell
+        trace("shell:" + tab.name)
+    }
+
+    fun back(): Boolean {
+        if (backStack.isNotEmpty()) {
+            route = backStack.removeAt(backStack.lastIndex)
+            trace("back:" + route::class.simpleName)
+            if (route is AppRoute.Shell) {
+                registerHomeViewIfNeeded()
+                if (selectedTab == ShellTab.Home) homeViewModel?.refresh()
+            }
+            return true
+        }
+        return false
+    }
+
+    /** Called after a successful server probe from the setup screen. */
+    suspend fun selectServerForLogin(url: String) {
+        authRepository.setServerUrl(url, contract = CONTRACT_PROVEN_BY_V2_RESPONSE)
+        clearBrowseState()
+        backStack.clear()
+        activeProfile = null
+        profiles = emptyList()
+    }
+
+    suspend fun changeAccount(server: ServerEntry, account: AccountEntry?): String? {
+        if (cleartextConsent.requiresApproval(server.url)) {
+            return "Connect to ${server.url} first to approve its HTTP connection."
+        }
+        val login = AppRoute.Login(server.url)
+        // Adding a second account on the same server can be cancelled without
+        // disturbing the current viewer or replacing their session.
+        if (account == null && serverRegistry.activeServerId.value == server.id) {
+            navigate(login)
+            return null
+        }
+        // Never allow Back to reveal the previous household after switching.
+        clearBrowseState()
+        activeProfile = null
+        profiles = emptyList()
+        backStack.clear()
+        backStack.add(AppRoute.ServerSetup)
+
+        fun selected() = serverRegistry.activeServerId.value == server.id &&
+            serverRegistry.activeAccountId.value == account?.localAccountId
+        if (!selected()) {
+            authRepository.switchToAccount(server.id, account?.localAccountId)
+            if (!selected()) {
+                return "Couldn't open that account. Choose another account or sign in again."
+            }
+        }
+        if (account == null || account.needsSignIn || tokenManager.getAccessToken().isNullOrBlank()) {
+            replace(login)
+        } else {
+            profileRepository.clearProfile()
+            onAuthenticated()
+            trace("account-picker:profiles")
+        }
+        return null
+    }
+
+    /** Called after a successful login/setup/signup auth response. */
+    fun onAuthenticated() {
+        clearBrowseState()
+        activeProfile = null
+        profiles = emptyList()
+        backStack.clear()
+        route = AppRoute.Profiles
+        trace("authenticated")
+        loadProfiles()
+    }
+
+    fun requireProfileSelection() {
+        scope.launch {
+            profileRepository.clearProfile()
+            onAuthenticated()
+        }
+    }
+
+    private var profilesJob: Job? = null
+
+    fun loadProfiles() {
+        profilesJob?.cancel()
+        profilesLoading = true
+        profilesError = null
+        profilesJob = scope.launch {
+            val expected = profileRepository.captureIdentityScope()
+            val result = profileRepository.householdProfiles()
+            if (!profileRepository.identityScopeUnchanged(expected)) return@launch
+            when (result) {
+                is ApiResult.Success -> {
+                    profiles = result.data.profiles
+                    profilesLoading = false
+                }
+                is ApiResult.Error -> {
+                    profilesError = result.displayError("Couldn't load profiles.")
+                    profilesLoading = false
+                }
+                is ApiResult.NetworkError -> {
+                    profilesError = result.displayError("Couldn't reach the server.")
+                    profilesLoading = false
+                }
+            }
+        }
+    }
+
+    fun selectProfile(
+        profile: Profile,
+        pin: String? = null,
+        onError: (String) -> Unit,
+        onSuccess: () -> Unit,
+    ) {
+        scope.launch {
+            val expected = profileRepository.captureIdentityScope()
+            var profileToken: String? = null
+            if (profile.hasPin) {
+                if (pin.isNullOrBlank()) {
+                    onError("Enter the profile PIN.")
+                    return@launch
+                }
+                when (val verify = profileRepository.verifyPin(profile.id, pin)) {
+                    is ApiResult.Success -> {
+                        profileToken = verify.data.authorizedProfileToken()
+                        if (profileToken == null) {
+                            onError("Incorrect PIN.")
+                            return@launch
+                        }
+                    }
+                    is ApiResult.Error -> {
+                        onError(verify.displayError("Couldn't verify PIN."))
+                        return@launch
+                    }
+                    is ApiResult.NetworkError -> {
+                        onError(verify.displayError("Couldn't reach the server."))
+                        return@launch
+                    }
+                }
+            }
+            when (profileRepository.selectProfile(profile.id, profileToken, expected)) {
+                ProfileCommitResult.Committed -> {
+                    if (activeProfile != null && activeProfile?.id != profile.id) clearBrowseState()
+                    activeProfile = profile
+                    onSuccess()
+                }
+                ProfileCommitResult.ScopeChanged -> onError("The session changed. Try again.")
+            }
+        }
+    }
+
+    fun enterShell(tab: ShellTab = ShellTab.Home) {
+        selectedTab = tab
+        backStack.clear()
+        route = AppRoute.Shell
+        trace("shell:entered:" + tab.name)
+        parties.refresh()
+        registerHomeViewIfNeeded()
+        scope.launch {
+            requestsFeature.refresh()
+            trace("requests-enabled:${requestsFeature.isEnabled.value}")
+        }
+        loadLibraries()
+    }
+
+    private fun registerHomeViewIfNeeded() {
+        if (homeViewModel == null) {
+            homeViewModel = HomeViewModel(sectionRepository, mediaActions)
+        }
+    }
+
+    fun loadLibraries() {
+        librariesJob?.cancel()
+        librariesLoading = true
+        librariesJob = scope.launch {
+            when (val result = personalDataRepository.listUserLibraries()) {
+                is ApiResult.Success -> {
+                    librariesError = null
+                    libraries = personalDataRepository.withoutHidden(result.data)
+                        .sortedBy { it.sortOrder }
+                }
+                is ApiResult.Error -> librariesError = result.displayError("Couldn't load libraries.")
+                is ApiResult.NetworkError -> librariesError = result.displayError("Couldn't load libraries.")
+            }
+            librariesLoading = false
+        }
+    }
+
+    fun librariesFor(tab: ShellTab) = libraries.filter { library ->
+        when (tab) {
+            ShellTab.Movies -> library.type in listOf("movie", "movies", "video", "mixed")
+            ShellTab.Shows -> library.type in listOf("series", "show", "shows", "tv", "mixed")
+            ShellTab.Audio -> tvMediaModeForLibraryType(library.type) == MediaMode.Audio
+            else -> false
+        }
+    }
+
+    fun hasMovieLibrary() = librariesFor(ShellTab.Movies).isNotEmpty()
+    fun hasShowLibrary() = librariesFor(ShellTab.Shows).isNotEmpty()
+
+    fun runSearch(more: Boolean = false) {
+        val query = searchQuery.trim()
+        if (more && (searchLoading || searchCursor == null)) return
+        if (!more) {
+            searchItems = emptyList()
+            searchCursor = null
+        }
+        val generation = ++searchGeneration
+        if (query.isEmpty()) {
+            searchItems = emptyList()
+            searchTotal = 0
+            searchError = null
+            searchLoading = false
+            return
+        }
+        searchLoading = true
+        searchError = null
+        scope.launch {
+            val result = catalogRepository.browse(query = query, limit = 60, continuation = searchCursor)
+            val boxSets = if (!more && libraries.any { it.boxSetsEnabled }) {
+                catalogRepository.searchBoxSets(query).map { it.toSearchCard() }
+            } else emptyList()
+            if (generation != searchGeneration) return@launch
+            searchLoading = false
+            when (result) {
+                is ApiResult.Success -> {
+                    searchCursor = result.data.continuation
+                    val visible = result.data.items.filterNot { isEbookLikeLibraryType(it.type) }
+                    searchItems = (searchItems + visible + boxSets).distinctBy { it.contentId }
+                    searchTotal = if (searchCursor == null) searchItems.size else maxOf(searchItems.size, result.data.total)
+                    searchIndex = searchIndex.coerceAtMost((searchItems.size - 1).coerceAtLeast(0))
+                    trace("search-results:" + searchItems.size + ":total=" + searchTotal)
+                }
+                else -> {
+                    searchError = result.displayError("Search failed.")
+                    trace("search-failed")
+                }
+            }
+        }
+    }
+
+    fun openDetail(contentId: String, libraryId: Int?, titleHint: String? = null, typeHint: String? = null) {
+        profileMenuOpen = false
+        trace("open-detail:" + contentId)
+        navigate(AppRoute.Detail(contentId, libraryId, titleHint, typeHint))
+    }
+
+    fun openPlayer(
+        contentId: String,
+        libraryId: Int?,
+        fileId: Int? = null,
+        startPosition: Double? = null,
+        titleHint: String? = null,
+        series: Boolean = false,
+    ) {
+        trace("open-player:" + contentId)
+        navigate(AppRoute.Player(contentId, libraryId, fileId, startPosition, titleHint, series))
+    }
+
+    fun rememberPlayingEpisode(episode: EpisodeLocation) {
+        val detail = backStack.lastOrNull() as? AppRoute.Detail ?: return
+        if (detail.contentId == episode.seriesId) {
+            backStack[backStack.lastIndex] = detail.copy(returnEpisode = episode)
+        }
+    }
+
+    private var playbackStop: Job? = null
+
+    fun stopPlayback(sessionId: String, positionSeconds: Double?, bookProgress: Job? = null) {
+        playbackStop = scope.launch {
+            val result = playbackRepository.stopPlayback(sessionId, positionSeconds, finalIsPaused = true)
+            trace("player-stop:session=$sessionId:acknowledged=${result is ApiResult.Success}")
+            bookProgress?.join()
+        }
+    }
+
+    // Give the final sample a chance to reach the server before reading resume
+    // data or starting the next session. A slow server mustn't trap the viewer.
+    suspend fun awaitPlaybackStop() {
+        withTimeoutOrNull(2_000) { playbackStop?.join() }
+    }
+
+    private fun clearBrowseState() {
+        // The shell outlives profile and server changes. Do not expose a
+        // previous viewer's Home, search history or late library responses.
+        profilesJob?.cancel()
+        pendingPinProfile = null
+        requestsFeature.reset()
+        parties.reset()
+        homeViewModel?.viewModelScope?.cancel()
+        homeViewModel = null
+        homeRow = 0
+        homeCol = 0
+        browseFocus.clear()
+        browseSection.clear()
+        libraryFilters.clear()
+        searchGeneration++
+        searchCursor = null
+        searchQuery = ""
+        searchItems = emptyList()
+        searchIndex = 0
+        searchZone = 0
+        searchTotal = 0
+        searchError = null
+        searchLoading = false
+        librariesJob?.cancel()
+        libraries = emptyList()
+        librariesLoading = false
+        librariesError = null
+    }
+
+    fun signOut(onDone: () -> Unit = {}) {
+        // Keep account changes unavailable until the departing login has been cleared.
+        route = AppRoute.Starting
+        scope.launch {
+            val serverUrl = runCatching { authRepository.getServerUrl() }.getOrNull().orEmpty()
+            // logout clears the credentials in its finally block even when offline.
+            runCatching { authRepository.logout() }
+            activeProfile = null
+            clearBrowseState()
+            profiles = emptyList()
+            backStack.clear()
+            route = AppRoute.Login(serverUrl)
+            onDone()
+        }
+    }
+
+    fun showProfileMenu() { profileMenuOpen = true }
+    fun hideProfileMenu() { profileMenuOpen = false }
+}

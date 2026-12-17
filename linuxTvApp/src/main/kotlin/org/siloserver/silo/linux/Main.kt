@@ -1,0 +1,216 @@
+package org.siloserver.silo.linux
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import kotlinx.coroutines.launch
+import org.koin.core.context.startKoin
+import org.siloserver.silo.di.sharedModules
+import org.siloserver.silo.linux.app.AppRoute
+import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.input.GamepadReader
+import org.siloserver.silo.linux.input.LocalTvInputRegistry
+import org.siloserver.silo.linux.input.TvAction
+import org.siloserver.silo.linux.input.TvInputRegistry
+import org.siloserver.silo.linux.playback.nativePlaybackAvailable
+import org.siloserver.silo.linux.platform.DesktopPaths
+import org.siloserver.silo.linux.platform.SILO_LINUX_VERSION
+import org.siloserver.silo.linux.platform.desktopPlatformModule
+import org.siloserver.silo.linux.screens.AccountsScreen
+import org.siloserver.silo.linux.screens.DetailScreen
+import org.siloserver.silo.linux.screens.LibraryOptions
+import org.siloserver.silo.linux.screens.LoginScreen
+import org.siloserver.silo.linux.screens.ManageProfiles
+import org.siloserver.silo.linux.screens.ShelfLinks
+import org.siloserver.silo.linux.screens.ShelfScreen
+import org.siloserver.silo.linux.screens.PairDeviceScreen
+import org.siloserver.silo.linux.screens.PlayerScreen
+import org.siloserver.silo.linux.screens.ProfilesScreen
+import org.siloserver.silo.linux.screens.RequestsScreen
+import org.siloserver.silo.linux.screens.ServerSetupScreen
+import org.siloserver.silo.linux.screens.SettingsScreen
+import org.siloserver.silo.linux.screens.ExperimentalScreen
+import org.siloserver.silo.linux.screens.PartyScreen
+import org.siloserver.silo.linux.screens.ConnectionScreen
+import org.siloserver.silo.linux.screens.NotificationsScreen
+import org.siloserver.silo.linux.screens.ShellScreen
+import org.siloserver.silo.linux.screens.SetupAdminScreen
+import org.siloserver.silo.linux.ui.LoadingView
+import org.siloserver.silo.linux.ui.SiloLinuxTheme
+import org.siloserver.silo.linux.ui.TvColors
+import org.siloserver.silo.network.SiloUserAgent
+import java.awt.GraphicsEnvironment
+import java.awt.KeyboardFocusManager
+import java.beans.PropertyChangeListener
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
+
+fun main() {
+    val paths = DesktopPaths.resolve()
+    SiloUserAgent.install(
+        product = "SiloLinuxTV",
+        version = SILO_LINUX_VERSION,
+        build = null,
+        channel = "dev",
+    )
+    val koinApp = startKoin {
+        modules(sharedModules() + desktopPlatformModule(paths))
+    }
+    val fullscreen = when (System.getenv("SILO_FULLSCREEN") ?: System.getProperty("silo.fullscreen")) {
+        "0" -> false
+        "1" -> true
+        else -> !System.getenv("SteamGameId").isNullOrEmpty() || !System.getenv("GAMESCOPE_WAYLAND_DISPLAY").isNullOrEmpty()
+    }
+    val nativeVideo = fullscreen && nativePlaybackAvailable()
+    application {
+        val inputRegistry = remember { TvInputRegistry() }
+        val appScope = rememberCoroutineScope()
+        val appState = remember { SiloAppState(koinApp.koin, appScope) }
+        val windowState = if (fullscreen) {
+            // Explicit screen bounds also cover kiosk X servers without a
+            // window manager to honour the fullscreen placement request.
+            val screen = remember { GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration.bounds }
+            rememberWindowState(
+                placement = WindowPlacement.Fullscreen,
+                size = DpSize(screen.width.dp, screen.height.dp),
+                position = WindowPosition(screen.x.dp, screen.y.dp),
+            )
+        } else {
+            rememberWindowState(size = DpSize(1280.dp, 800.dp))
+        }
+
+        DisposableEffect(Unit) {
+            val reader = GamepadReader(onAction = { action -> inputRegistry.dispatch(action) })
+            // The player HUD leaves focus here. A desktop switch must stop
+            // held D-pad repeats.
+            val manager = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+            val focusListener = PropertyChangeListener {
+                appState.trace("input-foreground:${it.newValue != null}")
+                reader.setForeground(it.newValue != null, it.oldValue as? java.awt.Window)
+            }
+            manager.addPropertyChangeListener("focusedWindow", focusListener)
+            reader.start()
+            onDispose {
+                manager.removePropertyChangeListener("focusedWindow", focusListener)
+                reader.stop()
+            }
+        }
+        LaunchedEffect(Unit) { appState.bootstrap() }
+
+        var closing by remember { mutableStateOf(false) }
+        Window(
+            onCloseRequest = { closing = true },
+            title = "Silo",
+            state = windowState,
+            undecorated = fullscreen,
+            onPreviewKeyEvent = { event -> handleKeyboard(event, inputRegistry) },
+        ) {
+            if (closing) {
+                // Remove the player first. Its disposal posts the final sample
+                // to the app scope, which exitApplication would cancel.
+                LaunchedEffect(Unit) {
+                    appState.awaitPlaybackStop()
+                    exitApplication()
+                }
+                return@Window
+            }
+            DisposableEffect(window) {
+                val listener = object : WindowAdapter() {
+                    override fun windowActivated(event: WindowEvent) {
+                        if (appState.activeProfile != null && appState.route !is AppRoute.Player) {
+                            appScope.launch { appState.requestsFeature.refreshAfterReturnToForeground() }
+                        }
+                    }
+                }
+                window.addWindowListener(listener)
+                onDispose { window.removeWindowListener(listener) }
+            }
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val density = LocalDensity.current
+                val scale = minOf(maxWidth.value / 1280f, maxHeight.value / 720f).coerceAtLeast(0.5f)
+                CompositionLocalProvider(
+                    LocalTvInputRegistry provides inputRegistry,
+                    LocalDensity provides Density(density.density * scale, density.fontScale),
+                ) {
+                    SiloLinuxTheme {
+                        SiloLinuxRoot(appState, if (nativeVideo) window else null) { closing = true }
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun handleKeyboard(event: KeyEvent, registry: TvInputRegistry): Boolean {
+    if (event.type != KeyEventType.KeyDown) return false
+    if (registry.editingText && event.key != Key.Escape) return false
+    val action = when (event.key) {
+        Key.DirectionUp -> TvAction.Up
+        Key.DirectionDown -> TvAction.Down
+        Key.DirectionLeft -> TvAction.Left
+        Key.DirectionRight -> TvAction.Right
+        Key.Enter, Key.NumPadEnter -> TvAction.Select
+        Key.Escape -> TvAction.Back
+        Key.Spacebar -> TvAction.PlayPause
+        Key.M -> TvAction.Menu
+        Key.PageUp -> TvAction.SeekBack
+        Key.PageDown -> TvAction.SeekForward
+        else -> return false
+    }
+    registry.dispatch(action)
+    return true
+}
+
+@Composable
+private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?, onExit: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(TvColors.Background)) {
+        when (val route = appState.route) {
+            AppRoute.Starting -> LoadingView("Starting Silo…")
+            AppRoute.ServerSetup -> ServerSetupScreen(appState, onExit)
+            is AppRoute.Login -> LoginScreen(appState, route.serverUrl)
+            AppRoute.SetupAdmin -> SetupAdminScreen(appState)
+            AppRoute.Profiles -> ProfilesScreen(appState)
+            AppRoute.ManageProfiles -> ManageProfiles(appState)
+            AppRoute.Shell -> ShellScreen(appState, onExit)
+            is AppRoute.Detail -> DetailScreen(appState, route)
+            is AppRoute.Player -> key(route) { PlayerScreen(appState, route, playerWindow) }
+            AppRoute.Settings -> SettingsScreen(appState)
+            AppRoute.Accounts -> AccountsScreen(appState, onExit)
+            AppRoute.Experimental -> ExperimentalScreen(appState)
+            is AppRoute.Party -> PartyScreen(appState, route.item, playerWindow)
+            AppRoute.Connection -> ConnectionScreen(appState)
+            AppRoute.Notifications -> NotificationsScreen(appState)
+            AppRoute.PairDevice -> PairDeviceScreen(appState)
+            is AppRoute.Requests -> RequestsScreen(appState, route.query)
+            is AppRoute.LibraryOptions -> LibraryOptions(appState, route)
+            is AppRoute.Shelf -> key(route) { ShelfScreen(appState, route) }
+            is AppRoute.Links -> ShelfLinks(appState, route)
+        }
+    }
+}

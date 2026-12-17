@@ -1,0 +1,217 @@
+package org.siloserver.silo.linux.playback
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.jetbrains.skia.Bitmap
+import uk.co.caprica.vlcj.factory.MediaPlayerFactory
+import uk.co.caprica.vlcj.player.base.MediaPlayer
+import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
+import uk.co.caprica.vlcj.player.base.State
+import uk.co.caprica.vlcj.player.embedded.EmbeddedMediaPlayer
+import uk.co.caprica.vlcj.player.embedded.videosurface.callback.BufferFormat
+import uk.co.caprica.vlcj.player.embedded.videosurface.callback.BufferFormatCallback
+import uk.co.caprica.vlcj.player.embedded.videosurface.callback.RenderCallback
+import uk.co.caprica.vlcj.player.embedded.videosurface.callback.format.RV32BufferFormat
+import java.nio.ByteBuffer
+
+interface VideoEngine : AutoCloseable {
+    val name: String
+    val ready: Boolean
+    fun decoder(): String
+    fun play(url: String, startSeconds: Double, audioOnly: Boolean = false, startPaused: Boolean = false): Boolean
+    fun setRate(rate: Float)
+    fun state(): State
+    fun timeMs(): Long
+    fun lengthMs(): Long
+    fun seekTo(ms: Long)
+    fun pause()
+    fun resume()
+    fun audioTracks(): List<VideoTrackChoice>
+    fun subtitleTracks(): List<VideoTrackChoice>
+    fun audioTrack(): Int
+    fun subtitleTrack(): Int
+    fun selectAudio(id: Int)
+    fun selectSubtitle(id: Int)
+    fun addSubtitle(url: String, delayMs: Long): Boolean
+    fun setSubtitleDelay(ms: Long)
+}
+
+data class VideoTrackChoice(val id: Int, val label: String)
+
+/**
+ * Embedded libvlc player for the Linux TV app.
+ *
+ * Video is decoded through VLC's memory callback surface (`RV32` frames) rather
+ * than an AWT video window. Compose draws the latest frame itself, which lets
+ * TV playback chrome overlay the full-screen video and auto-hide without
+ * fighting heavyweight Swing/AWT interop windows.
+ */
+class DesktopVideoEngine : VideoEngine {
+    override val name = "vlc"
+    private var audioOnly = false
+    private var needPosterFrame = false
+    private var initialTimeMs = 0L
+    // At a paused mid-GOP start VLC may withhold the first decoded frame
+    // until resume. The selected track is enough to enable the controls.
+    override val ready get() = when {
+        audioOnly -> audioTrack() >= 0
+        frameGeneration.value > 0 -> true
+        else -> initialTimeMs > 0 && player.status().state() == State.PAUSED && player.video().track() >= 0
+    }
+    override fun decoder() = "vlc"
+    val frameGeneration = MutableStateFlow(0L)
+
+    private val frameLock = Any()
+    private var frameBytes = ByteArray(0)
+    private var frameWidth = 0
+    private var frameHeight = 0
+    private var installedFrame = 0L
+
+    private val args: List<String> = buildList {
+        add("--no-video-title-show")
+        add("--quiet")
+        if (System.getenv("SILO_MUTE_AUDIO") == "1") add("--aout=dummy")
+        if (System.getenv("SILO_SOFTWARE_DECODE") != "0") add("--avcodec-hw=none")
+    }
+    private val factory = MediaPlayerFactory(*args.toTypedArray())
+    private val player: EmbeddedMediaPlayer = factory.mediaPlayers().newEmbeddedMediaPlayer()
+    private var released = false
+
+    // VLC owns this buffer until display returns. Copy RV32 directly into a
+    // reusable byte array; only the UI thread touches Skia's mutable bitmap.
+    private val renderCallback = object : RenderCallback {
+        override fun lock(mediaPlayer: MediaPlayer) = Unit
+        override fun unlock(mediaPlayer: MediaPlayer) = Unit
+
+        override fun display(
+            mediaPlayer: MediaPlayer,
+            nativeBuffers: Array<out ByteBuffer>,
+            bufferFormat: BufferFormat,
+            displayWidth: Int,
+            displayHeight: Int,
+        ) {
+            synchronized(frameLock) {
+                val size = displayWidth * displayHeight * 4
+                if (frameBytes.size != size) frameBytes = ByteArray(size)
+                nativeBuffers[0].get(0, frameBytes)
+                frameWidth = displayWidth
+                frameHeight = displayHeight
+                frameGeneration.value++
+            }
+        }
+    }
+
+    fun updateBitmap(bitmap: Bitmap) = synchronized(frameLock) {
+        val frame = frameGeneration.value
+        if (frame != installedFrame && !released) {
+            if (bitmap.width != frameWidth || bitmap.height != frameHeight) {
+                bitmap.allocN32Pixels(frameWidth, frameHeight, true)
+            }
+            bitmap.installPixels(frameBytes)
+            bitmap.notifyPixelsChanged()
+            installedFrame = frame
+        }
+    }
+
+    private val formatCallback = object : BufferFormatCallback {
+        override fun getBufferFormat(sourceWidth: Int, sourceHeight: Int): BufferFormat =
+            RV32BufferFormat(sourceWidth, sourceHeight)
+
+        override fun newFormatSize(bufferWidth: Int, bufferHeight: Int, displayWidth: Int, displayHeight: Int) = Unit
+        override fun allocatedBuffers(buffers: Array<out ByteBuffer>?) = Unit
+    }
+
+    // vlcj can advance from ENDED to STOPPED between two HUD samples.
+    @Volatile private var terminalState: State? = null
+
+    init {
+        player.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
+            override fun finished(mediaPlayer: MediaPlayer) { terminalState = State.ENDED }
+            override fun error(mediaPlayer: MediaPlayer) { terminalState = State.ERROR }
+        })
+        val surface = factory.videoSurfaces().newVideoSurface(formatCallback, renderCallback, false)
+        player.videoSurface().set(surface)
+    }
+
+    override fun setRate(rate: Float) { player.controls().setRate(rate) }
+
+    override fun play(url: String, startSeconds: Double, audioOnly: Boolean, startPaused: Boolean): Boolean {
+        this.audioOnly = audioOnly
+        initialTimeMs = (startSeconds * 1000).toLong()
+        needPosterFrame = startPaused && !audioOnly && initialTimeMs == 0L
+        val options = buildList {
+            if (audioOnly) add(":no-video")
+            if (startPaused) add(":start-paused")
+            add(":network-caching=1200")
+            add(":file-caching=300")
+            if (initialTimeMs > 0) add(":start-time=" + String.format(java.util.Locale.US, "%.3f", startSeconds))
+        }
+        return runCatching {
+            player.media().play(url, *options.toTypedArray())
+        }.getOrElse { failure ->
+            System.err.println("[vlc] play failed: " + failure.message)
+            false
+        }
+    }
+
+    override fun audioTracks(): List<VideoTrackChoice> =
+        player.audio().trackDescriptions().filter { it.id() >= 0 }.map { VideoTrackChoice(it.id(), it.description()) }
+
+    override fun subtitleTracks(): List<VideoTrackChoice> =
+        player.subpictures().trackDescriptions().filter { it.id() >= 0 }.map { VideoTrackChoice(it.id(), it.description()) }
+
+    override fun audioTrack(): Int = player.audio().track()
+    override fun subtitleTrack(): Int = player.subpictures().track()
+    override fun selectAudio(id: Int) { player.audio().setTrack(id) }
+    override fun selectSubtitle(id: Int) { player.subpictures().setTrack(id) }
+
+    override fun addSubtitle(url: String, delayMs: Long): Boolean {
+        if (!player.subpictures().setSubTitleUri(url)) return false
+        setSubtitleDelay(delayMs)
+        return true
+    }
+
+    override fun setSubtitleDelay(ms: Long) { player.subpictures().setDelay(ms * 1000) }
+
+    override fun pause() {
+        runCatching { player.controls().setPause(true) }
+    }
+
+    override fun resume() {
+        runCatching { player.controls().play() }
+    }
+
+    override fun state(): State {
+        val state = terminalState ?: player.status().state()
+        // libvlc starts paused before its callback surface receives frame zero.
+        // Decode one frame so the room can announce readiness without playing audio.
+        if (needPosterFrame && state == State.PAUSED) {
+            needPosterFrame = false
+            if (!ready) player.controls().nextFrame()
+        }
+        return state
+    }
+
+    override fun timeMs(): Long {
+        // The VLC clock can stay at zero until playback actually advances.
+        val time = player.status().time()
+        if (time > 0) initialTimeMs = 0L
+        return if (initialTimeMs > 0) initialTimeMs else time
+    }
+
+    override fun lengthMs(): Long = runCatching { player.status().length() }.getOrDefault(0L).coerceAtLeast(0L)
+
+    override fun seekTo(ms: Long) {
+        initialTimeMs = 0L
+        runCatching {
+            player.controls().setTime(ms.coerceAtLeast(0L))
+            if (!audioOnly && player.status().state() == State.PAUSED) player.controls().nextFrame()
+        }
+    }
+
+    override fun close() {
+        if (released) return
+        released = true
+        runCatching { player.release() }
+        runCatching { factory.release() }
+    }
+}

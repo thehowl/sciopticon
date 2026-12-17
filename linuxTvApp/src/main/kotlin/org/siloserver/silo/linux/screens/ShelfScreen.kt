@@ -1,0 +1,234 @@
+package org.siloserver.silo.linux.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import org.siloserver.silo.linux.app.AppRoute
+import org.siloserver.silo.linux.app.AppRoute.Shelf
+import org.siloserver.silo.linux.app.ShelfLink
+import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.app.displayError
+import org.siloserver.silo.linux.input.RegisterTvInput
+import org.siloserver.silo.linux.input.TvAction
+import org.siloserver.silo.linux.ui.LoadingView
+import org.siloserver.silo.linux.ui.PosterCard
+import org.siloserver.silo.linux.ui.TvColors
+import org.siloserver.silo.model.catalog.BrowseItem
+import org.siloserver.silo.model.catalog.CatalogResponse
+import org.siloserver.silo.model.catalog.boxSetCard
+import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
+import org.siloserver.silo.model.section.SectionCollectionCard
+import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.network.apiv2.CatalogContinuationV2
+import org.siloserver.silo.network.map
+
+internal fun SiloAppState.openCollection(card: SectionCollectionCard) {
+    if (card.isOpenable) navigate(Shelf.Collection(card.id, card.title, card.libraryIdInt, card.isUserCollection))
+}
+
+internal fun SiloAppState.openCard(item: BrowseItem, libraryId: Int?, play: Boolean = false) {
+    val set = item.boxSetCard
+    when {
+        set != null -> navigate(Shelf.BoxSet(set.id, set.title, set.libraryId))
+        play -> openPlayer(item.contentId, libraryId, titleHint = item.title, series = item.type == "series")
+        else -> openDetail(item.contentId, libraryId, item.title, item.type)
+    }
+}
+
+@Composable
+internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
+    var items by remember { mutableStateOf(emptyList<BrowseItem>()) }
+    var description by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var cursor by remember { mutableStateOf<CatalogContinuationV2?>(null) }
+    var attempt by remember { mutableStateOf(0) }
+    val library = if (page is Shelf.Section) page.detailLibrary else page.libraryId
+    val needsPage = page.focus >= items.size - 12
+    val index = page.focus.coerceIn(0, items.lastIndex.coerceAtLeast(0))
+    LaunchedEffect(page, attempt, needsPage, cursor) {
+        if (!needsPage || (!loading && cursor == null)) return@LaunchedEffect
+        val result = when (page) {
+            is Shelf.Section -> {
+                val owner = app.sectionRepository.captureHomeAuthority()
+                if (owner == null) ApiResult.Error(401, "signed_out", "Please sign in again.")
+                else app.sectionRepository.getSectionCatalogItems(page.libraryId, page.id, owner, cursor)
+            }
+            is Shelf.Collection -> app.sectionRepository.getLibraryCollectionItems(
+                page.id, cursor, libraryId = page.libraryId,
+                source = if (page.personal) "user_collection" else "library_collection",
+            )
+            is Shelf.Person -> {
+                if (cursor == null) {
+                    val person = app.catalogRepository.getPerson(page.id)
+                    if (person is ApiResult.Success) description = person.data.bio
+                }
+                app.catalogRepository.getPersonItems(page.id, continuation = cursor, limit = 60)
+            }
+            is Shelf.BoxSet -> app.catalogRepository.getBoxSet(page.id, page.library).map {
+                description = it.boxSet.overview
+                CatalogResponse(items = it.items, total = it.items.size)
+            }
+        }
+        loading = false
+        if (result is ApiResult.Success) {
+            error = null
+            val added = result.data.items.filterNot { isEbookLikeLibraryType(it.type) }
+            items = (items + added).distinctBy { it.contentId }
+            cursor = result.data.continuation
+            if (cursor == null) page.focus = page.focus.coerceAtMost(items.lastIndex.coerceAtLeast(0))
+            app.trace("shelf-loaded:${page.title}:count=${items.size}")
+        } else error = result.displayError("Couldn't open this page.")
+    }
+    fun select(i: Int, play: Boolean = false) {
+        val item = items.getOrNull(i) ?: return
+        page.focus = i
+        app.openCard(item, library, play)
+    }
+    RegisterTvInput { action ->
+        when {
+            action == TvAction.Back -> app.back()
+            error != null && (action == TvAction.SeekForward || (action == TvAction.Select && items.isEmpty())) -> {
+                loading = items.isEmpty()
+                error = null
+                attempt++
+            }
+            items.isNotEmpty() -> when (action) {
+                TvAction.Select, TvAction.PlayPause -> select(index, action == TvAction.PlayPause)
+                TvAction.Left -> if (index % 6 > 0) page.focus = index - 1
+                TvAction.Right -> if (index % 6 < 5 && index < items.lastIndex) page.focus = index + 1
+                TvAction.Up -> if (index >= 6) page.focus = index - 6
+                TvAction.Down -> if (index / 6 < items.lastIndex / 6) page.focus = (index + 6).coerceAtMost(items.lastIndex)
+                else -> Unit
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize().padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(page.title, color = TvColors.OnSurface, modifier = Modifier.padding(horizontal = 54.dp),
+            style = MaterialTheme.typography.displaySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        description?.takeIf { it.isNotBlank() }?.let {
+            Text(it, color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp),
+                maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        error?.let { Text("$it   ·   RB Retry", color = TvColors.Error, modifier = Modifier.padding(horizontal = 54.dp)) }
+        when {
+            loading -> LoadingView()
+            items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(if (error == null) "No titles here yet." else "A  Retry", color = TvColors.SecondaryText)
+            }
+            else -> CatalogGrid(items, index, true) { select(it) }
+        }
+    }
+}
+
+@Composable
+internal fun CatalogGrid(items: List<BrowseItem>, index: Int, focused: Boolean, onSelect: (Int) -> Unit) {
+    val scroll = rememberLazyGridState()
+    LaunchedEffect(index, items.size) {
+        if (items.isNotEmpty()) scroll.animateScrollToItem((index / 6 * 6).coerceIn(0, items.lastIndex))
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(6),
+        state = scroll,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 13.dp, bottom = 36.dp),
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
+    ) {
+        itemsIndexed(items, key = { _, item -> item.contentId }) { i, item ->
+            PosterCard(
+                title = item.title,
+                imageUrl = item.posterUrl ?: item.seriesPosterUrl ?: item.backdropUrl,
+                focused = focused && index == i,
+                caption = item.caption(),
+                progress = item.progressFraction(),
+                onClick = { onSelect(i) },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
+    var links by remember { mutableStateOf(route.cards) }
+    var loading by remember { mutableStateOf(links.isEmpty()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var retry by remember { mutableStateOf(0) }
+    val scroll = rememberLazyGridState()
+    LaunchedEffect(route, retry) {
+        if (route.cards.isNotEmpty()) return@LaunchedEffect
+        loading = true
+        error = null
+        val result = if (route.peopleQuery != null) {
+            app.catalogRepository.searchPeople(route.peopleQuery).map { people ->
+                people.map { person -> ShelfLink(Shelf.Person(person.id, person.name), person.photoUrl, person.birthplace) }
+            }
+        } else app.collectionRepository.listCollections().map { groups ->
+            groups.collections.map {
+                ShelfLink(Shelf.Collection(it.id, it.name, null, true), it.posterUrl, it.itemCount?.let { n -> "$n titles" })
+            }
+        }
+        loading = false
+        if (result is ApiResult.Success) {
+            links = result.data
+            app.trace("links-loaded:${route.title}:count=${links.size}")
+        } else error = result.displayError()
+    }
+    val index = route.focus.coerceIn(0, links.lastIndex.coerceAtLeast(0))
+    LaunchedEffect(index, links.size) { if (links.isNotEmpty()) scroll.animateScrollToItem(index / 6 * 6) }
+    fun select(i: Int) {
+        route.focus = i
+        app.navigate(links[i].page)
+    }
+    RegisterTvInput { action ->
+        when {
+            action == TvAction.Back -> app.back()
+            action == TvAction.Select && error != null -> retry++
+            links.isNotEmpty() -> when (action) {
+                TvAction.Select -> select(index)
+                TvAction.Left -> if (index % 6 > 0) route.focus = index - 1
+                TvAction.Right -> if (index < links.lastIndex && index % 6 < 5) route.focus = index + 1
+                TvAction.Up -> if (index >= 6) route.focus = index - 6
+                TvAction.Down -> if (index / 6 < links.lastIndex / 6) route.focus = (index + 6).coerceAtMost(links.lastIndex)
+                else -> Unit
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize().padding(top = 34.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text(route.title, modifier = Modifier.padding(horizontal = 54.dp), color = TvColors.OnSurface,
+            style = MaterialTheme.typography.displaySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        when {
+            loading -> LoadingView()
+            links.isEmpty() -> Text(error?.let { "$it   ·   A Retry" } ?: "Nothing to show here yet.",
+                color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp))
+            else -> LazyVerticalGrid(
+                columns = GridCells.Fixed(6), state = scroll,
+                contentPadding = PaddingValues(horizontal = 48.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                itemsIndexed(links) { i, link ->
+                    PosterCard(link.page.title, link.poster, i == index, caption = link.caption, onClick = { select(i) })
+                }
+            }
+        }
+    }
+}

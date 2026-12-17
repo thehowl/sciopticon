@@ -1,0 +1,229 @@
+package org.siloserver.silo.linux.screens
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.app.displayError
+import org.siloserver.silo.linux.app.toDisplayString
+import org.siloserver.silo.linux.input.RegisterTvInput
+import org.siloserver.silo.linux.input.TvAction
+import org.siloserver.silo.linux.ui.LoadingView
+import org.siloserver.silo.linux.ui.TvTextEntry
+import org.siloserver.silo.linux.ui.TvOption
+import org.siloserver.silo.linux.ui.TvOptionList
+import org.siloserver.silo.model.profile.AssignableLibraries
+import org.siloserver.silo.model.profile.CreateProfileRequest
+import org.siloserver.silo.model.profile.Profile
+import org.siloserver.silo.model.profile.ProfileAccessLimits
+import org.siloserver.silo.model.profile.ProfilesResponse
+import org.siloserver.silo.model.profile.UpdateProfileRequest
+import org.siloserver.silo.model.profile.contentRatingOptions
+import org.siloserver.silo.model.profile.hasProfileNamed
+import org.siloserver.silo.model.profile.householdPrimary
+import org.siloserver.silo.model.profile.needsProfileReload
+import org.siloserver.silo.model.profile.withAccessLimits
+import org.siloserver.silo.network.ApiResult
+
+@Composable
+internal fun ManageProfiles(app: SiloAppState) {
+    val repo = app.profileRepository
+    val session = repo.householdManagement
+    val verification by session.reverify.collectAsState()
+    var household by remember { mutableStateOf<ProfilesResponse?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var revision by remember { mutableStateOf(0) }
+    var editing by remember { mutableStateOf(false) }
+    var existing by remember { mutableStateOf<Profile?>(null) }
+    DisposableEffect(session) { onDispose { session.end() } }
+    LaunchedEffect(revision) {
+        val scope = repo.captureIdentityScope()
+        val result = repo.householdProfiles()
+        if (!repo.identityScopeUnchanged(scope)) return@LaunchedEffect
+        if (result !is ApiResult.Success) {
+            error = result.displayError()
+            return@LaunchedEffect
+        }
+        val primary = result.data.profiles.householdPrimary()
+        if (primary == null) {
+            error = "No primary profile found."
+            return@LaunchedEffect
+        }
+        if (!session.isActive.value && !session.beginVerified(primary, scope)) {
+            app.back()
+            return@LaunchedEffect
+        }
+        household = result.data
+        app.trace("manage-profiles:count=${result.data.profiles.size}")
+    }
+    fun reload() {
+        household = null
+        editing = false
+        error = null
+        revision++
+    }
+    fun open(profile: Profile?) {
+        existing = profile
+        editing = true
+    }
+    val current = household
+    when {
+        current == null && error != null -> TvOptionList("Manage profiles",
+            listOf(TvOption("Retry", ::reload)), { app.back() }, error = error)
+        current == null -> {
+            LoadingView("Checking household…")
+            RegisterTvInput { if (it == TvAction.Back) app.back() }
+        }
+        editing -> ProfileForm(app, current, existing, { editing = false }) { uncertain ->
+            if (!session.isActive.value) {
+                app.back()
+            } else if (existing != null && existing?.id == app.activeProfile?.id) {
+                app.requireProfileSelection()
+            } else {
+                app.loadProfiles()
+                reload()
+                if (uncertain) error = "Check your profiles before trying again. The server didn't confirm the change."
+            }
+        }
+        else -> {
+            val atLimit = current.maxProfiles?.let { current.profiles.size >= it } == true
+            val options = buildList {
+                if (!atLimit) add(TvOption("Add profile") { open(null) })
+                current.profiles.filterNot { it.id == session.manager?.profileId }.forEach { profile ->
+                    add(TvOption("Edit    ${profile.name}") { open(profile) })
+                }
+                add(TvOption("Done") { app.back() })
+            }
+            val hint = if (atLimit) "Profile limit reached. Choose a profile to edit." else "Manage the other profiles in your household."
+            TvOptionList("Manage profiles", options, { app.back() }, hint, error)
+        }
+    }
+    verification?.let { prompt ->
+        key(prompt.errorCount) {
+            TvTextEntry("Primary PIN for ${prompt.profile.name}", masked = true,
+                subTitle = if (prompt.isVerifying) "Checking…" else prompt.error?.toDisplayString(),
+                onSubmit = session::submitPin, onCancel = session::cancelReverify)
+        }
+    }
+}
+
+@Composable
+private fun ProfileForm(
+    app: SiloAppState,
+    household: ProfilesResponse,
+    profile: Profile?,
+    onBack: () -> Unit,
+    onChanged: (uncertain: Boolean) -> Unit,
+) {
+    val repo = app.profileRepository
+    val scope = rememberCoroutineScope()
+    val original = remember { profile?.let(ProfileAccessLimits::of) }
+    var limits by remember { mutableStateOf(original ?: ProfileAccessLimits()) }
+    var name by remember { mutableStateOf(profile?.name.orEmpty()) }
+    var pin by remember { mutableStateOf<String?>(null) }
+    var libraries by remember { mutableStateOf<AssignableLibraries>(AssignableLibraries.Loading) }
+    var attempt by remember { mutableStateOf(0) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var editingPin by remember { mutableStateOf<Boolean?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    LaunchedEffect(attempt) {
+        libraries = libraries.loading()
+        libraries = AssignableLibraries.from(repo.listAssignableLibraries())
+    }
+    fun save(delete: Boolean = false) {
+        if (busy || !repo.householdManagement.isActive.value) return
+        error = when {
+            delete -> null
+            name.isBlank() -> "Enter a name."
+            household.profiles.hasProfileNamed(name, profile?.id) -> "That name is already in use."
+            limits.needsLibrary(original, libraries.ids) -> "Allow at least one library."
+            else -> null
+        }
+        if (error != null) return
+        busy = true
+        scope.launch {
+            val result = when {
+                delete -> repo.deleteProfile(requireNotNull(profile).id)
+                profile == null -> repo.createProfile(
+                    CreateProfileRequest(name.trim(), pin = pin).withAccessLimits(limits, household.requestsAllowedSupported))
+                else -> repo.updateProfile(profile.id, UpdateProfileRequest(name = name.trim(), pin = pin)
+                    .withAccessLimits(limits, requireNotNull(original), libraries.ids, household.requestsAllowedSupported))
+            }
+            busy = false
+            confirmDelete = false
+            when {
+                result is ApiResult.Success -> {
+                    app.trace("profile-change:" + when { delete -> "deleted"; profile == null -> "created"; else -> "updated" })
+                    onChanged(false)
+                }
+                result.needsProfileReload() || !repo.householdManagement.isActive.value -> onChanged(true)
+                else -> error = result.displayError()
+            }
+        }
+    }
+    if (confirmDelete) {
+        TvOptionList("Delete ${profile?.name}?", listOf(
+            TvOption("Keep profile") { confirmDelete = false },
+            TvOption("Delete profile") { save(delete = true) },
+        ), { confirmDelete = false }, "This permanently removes the profile and its viewing history.", busy = busy)
+        return
+    }
+    val options = buildList {
+        add(TvOption("Name    ${name.ifBlank { "Enter a name" }}") { editingPin = false })
+        val hasPin = pin?.isNotEmpty() ?: (profile?.hasPin == true)
+        add(TvOption(if (hasPin) "Change PIN" else "Set PIN") { editingPin = true })
+        if (hasPin) add(TvOption("Remove PIN") { pin = if (profile?.hasPin == true) "" else null })
+        add(TvOption("Child profile    ${if (limits.isChild) "Yes" else "No"}") {
+            limits = limits.withChild(!limits.isChild)
+        })
+        add(TvOption("Maximum rating    ${limits.maxContentRating ?: "Any"}") {
+            val ratings = listOf<String?>(null) + contentRatingOptions(listOf("G", "PG", "PG-13", "R", "NC-17"), limits.maxContentRating)
+            limits = limits.withContentRating(ratings[(ratings.indexOf(limits.maxContentRating) + 1) % ratings.size])
+        })
+        if (household.requestsAllowedSupported) {
+            add(TvOption("Requests    ${if (limits.requestsAllowed) "Allowed" else "Blocked"}") {
+                limits = limits.withRequestsAllowed(!limits.requestsAllowed)
+            })
+        }
+        add(TvOption("Libraries    ${if (limits.libraryRestrictionsEnabled) "Selected" else "All"}") {
+            limits = limits.withLibraryRestrictions(!limits.libraryRestrictionsEnabled)
+        })
+        if (limits.libraryRestrictionsEnabled) {
+            when (val loaded = libraries) {
+                is AssignableLibraries.Loaded -> loaded.libraries.forEach { library ->
+                    val allowed = library.id in limits.allowedLibraryIds
+                    add(TvOption("${library.name}    ${if (allowed) "Allowed" else "Blocked"}") {
+                        limits = limits.withLibrary(library.id, !allowed)
+                    })
+                }
+                is AssignableLibraries.Failed -> add(TvOption("Retry loading libraries") { attempt++ })
+                AssignableLibraries.Loading -> Unit
+            }
+        }
+        add(TvOption("Save") { save() })
+        if (profile != null) add(TvOption("Delete profile…") { confirmDelete = true })
+    }
+    TvOptionList(if (profile == null) "Add profile" else "Edit profile", options, onBack, error = error, busy = busy)
+    editingPin?.let { isPin ->
+        TvTextEntry(if (isPin) "Enter a four-digit PIN" else "Profile name",
+            initial = if (isPin) "" else name, masked = isPin, onCancel = { editingPin = null },
+            onSubmit = { value ->
+                editingPin = null
+                error = null
+                when {
+                    !isPin -> name = value.trim()
+                    value.length == 4 && value.all { it in '0'..'9' } -> pin = value
+                    else -> error = "Use four digits. The PIN hasn't changed."
+                }
+            })
+    }
+}

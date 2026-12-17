@@ -1,0 +1,129 @@
+package org.siloserver.silo.linux.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.jetbrains.skia.Image as SkiaImage
+import java.util.concurrent.TimeUnit
+
+object ImageCache {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+    private const val MAX_BYTES = 12L * 1024 * 1024
+    private const val MAX_PIXELS = 24L * 1024 * 1024
+    private val io = Dispatchers.IO.limitedParallelism(4)
+    private val cache = LinkedHashMap<String, ImageBitmap>(64, 0.75f, true)
+    private val failed = LinkedHashMap<String, Long>()
+    private var pixels = 0L
+
+    @Synchronized fun cached(url: String): ImageBitmap? = cache[url]
+
+    @Synchronized fun hasFailed(url: String): Boolean {
+        val time = failed[url] ?: return false
+        return System.nanoTime() - time < TimeUnit.SECONDS.toNanos(30)
+    }
+
+    // Skia keeps decoded images outside the managed heap. Bound the total
+    // pixel count as well as the number of entries when browsing large grids.
+    @Synchronized private fun record(url: String, result: ImageBitmap?): ImageBitmap? {
+        cache[url]?.let { return it }
+        if (result == null) {
+            failed[url] = System.nanoTime()
+            if (failed.size > 128) failed.remove(failed.keys.first())
+            return null
+        }
+        failed.remove(url)
+        cache[url] = result
+        pixels += result.width.toLong() * result.height
+        while (pixels > MAX_PIXELS || cache.size > 256) {
+            val oldest = cache.remove(cache.keys.first()) ?: break
+            pixels -= oldest.width.toLong() * oldest.height
+        }
+        return result
+    }
+
+    suspend fun load(url: String): ImageBitmap? = withContext(io) {
+        cached(url)?.let { return@withContext it }
+        if (hasFailed(url)) return@withContext null
+        val image = runCatching {
+            val request = Request.Builder().url(url).build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val body = response.body ?: return@use null
+                if (body.contentLength() > MAX_BYTES || body.source().request(MAX_BYTES + 1)) return@use null
+                SkiaImage.makeFromEncoded(body.bytes()).use { encoded ->
+                    if (encoded.width.toLong() * encoded.height in 1..MAX_PIXELS) encoded.toComposeImageBitmap() else null
+                }
+            }
+        }.getOrNull()
+        record(url, image)
+    }
+}
+
+@Composable
+fun RemoteImage(
+    url: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    placeholderTint: Color = TvColors.SurfaceElevated,
+    fallbackLabel: String? = null,
+) {
+    val cleaned = url?.trim()?.takeIf { it.isNotEmpty() }
+    val bitmap by produceState<ImageBitmap?>(
+        initialValue = cleaned?.let { ImageCache.cached(it) },
+        key1 = cleaned,
+    ) {
+        value = cleaned?.let(ImageCache::cached)
+        if (cleaned != null && value == null) value = ImageCache.load(cleaned)
+    }
+    Box(
+        modifier = modifier.background(
+            Brush.linearGradient(
+                listOf(placeholderTint, TvColors.SurfaceVariant, placeholderTint.copy(alpha = 0.7f))
+            )
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
+        val image = bitmap
+        if (image != null) {
+            Image(
+                bitmap = image,
+                contentDescription = null,
+                contentScale = contentScale,
+                modifier = Modifier.matchParentSize(),
+            )
+        } else if (!fallbackLabel.isNullOrBlank()) {
+            Text(
+                fallbackLabel,
+                modifier = Modifier.padding(12.dp),
+                color = TvColors.SecondaryText,
+                style = MaterialTheme.typography.headlineMedium,
+                textAlign = TextAlign.Center,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}

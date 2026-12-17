@@ -1,0 +1,358 @@
+#!/usr/bin/env python3
+"""Exercise first setup, Watch Party and multipart audio on an isolated local Silo."""
+import json
+import os
+import re
+import secrets
+import subprocess
+import tempfile
+import time
+import urllib.request
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+
+import test_linux_tv as rig
+from test_device_login import actions
+from test_linux_tv import drive, read_log, wait_log, wait_screen
+
+
+def media(root):
+    movies = root / "movies" / "Test Movie (2024)"
+    book = root / "books" / "Silo Narrator" / "Two Parts"
+    for folder in (movies, book):
+        folder.mkdir(parents=True)
+    ffmpeg = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i"]
+    subprocess.run([*ffmpeg, "smptebars=size=640x360:rate=24:duration=78",
+                    "-f", "lavfi", "-i", "sine=frequency=210:duration=78",
+                    "-c:v", "libx264", "-threads", "1", "-g", "24", "-preset", "ultrafast",
+                    "-c:a", "aac", "-movflags", "+faststart", movies / "Test Movie (2024).mp4"], check=True)
+    (movies / "Test Movie (2024).en.srt").write_text("1\n00:00:00,000 --> 00:01:17,000\nRig subtitle\n")
+    for i in (1, 2):
+        subprocess.run([*ffmpeg, "sine=frequency=250:duration=18", "-metadata", f"title=Part {i}",
+                        "-metadata", "artist=Silo Narrator", "-metadata", "album=Two Parts",
+                        "-metadata", f"track={i}/2", "-b:a", "96k", book / f"0{i}.mp3"], check=True)
+
+
+def eventually(probe, timeout=60):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            if probe():
+                return
+        except OSError:
+            pass
+        time.sleep(.5)
+    raise RuntimeError("Disposable server or library scan did not become ready")
+
+
+@contextmanager
+def server(root):
+    # No inherited database, volumes, public ports, downloaded images or account credentials.
+    image = os.environ.get("SILO_RIG_IMAGE", "ghcr.io/silo-server/silo-server:latest")
+    cpus = ",".join(map(str, sorted(os.sched_getaffinity(0))))
+    command = ["docker", "run", "--pull=never", "--rm", "-d", "--cpus=1", "--cpuset-cpus", cpus,
+               "--tmpfs", "/config:size=1g",
+               "--tmpfs", "/tmp/silo-transcode:size=512m", "-v", f"{root}:/mnt/media:ro",
+               "-p", "127.0.0.1::8080", "-e", "SECRET_KEY", "-e", "ENABLE_REDIS=true",
+               "-e", "PORT=8080", "-e", f"PUID={os.getuid()}", "-e", f"PGID={os.getgid()}", image]
+    container = subprocess.check_output(command, text=True, env=dict(os.environ, SECRET_KEY=secrets.token_hex(32))).strip()
+    try:
+        address = subprocess.check_output(["docker", "port", container, "8080/tcp"], text=True).strip()
+        assert re.fullmatch(r"127\.0\.0\.1:\d+", address)
+        base = "http://" + address
+        eventually(lambda: api(base, "system/setup")["needs_setup"], timeout=120)
+        yield base
+    finally:
+        subprocess.run(["docker", "stop", "-t", "8", container], check=True, stdout=subprocess.DEVNULL)
+
+
+def api(base, path, body=None, headers=None, method=None):
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(f"{base}/api/v2/{path}", data=data, method=method,
+                                     headers={"Content-Type": "application/json", **(headers or {})})
+    with urllib.request.urlopen(request, timeout=8) as response:
+        return json.loads(response.read() or "{}")
+
+
+def setup(base):
+    password = secrets.token_hex(7)
+    drive.reset_pad()
+    rig.start_app(base)
+    wait_screen(2)
+    actions("Select")
+    wait_log("http-approval-required")
+    actions("Right Select")
+    wait_log("navigate:SetupAdmin")
+    wait_screen(.5)
+    for value in ("rig", "rig@rig.co", password):
+        drive.tap("A", .35)
+        rig.enter_text(value)
+    actions("Select")
+    wait_log("authenticated")
+    wait_screen(.6)
+    actions("Select")
+    rig.enter_text("rig")
+    wait_log("first-profile-created")
+    login = api(base, "auth/login", {"username": "rig", "password": password})
+    headers = {"Authorization": "Bearer " + login["access_token"]}
+    profile, = api(base, "profiles", headers=headers)["items"]
+    assert profile["is_primary"]
+    print("PASS first admin and primary profile")
+    headers["X-Profile-Id"] = profile["id"]
+    for name, folder in (("Movies", "movies"), ("Audiobooks", "books")):
+        api(base, "libraries", dict(name=name, type=name.lower(), paths=["/mnt/media/" + folder]), headers)
+    eventually(lambda: len(api(base, "catalog", headers=headers)["items"]) == 2)
+    actions("Select")
+    wait_log("home-loaded:")
+    wait_screen(.55)
+    return headers
+
+
+def accounts(base, headers):
+    # A different household, on the same origin. Only the fixture owner
+    # creates this user; there are no admin controls in the TV application.
+    password = secrets.token_hex(7)
+    api(base, "admin/users", dict(username="sam", email="sam@example.test", password=password, role="user",
+                                  create_default_profile=True, default_profile_name="Sam"), headers)
+    mark = len(read_log())
+    drive.tap("START", .35)
+    actions("Down Select")
+    wait_log("navigate:Settings", after=mark)
+    actions("Down " * 5 + "Select")
+    wait_log("navigate:Accounts", after=mark)
+    actions("Down Select")
+    wait_log("sign-in-options:password=true", after=mark)
+    actions("Back")
+    wait_log("back:Accounts", after=mark)
+    print("PASS canceled adding an account without losing the original login")
+    mark = len(read_log())
+    actions("Down Select")
+    wait_log("sign-in-options:password=true", after=mark)
+    for value in ("sam", password):
+        drive.tap("A", .35)
+        rig.enter_text(value)
+    actions("Select")
+    wait_log("authenticated", after=mark)
+    wait_screen(.65)
+    actions("Select")
+    wait_log("profile-selected:Sam", after=mark)
+    assert password not in read_log()
+    print("PASS second login selects a separate household")
+    wait_screen(.65)
+    mark = len(read_log())
+    drive.tap("START", .35)
+    actions("Select")
+    wait_log("navigate:Profiles", after=mark)
+    wait_screen(.55)
+    actions("Right Right Select")
+    wait_log("navigate:Accounts", after=mark)
+    actions("Select")
+    wait_log("account-picker:profiles", after=mark)
+    wait_screen(.65)
+    actions("Select")
+    wait_log("profile-selected:rig", after=mark)
+    wait_log("home-loaded:", after=mark)
+    print("PASS restored the first login through its own profile picker")
+
+
+def guest(base, headers):
+    presenter = api(base, "profiles", {"name": "Presenter", "is_child": False}, headers)
+    host = {**headers, "X-Profile-Id": presenter["id"]}
+    film = next(item for item in api(base, "catalog", headers=headers)["items"] if item["type"] == "movie")
+    room = str(uuid.uuid4())
+    root = "watch-together/rooms"
+    path = root + "/" + room
+    created = api(base, root, {"room_id": room, "selection_mode": "host_pick"}, host)
+    try:
+        api(base, path + "/staged-selection", {"content_id": film["content_id"], "library_id": "1"}, host, "PUT")
+        actions("Down Select")
+        wait_log("party-hub:with-item=false")
+        actions("Select")
+        code = created["room"]["code"]
+        rig.enter_text(code.lower())
+        wait_log("party-room:Lobby:staged=true:connected=true")
+        assert code.lower() not in read_log().lower()
+        api(base, path + "/playback/start", headers=host, method="POST")
+        wait_log("player-started:", 20)
+        wait_log("video-state:PLAYING")
+        mark = len(read_log())
+        drive.tap("X", .4)
+        actions("Right")
+        wait_log("party-toggle:Denied", after=mark)
+        wait_log("party-seek:Denied", after=mark)
+        assert "player-seek:" not in read_log()[mark:]
+        print("PASS guest joins by code and cannot control host-only playback")
+        api(base, path + "/policy", {"guest_control_policy": "guest_play_pause"}, host, "PATCH")
+        wait_screen(.8)
+        drive.tap("X", .5)
+        wait_log("party-toggle:Sent", after=mark)
+        wait_log("video-state:PAUSED", after=mark)
+        actions("Back Down Select")
+        wait_log("back:Experimental", after=mark)
+        wait_log("acknowledged=true", after=mark)
+        snapshot = api(base, path, headers={**host, "X-Room-Token": created["room_access_token"]})
+        assert snapshot["room"]["phase"] == "playing"
+        print("PASS guest can pause with permission and leave without ending the room")
+    finally:
+        api(base, path, headers=host, method="DELETE")
+
+
+def party(base, headers):
+    drive.tap("START", .35)
+    actions("Down Select")
+    wait_log("navigate:Settings")
+    actions("Down Down Down Down Select")
+    wait_log("watch-party:Off")
+    actions("Select")
+    wait_log("watch-party:Available")
+    print("PASS opt-in requires the room socket and playback coordinator")
+    guest(base, headers)
+    mark = len(read_log())
+    actions("Back Back")
+    wait_log("back:Shell", after=mark)
+    wait_screen(.6)
+    actions("Up Right Select")
+    wait_log("library-loaded:Movies:")
+    wait_screen(.6)
+    actions("Select")
+    wait_log("detail-actions:")
+    wait_screen(.5)
+    actions("Right Right Right Select")
+    wait_log("party-hub:with-item=true")
+    actions("Select")
+    wait_log("party-room:Lobby:staged=true:connected=true", after=mark)
+    print("PASS hosted a room and staged the film")
+    wait_screen(.55)
+    actions("Select")
+    wait_log("player-started:", 20, after=mark)
+    wait_log("video-state:PLAYING", after=mark)
+    wait_screen(1.3)
+    mark = len(read_log())
+    drive.tap("X", .4)
+    wait_log("party-toggle:Sent", after=mark)
+    wait_log("video-state:PAUSED", after=mark)
+    actions("Right")
+    wait_log("party-seek:Sent", after=mark)
+    wait_log("player-seek:", after=mark)
+    mark = len(read_log())
+    drive.tap("X", .5)
+    log = wait_log("video-state:PLAYING", after=mark)
+    assert int(re.search(r"video-state:PLAYING:position_ms=(\d+)", log[mark:])[1]) >= 9500
+    print("PASS scheduled room pause, seek and resume")
+    actions("Back")
+    mark = len(read_log())
+    actions("Down Select")
+    wait_log("party-room:Lobby:", after=mark)
+    wait_log("acknowledged=true", after=mark)
+    wait_screen(.5)
+    actions("Down " * 8 + "Select")
+    actions("Down Select")
+    wait_log("back:Detail")
+    print("PASS stopped playback, returned to the lobby and ended the room")
+
+
+def subtitles():
+    actions("Back")
+    wait_log("back:Shell", after=read_log().rindex("back:Detail"))
+    wait_screen(.7)
+    mark = len(read_log())
+    drive.tap("X", .5)
+    log = wait_log("player-started:", 20, after=mark)
+    assert ":subtitles=1:" in log[mark:]
+    wait_log("video-state:PLAYING", after=mark)
+    drive.tap("X", .45)
+    wait_log("video-state:PAUSED", after=mark)
+    actions("Up Down Select")
+    wait_log("playback-menu:Subtitles:items=3", after=mark)
+    changed = len(read_log())
+    actions("Down Select")
+    wait_log("player-started:", 20, after=changed)
+    log = wait_log("video-state:PAUSED", after=changed)
+    paused = [int(x) for x in re.findall(r"video-state:PAUSED:position_ms=(\d+)", log[mark:])]
+    assert len(paused) >= 2 and abs(paused[-2] - paused[-1]) < 1000, paused
+    wait_screen(.5)
+    frame = rig.shot("paused-reload")
+    width, height = map(int, rig.run(["identify", "-format", "%w %h", str(frame)]).stdout.split())
+    assert rig.is_video_color(rig.pixel(frame, int(width * .23), int(height * .45))), "Lost the paused video frame"
+    actions("Up Down Select")
+    wait_log("playback-menu:Subtitles:items=6", after=changed)
+    assert "subtitle-mount-failed" not in read_log()[mark:]
+    actions("Down Down Select")
+    wait_log("subtitle-delay:ms=-100", after=mark)
+    actions("Down Select")
+    wait_log("subtitle-delay:ms=0", after=mark)
+    actions("Down Down Select")
+    log = wait_log("subtitle-tools:search=false:translate=false:transcribe=false:", after=mark)
+    if "transcribe=false:sync=true" in log[mark:]:
+        actions("Select")
+        wait_log("subtitle-sync:tracks=", after=mark)
+        actions("Back")
+    actions("Back Back Back")
+    assert "video-state:PLAYING" not in read_log()[changed:]
+    drive.tap("X", .35)
+    wait_log("video-state:PLAYING", after=changed)
+    wait_log("hud-hidden", 10, after=changed)
+    wait_screen(.45)
+    # White glyphs in the lower centre of this generated colour-bar frame
+    # can only come from the SRT once the playback controls are gone.
+    frame = rig.shot("external-subtitle")
+    # This region peaks below 60% without text. VLC scales its glyphs with
+    # the video, so fully white pixels are rare even when the text is clear.
+    white = rig.run(["convert", str(frame), "-gravity", "South", "-crop", "18%x28%+0+0",
+                     "-colorspace", "Gray", "-threshold", "75%", "-format", "%[fx:mean]", "info:"])
+    assert float(white.stdout) > .001, "External subtitle wasn't visible"
+    print("PASS authenticated external subtitle visible after paused reload, timing and server checks")
+    actions("Back")
+    wait_log("acknowledged=true", after=mark)
+    wait_screen(.7)
+
+
+def audiobook():
+    actions("Up Right Select")
+    wait_log("library-loaded:Audio:")
+    wait_screen(.65)
+    drive.tap("X", .5)
+    wait_log("audio-ready:part=1:chapters=2:offset_ms=0")
+    actions("Up Down Select Down Down Select")
+    wait_log("audio-rate:1.25")
+    actions("Up Down Down Select Select")
+    wait_log("bookmarks:count=1")
+    actions("Back Back Up Select Down Select")
+    wait_log("audio-ready:part=2:chapters=2:offset_ms=18000")
+    wait_screen(2)
+    actions("Select")
+    wait_screen(.6)
+    actions("Back")
+    wait_log("acknowledged=true", after=read_log().find("audio-ready:part=2"))
+    wait_screen(.7)
+    assert re.search(r"book-position:global_ms=(19|2\d)\d{3}:saved=true", read_log())
+    mark = len(read_log())
+    drive.tap("X", .45)
+    wait_log("audio-ready:part=2", after=mark)
+    log = wait_log("player-started:", after=mark)
+    assert 500 < int(re.search(r"start_ms=(\d+)", log[mark:])[1]) < 10000
+    print("PASS audiobook chapters, narration speed, bookmark and whole-book resume")
+    actions("Back")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Run with Python assertions enabled")
+    rig.STATE.mkdir(parents=True, exist_ok=True)
+    if not os.environ.get("SILO_RIG_BINARY"):
+        rig.run([str(rig.DIR / "build-app.sh")], env=rig.rig_env())
+    with tempfile.TemporaryDirectory(dir=rig.STATE) as folder, rig.private_keyring() as bus:
+        os.environ["DBUS_SESSION_BUS_ADDRESS"] = bus
+        rig.DATA = Path(folder) / "app"
+        root = Path(folder).resolve() / "media"
+        media(root)
+        with server(root) as origin:
+            try:
+                profile_headers = setup(origin)
+                accounts(origin, profile_headers)
+                party(origin, profile_headers)
+                subtitles()
+                audiobook()
+            finally:
+                rig.stop_app()

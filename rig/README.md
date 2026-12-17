@@ -1,0 +1,229 @@
+# Linux TV rig
+
+An invisible Xvfb + virtual Xbox controller rig for the native Linux TV port
+(`linuxTvApp`). It mirrors the Sciopticon approach: no window appears on the
+host desktop. The launcher mutes audio. Tests navigate with a virtual
+pad through `/dev/uinput` and send X11 key events for text entry.
+
+## What is running
+
+| Piece | Address | Notes |
+|---|---|---|
+| Silo server | `http://127.0.0.1:8091` | Disposable local account `rig` |
+| Virtual gamepad | `http://127.0.0.1:8766` | Xbox-style `uinput` device, usually `/dev/input/js0` |
+| Xvfb | `:99` | 1280×800 private display (`RIG_DISPLAY` overrides) |
+| App logs | `rig/logs/app.log` | Rig trace enabled by default |
+| Screenshots | `rig/screenshots/` | Written by the rig test (gitignored) |
+| App state | `rig/.state/` | Disposable per-run data (`SILO_DATA_DIR` overrides) |
+
+The app lives in `../linuxTvApp`. Start the Silo fixture server separately.
+`SILO_URL` overrides its address for the suite; only use a trusted rig.
+The account password is supplied locally.
+
+## Prerequisites
+
+- Linux JDK 21+ with `javac` (Gradle's shared JVM compilation needs a compiler;
+  `SILO_JDK` overrides autodetection).
+- `Xvfb`, `xdpyinfo`, `xwininfo`, ImageMagick `import`/`identify`/`convert`.
+- `libsecret-1-0`, `dbus-daemon` and `gnome-keyring-daemon`. The suite starts
+  its own temporary bus and keyring; it never uses the desktop keyring.
+- `python3` with `python3-xlib` for text entry, plus `evdev` in a venv (`ensure-gamepad.sh` creates `rig/.venv` if
+  needed) for the virtual pad.
+- VLC runtime (`libvlc.so.5`, `vlc` data/plugins) for in-app playback. The
+  player uses VLCJ and starts VLC with software decoding for rig reliability.
+- Optional: mpv and xcompmgr for composited Xvfb. The Gamescope variant
+  uses `gamescope`, `gamescopectl`, Xwayland, Vulkan and the app’s normal
+  renderer selection. It runs without a Steam client or a desktop window.
+- A user with SDL2 access to the controller or read access to `/dev/input/js*`; the existing
+  `gamepad.py` creates the device on `/dev/uinput`.
+
+## Run the smoke suite
+
+Use the disposable `rig` account on the test server. Set `SILO_RIG_PASSWORD`
+or store its password on a single line in `rig/.state/password` (mode 0600,
+ignored by Git). Run from the repository root:
+
+```bash
+python3 rig/test_linux_tv.py
+
+# Optional: close the player from X11 and check resume after restart.
+# Runs through the first movie pause, then takes the exit path (python3-xlib).
+SILO_RIG_CLOSE_PLAYER=1 python3 rig/test_linux_tv.py
+
+# Optional: scan the app's QR code in memory and check both pairing decisions.
+# Requires a JDK 21+ on PATH or SILO_JDK and the local server on port 8091.
+python3 rig/test_device_login.py
+
+# Optional: two accounts, Watch Party, subtitles and audiobooks on a separate
+# disposable Silo server with Redis. Requires Docker and FFmpeg.
+python3 rig/test_server_features.py
+
+# Optional: SDL2 hotplug, overlay focus and mixed entry (python3-evdev, libXtst, xprop).
+# Starts its own Xvfb to keep the simulated keypresses private.
+python3 rig/test_input.py
+
+# Optional: test the native launcher without installing the Debian package.
+tmp=$(mktemp -d)
+dpkg-deb -x linuxTvApp/build/compose/binaries/main/deb/*.deb "$tmp"
+SILO_RIG_BINARY="$tmp/opt/silo-linux-tv/bin/silo-linux-tv" python3 rig/test_linux_tv.py
+
+# Optional: headless Gamescope with Xwayland, Vulkan and gamescopectl.
+# Runs the full suite and checks the final composited frames at 1280×800.
+SILO_RIG_BINARY="$tmp/opt/silo-linux-tv/bin/silo-linux-tv" rig/test-gamescope.sh
+
+# Optional: Steam focus protocol in Gamescope. Requires python3-xlib.
+SILO_RIG_BINARY="$tmp/opt/silo-linux-tv/bin/silo-linux-tv" rig/test-gamescope.sh --overlay
+
+# Optional: native mpv output on a separate composited display.
+# Requires mpv, xcompmgr and a hardware decoder accessible to this user.
+# Omit SILO_RIG_REQUIRE_HW to also accept software decoding.
+xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp' bash -ec '
+  xcompmgr -n & compositor=$!
+  trap "kill $compositor 2>/dev/null || true" EXIT
+  RIG_DISPLAY="$DISPLAY" SILO_VIDEO_BACKEND=mpv SILO_RIG_REQUIRE_HW=1 \
+    python3 rig/test_linux_tv.py'
+
+# Optional: verify a different screen size on a separate invisible display.
+xvfb-run -a -s '-screen 0 1920x1080x24 -nolisten tcp' \
+  sh -c 'RIG_DISPLAY="$DISPLAY" python3 rig/test_linux_tv.py'
+```
+
+To keep a laptop responsive, run one suite at a time. On a host with a
+systemd user session, the following limits the app and test driver together
+to two CPU cores and 1 GiB of RAM. Use the extracted binary above to skip
+Gradle. The limits below include the driver, the launcher and its children.
+The optional Docker server runs outside the memory cap. It has its own
+one-CPU limit and inherits the driver's CPU affinity. To pin both to a
+subset of cores, put `taskset -c 0-1` before `nice` on a machine with
+those logical CPUs.
+
+```bash
+systemd-run --user --scope -p CPUQuota=200% -p CPUWeight=10 -p IOWeight=10 \
+  -p MemoryHigh=800M -p MemoryMax=1G -p MemorySwapMax=64M \
+  nice -n 16 ionice -c3 env SILO_RIG_BINARY="$tmp/opt/silo-linux-tv/bin/silo-linux-tv" \
+  python3 rig/test_linux_tv.py
+```
+
+Unless `SILO_RIG_BINARY` is set, the suite builds the
+`:linuxTvApp:packageUberJarForCurrentOS` target with dependency verification.
+It resets encrypted preferences, legacy preferences and the journal in
+`rig/.state/test-app-data`, then launches with muted audio, fullscreen and
+trace logs. Xvfb tests force software UI rendering. For Gamescope, Silo
+detects fullscreen from the environment and the suite checks compositor
+screenshots.
+
+The suite exercises HTTP approval, login, Home, movie controls and resume, replay,
+audio and subtitle settings, quality changes to HLS, Search, episode playback,
+manual and automatic Up Next within and across seasons, Settings and
+session restore. It also checks the window size, file permissions, player
+state, per-session stop acknowledgements and color-bar pixels, then navigates
+the library tabs, checks Watchlist and Favorites through For You, changes
+the calendar week and filter, and exits using the controller. Screenshots
+go in `rig/screenshots/`; logs from the two launches go in
+`rig/logs/app-first-run.log` and `rig/logs/app.log`. Only run one suite at
+a time: they share a pad.
+
+The checks expect the rig fixtures: two movies including *Test Pattern*,
+one series *Test Show* (8 seasons, 25 episodes in season 1, one in each
+subsequent season), and an existing Continue Watching row. Playback changes
+the disposable profile's server-side history. The suite restores the initial
+watchlist and favorite choices on success. Manual app data is separate.
+
+The server features suite creates a loopback-only container from a locally
+available `ghcr.io/silo-server/silo-server:latest` image (`SILO_RIG_IMAGE`
+overrides it). It runs first-admin and profile setup by controller, then
+scans a generated movie and a two-part MP3 audiobook. It checks switching
+between two accounts, distinct profile pickers, Watch Party opt-in,
+room creation, joining a second profile’s room, changing guest playback
+permissions, staging, scheduled transport, return to the lobby, room
+closure and external subtitles. The suite checks paused position and video
+after a track change, samples subtitle pixels after the playback controls
+hide and opens server timing data when available. It also checks audiobook
+chapter navigation, bookmarks, speed and whole-book resume. The test server
+inherits the driver's CPU affinity and has a one-core CPU quota. The database
+and generated media are discarded when the test ends.
+
+Useful environment switches:
+
+- `SILO_RIG_CLOSE_PLAYER=1` sends `WM_DELETE_WINDOW` during a paused movie,
+  checks the stop acknowledgement and terminal journal entry, then restarts
+  the app and compares the new session's resume position to the paused frame.
+- `SILO_RIG_STATE=/path` moves the state root.
+- `SILO_RIG_VENV=/path` sets the gamepad's Python venv.
+- `RIG_VISIBLE=1` uses the caller's display for manual launches only.
+- `SILO_JDK=/path/to/jdk` selects a JDK with `javac`.
+- `RIG_PRESS_HOLD`, `RIG_PRESS_GAP`, `RIG_ACTION_GAP` tune virtual-pad timing.
+
+## Build and run manually
+
+```bash
+rig/build-app.sh          # produces linuxTvApp/build/compose/jars/silo-linux-tv-linux-x64-0.1.0.jar
+rig/run-app.sh            # builds if needed, starts app on Xvfb :99, writes logs/app.pid
+rig/stop-app.sh
+```
+
+`run-app.sh` defaults: `SILO_SERVER_URL=http://127.0.0.1:8091`, fresh/reused
+data at `rig/.state/app-data`, audio muted (`SILO_MUTE_AUDIO=1`), undecorated
+fullscreen at the display resolution (`SILO_FULLSCREEN=1`), and rig trace logging
+(`SILO_RIG_TRACE=1`). For normal (unmuted, decorated) runs launch the jar
+directly or set those env vars to `0`. The launcher copies the JAR into the
+ignored log directory so a rebuild cannot corrupt a running JVM's classpath.
+
+## Virtual gamepad
+
+`ensure-gamepad.sh` starts a copy of the Sciopticon rig's `gamepad.py` and
+waits for `http://127.0.0.1:8766/health`. `pad.sh` is a small curl front-end:
+
+```bash
+rig/pad.sh state
+rig/pad.sh press A
+rig/pad.sh release A
+rig/pad.sh press START
+rig/pad.sh axis x 0.8
+rig/pad.sh reset
+```
+
+Use `drive.py` for controller actions. For text entry, the test driver
+checks that the focused X11 component belongs to the Silo process it
+started. It sends key events directly to that field, including Enter.
+
+```bash
+python3 rig/drive.py actions Down,Right,Select
+```
+
+See the [controller mapping](../linuxTvApp/README.md#controller) for player
+and menu actions.
+
+## App trace markers
+
+With `SILO_RIG_TRACE=1` the app writes `[rig]` lines to stderr (in
+`rig/logs/app.log`): `server-connected:`, `login-success:`, `authenticated`,
+`profile-selected:`, `shell:entered:Home`, `home-loaded:`, `open-detail:`,
+`detail-loaded:`, `seasons-loaded:`, `episodes-loaded:`, `open-player:`,
+`player-started:`, `player-pause:`, `player-play:`, `player-seek:`,
+`video-engine:`, `video-state:`, `player-ended:`, `player-stop:`, `episode-focus:`, `player-back`
+and `back:`. Each start is matched against fresh log output and its session ID.
+
+## Notes and limits
+
+- The rig launcher provides an SDL2 mapping specifically for the virtual
+  Xbox pad. Its extra digital trigger buttons shift Back and Start relative
+  to a standard 360 controller.
+- `test_input.py` uses private X11 root properties to simulate Steam
+  diverting input to an overlay without a window focus change. The
+  main Gamescope run exercises real compositing. With `--overlay` the rig
+  enables Gamescope's Steam integration and sets up a mock overlay. Gamescope
+  keeps keyboard focus on the game in one mode and gives it to the overlay
+  in the other. The test types in the focused field, then uses the original
+  controller to connect and exit before signing in. Both variants run
+  without launching the Steam client.
+- The virtual pad daemon from the Sciopticon rig must not be duplicated if one
+  is already running on `127.0.0.1:8766`; `ensure-gamepad.sh` reuses it.
+- Tests decode audio into a dummy output in VLC or a null output in mpv.
+  Normal runs keep audio enabled. The suite defaults to VLC. The mpv variant
+  checks the active backend and can require a hardware decoder. Both paths
+  exercise the same Compose controls and video pixel checks.
+- Playback progress/recommendations are per Silo profile; the rig test starts
+  with a fresh app state directory but shares the existing rig profile's server
+  progress. The movie test selects Start Over when a resume action exists.
+- State and logs are disposable and ignored by git.

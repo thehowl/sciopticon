@@ -1,0 +1,91 @@
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.compose.compiler)
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
+    }
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+dependencies {
+    implementation(project(":shared"))
+    implementation(compose.desktop.currentOs)
+    implementation(compose.material3)
+    implementation(libs.koin.core)
+    implementation(libs.lifecycle.viewmodel.kmp)
+    implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.kotlinx.coroutines.swing)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.ktor.client.core)
+    implementation(libs.ktor.client.okhttp)
+    implementation(libs.zxing.core)
+    implementation(libs.vlcj)
+    implementation(libs.jna.jpms)
+}
+
+tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
+    systemProperty("silo.debug", "true")
+}
+
+compose.desktop {
+    application {
+        mainClass = "org.siloserver.silo.linux.MainKt"
+        nativeDistributions {
+            targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Deb)
+            packageName = "silo-linux-tv"
+            packageVersion = "0.1.0"
+            description = "Silo Linux TV client with controller support"
+            modules("jdk.httpserver", "jdk.unsupported", "jdk.crypto.ec", "java.management", "java.naming", "java.sql")
+            vendor = "Silo Linux TV contributors"
+            licenseFile.set(rootProject.file("LICENSE"))
+            linux {
+                shortcut = true
+                appCategory = "video"
+                menuGroup = "AudioVideo"
+                iconFile.set(rootProject.file("androidTvApp/src/androidMain/res/mipmap-xxxhdpi/ic_launcher.png"))
+            }
+        }
+    }
+}
+
+// SteamOS can run an unpacked app image from the user's home directory.
+tasks.register<Tar>("packageLinuxTar") {
+    group = "distribution"
+    description = "Archive the Linux launcher and bundled Java runtime for a per-user install."
+    dependsOn("createDistributable")
+    val name = "silo-linux-tv"
+    archiveFileName.set("$name-${System.getProperty("os.arch")}.tar.gz")
+    compression = Compression.GZIP
+    into(name) {
+        from(layout.buildDirectory.dir("compose/binaries/main/app/$name"))
+        from(rootProject.file("LICENSE"), rootProject.file("THIRD_PARTY_NOTICES.md"), rootProject.file("TRADEMARK.md"))
+        from("README.md")
+    }
+}
+
+// jpackage's ldd scan cannot see the libraries opened at runtime via JNA.
+// Compose 1.7 does not expose jpackage's --linux-package-deps switch.
+tasks.matching { it.name == "packageDeb" }.configureEach {
+    doLast {
+        val deb = outputs.files.asFileTree.single { it.extension == "deb" }
+        val root = temporaryDir.resolve("package")
+        root.deleteRecursively()
+        providers.exec { commandLine("dpkg-deb", "--raw-extract", deb, root) }.result.get()
+        val control = root.resolve("DEBIAN/control")
+        control.writeText(control.readText().replace(
+            "Depends: ", "Recommends: mpv, libsdl2-2.0-0\nDepends: libsecret-1-0, libvlc5, vlc-plugin-base, vlc-plugin-video-output, "
+        ))
+        providers.exec {
+            commandLine("dpkg-deb", "--root-owner-group", "--build", root, deb)
+        }.result.get()
+        root.deleteRecursively()
+    }
+}
