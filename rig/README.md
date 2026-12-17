@@ -221,9 +221,10 @@ and `back:`. Each start is matched against fresh log output and its session ID.
   main Gamescope run exercises real compositing. With `--overlay` the rig
   enables Gamescope's Steam integration and sets up a mock overlay. Gamescope
   keeps keyboard focus on the game in one mode and gives it to the overlay
-  in the other. The test types in the focused field, then uses the original
-  controller to connect and exit before signing in. Both variants run
-  without launching the Steam client.
+  in the other. A mock URL handler checks the focused field's position,
+  one keyboard request per edit and dismissal on Enter, A and B. It also
+  checks that the HTTP prompt and login form leave the keyboard closed.
+  Both variants run without launching the Steam client.
 - The virtual pad daemon from the Sciopticon rig must not be duplicated if one
   is already running on `127.0.0.1:8766`; `ensure-gamepad.sh` reuses it.
 - Tests decode audio into a dummy output in VLC or a null output in mpv.

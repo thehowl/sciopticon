@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise Gamescope's Steam focus protocol without a Steam client."""
 import os
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -45,8 +46,20 @@ def exercise(d):
     prop(root, "GAMESCOPECTRL_BASELAYER_APPID", game)
     prop(root, "GAMESCOPECTRL_BASELAYER_WINDOW", win.id)
     wait_focus(game)
+    requests = rig.DATA / "keyboard-requests"
+
+    def check_keyboard(*events):
+        lines = requests.read_text().splitlines() if requests.exists() else []
+        actual = [line.partition("?")[0] for line in lines]
+        assert actual == [f"steam://{event}/keyboard" for event in events], lines
+
+    check_keyboard()
     drive.action("Left")
     drive.tap("A", .45)
+    check_keyboard("open")
+    assert re.fullmatch(r"steam://open/keyboard\?XPosition=\d+&YPosition=\d+&Width=[1-9]\d*&Height=[1-9]\d*&Mode=0",
+                        requests.read_text().strip())
+    print("PASS Steam receives the focused field bounds in single-line mode")
     drive.tap("X", .2)
 
     def open_overlay(mode):
@@ -60,21 +73,22 @@ def exercise(d):
         drive.tap("B", .25)
         return overlay
 
-    # Mode 2 sends pad input to Steam while leaving keyboard input on the game.
-    overlay = open_overlay(2)
-
-    # A leaked A or B would have closed the text field. Steam + X should
-    # leave the original address intact even if the game receives X first.
-    rig.enter_text("91")
-    overlay.destroy()
-    wait_focus(game)
-    # Mode 1 takes keyboard focus too. Sciopticon must wait for the overlay to close.
+    # Mode 1 temporarily takes keyboard focus. Returning from the overlay
+    # should leave the same editor active without asking Steam a second time.
     overlay = open_overlay(1)
     assert d.get_input_focus().focus == overlay, "The game took focus from Steam"
     overlay.destroy()
     wait_focus(game)
-    assert (rig.DATA / "keyboard-requests").read_text().splitlines() == ["steam://open/keyboard"]
-    print("PASS one Steam keyboard request for the entire edit, including overlay focus changes")
+    check_keyboard("open")
+    print("PASS focus loss and recovery during an edit leave Steam's keyboard alone")
+
+    # Mode 2 takes the pad but leaves keyboard input with the game.
+    overlay = open_overlay(2)
+    rig.enter_text("91")
+    overlay.destroy()
+    wait_focus(game)
+    check_keyboard("open", "close")
+    print("PASS Enter dismisses the keyboard on return to Connect")
     assert "http-approval-required" not in read_log()
     drive.tap("A", .4)
     wait_log("http-approval-required")
@@ -84,6 +98,17 @@ def exercise(d):
     print("PASS both Gamescope overlay modes blocked pad input and restored focus after keyboard entry")
 
     wait_log("navigate:Login")
+    wait_screen(.5)
+    check_keyboard("open", "close")
+    print("PASS the HTTP prompt and sign-in form do not reopen the keyboard")
+    drive.tap("A", .45)  # Edit username
+    check_keyboard("open", "close", "open")
+    drive.tap("A", .45)  # Accept without Enter; highlight Password
+    check_keyboard("open", "close", "open", "close")
+    drive.tap("A", .45)  # Edit password
+    drive.tap("B", .45)  # Cancel
+    check_keyboard(*(["open", "close"] * 3))
+    print("PASS A accepts and B cancels without leaving a keyboard open")
     drive.tap("B", .45)
     wait_log("back:ServerSetup")
     drive.tap("B", .35)

@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,11 +29,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -45,6 +46,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -55,8 +59,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 @Composable
 fun SciopticonLogo(modifier: Modifier = Modifier, dimmed: Boolean = false) {
@@ -362,6 +375,32 @@ fun MessagePanel(
     }
 }
 
+// Serialize dismissal with the next edit, even when switching fields quickly.
+private val steamKeyboard = Mutex()
+
+private suspend fun showSteamKeyboard(rect: Rect) = withContext(Dispatchers.IO) {
+    fun send(uri: String) = ProcessBuilder("xdg-open", uri)
+        .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+        .redirectError(ProcessBuilder.Redirect.DISCARD)
+        .start()
+
+    // Steam's floating keyboard uses window pixels. Mode 0 dismisses on Enter.
+    val url = "steam://open/keyboard?XPosition=${rect.left.toInt()}&YPosition=${rect.top.toInt()}" +
+        "&Width=${rect.width.toInt()}&Height=${rect.height.toInt()}&Mode=0"
+    try {
+        val opening = send(url)
+        try {
+            awaitCancellation()
+        } finally {
+            // A slow desktop opener can otherwise outlive the editor.
+            if (opening.isAlive) opening.destroy()
+            send("steam://close/keyboard").waitFor(1, TimeUnit.SECONDS)
+        }
+    } catch (_: IOException) {
+        // Steam + X and physical keyboards still work without xdg-open.
+    }
+}
+
 @Composable
 fun TvTextEntry(
     title: String,
@@ -372,6 +411,10 @@ fun TvTextEntry(
     onCancel: () -> Unit,
 ) {
     val steam = !System.getenv("SteamGameId").isNullOrEmpty() || !System.getenv("SteamAppId").isNullOrEmpty()
+    val focus = remember { FocusRequester() }
+    val window = LocalWindowInfo.current
+    var focused by remember { mutableStateOf(false) }
+    var bounds by remember { mutableStateOf<Rect?>(null) }
     var field by remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
     RegisterTvInput(priority = 100, textEntry = true) { action ->
         when (action) {
@@ -407,22 +450,21 @@ fun TvTextEntry(
                     .height(54.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color.Black.copy(alpha = 0.55f))
-                    .border(1.dp, TvColors.Outline, RoundedCornerShape(10.dp))
+                    .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else TvColors.Outline, RoundedCornerShape(10.dp))
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                val focus = remember { FocusRequester() }
-                LaunchedEffect(focus) {
-                    focus.requestFocus()
-                    // Ask once per edit, never when the overlay returns window focus.
-                    if (steam && System.getenv("SCIOPTICON_STEAM_KEYBOARD") != "0") {
-                        withContext(Dispatchers.IO) {
-                            runCatching {
-                                ProcessBuilder("xdg-open", "steam://open/keyboard")
-                                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                                    .redirectError(ProcessBuilder.Redirect.DISCARD)
-                                    .start()
-                            }
+                LaunchedEffect(window.isWindowFocused) {
+                    if (window.isWindowFocused && !focused) focus.requestFocus()
+                }
+                if (steam && System.getenv("SCIOPTICON_STEAM_KEYBOARD") != "0") {
+                    LaunchedEffect(Unit) {
+                        steamKeyboard.withLock {
+                            // Only the first focused frame starts a request. Steam's overlay
+                            // can take and return window focus during that same edit.
+                            val rect = snapshotFlow { if (focused && window.isWindowFocused) bounds else null }
+                                .filterNotNull().first()
+                            showSteamKeyboard(rect)
                         }
                     }
                 }
@@ -435,12 +477,16 @@ fun TvTextEntry(
                     singleLine = true,
                     cursorBrush = SolidColor(Color.White),
                     visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None,
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent {
-                        if (it.type == KeyEventType.KeyDown && (it.key == Key.Enter || it.key == Key.NumPadEnter)) {
-                            onSubmit(field.text)
-                            true
-                        } else false
-                    },
+                    modifier = Modifier.fillMaxWidth()
+                        .focusRequester(focus)
+                        .onFocusChanged { focused = it.isFocused }
+                        .onGloballyPositioned { bounds = it.boundsInWindow() }
+                        .onPreviewKeyEvent {
+                            if (it.type == KeyEventType.KeyDown && (it.key == Key.Enter || it.key == Key.NumPadEnter)) {
+                                onSubmit(field.text)
+                                true
+                            } else false
+                        },
                 )
             }
             Spacer(Modifier.height(14.dp))
