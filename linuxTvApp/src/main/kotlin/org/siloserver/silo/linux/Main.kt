@@ -142,7 +142,7 @@ fun main() {
             undecorated = fullscreen,
             onPreviewKeyEvent = { event -> handleKeyboard(event, inputRegistry) },
         ) {
-            if (closing || appState.updates.restart) {
+            if (closing || appState.updates.exitRequested) {
                 // Remove the player first. Its disposal posts the final sample
                 // to the app scope, which exitApplication would cancel.
                 LaunchedEffect(Unit) {

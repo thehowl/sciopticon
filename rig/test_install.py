@@ -13,6 +13,42 @@ VERSION = (ROOT / "VERSION").read_text().strip()
 INSTALL = ROOT / "scripts/install-sciopticon.sh"
 
 
+def check_update_exit(root, env):
+    # Simulate the app switching current and exiting successfully. Neither
+    # stand-in runs the real app or connects to a Steam session.
+    current = root / "current"
+    old = current.resolve()
+    new = root / "versions/next"
+    new.mkdir()
+    for folder in (old, new):
+        (folder / "sciopticon").write_text("""#!/bin/bash
+set -eu
+cd "$SCIOPTICON_INSTALL_ROOT"
+readlink current >> launches
+ln -sfn versions/next current
+""")
+        (folder / "sciopticon").chmod(0o755)
+    launcher = new / "run-sciopticon.sh"
+    launcher.write_bytes((old / "run-sciopticon.sh").read_bytes())
+    launcher.chmod(0o755)
+    launches = root / "launches"
+    for key in ("SCIOPTICON_INSTALL_ROOT", "GAMESCOPE_WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP"):
+        env.pop(key, None)
+    for desktop, display, restart in (("KDE", "", True), ("gamescope", "", False), ("", "gamescope-0", False)):
+        current.unlink()
+        current.symlink_to(f"versions/{VERSION}")
+        launches.unlink(missing_ok=True)
+        session = dict(env, SteamGameId="123", XDG_CURRENT_DESKTOP=desktop, GAMESCOPE_WAYLAND_DISPLAY=display)
+        subprocess.run([root / "run-sciopticon.sh"], env=session, check=True, timeout=5)
+        assert current.resolve() == new
+        expected = [f"versions/{VERSION}"] + (["versions/next"] if restart else [])
+        assert launches.read_text().splitlines() == expected, (desktop, display, launches.read_text())
+        if not restart:
+            subprocess.run([root / "run-sciopticon.sh"], env=session, check=True, timeout=5)
+            assert launches.read_text().splitlines() == expected + ["versions/next"]
+    print("PASS updates exit under Gamescope, reopen manually, and restart on desktop Steam")
+
+
 def exercise(home):
     tools = home / "bin"
     tools.mkdir()
@@ -110,6 +146,7 @@ cp "$HOME/fixture.vdf" "$HOME/.local/share/Steam/userdata/456/config/shortcuts.v
     run("--steam")
     assert (home / "added").read_text().splitlines() == ["added", "added"]
     print("PASS desktop-only opt-out and explicit --steam remain available")
+    check_update_exit(root, env)
 
 
 if __name__ == "__main__":

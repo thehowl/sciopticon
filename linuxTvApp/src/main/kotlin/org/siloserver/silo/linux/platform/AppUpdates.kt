@@ -17,11 +17,12 @@ internal class AppUpdates(private val scope: CoroutineScope) {
     private val installer = packageRoot?.resolve("resources/install-sciopticon.sh")
     val enabled = installer != null && Files.isExecutable(installer) &&
         System.getenv("SCIOPTICON_INSTALL_ROOT") != null
+    private val exitOnly = System.getenv("SCIOPTICON_EXIT_AFTER_UPDATE") == "1"
     private var next: String? = null
     private var checking = false
     var installing by mutableStateOf(false)
         private set
-    var restart by mutableStateOf(false)
+    var exitRequested by mutableStateOf(false)
         private set
     var label by mutableStateOf("Check for updates")
         private set
@@ -35,7 +36,11 @@ internal class AppUpdates(private val scope: CoroutineScope) {
         val version = next
         installing = version != null
         checking = !installing
-        label = if (installing) "Installing v$version…" else "Checking for updates…"
+        label = when {
+            !installing -> "Checking for updates…"
+            exitOnly -> "Installing v$version… Open Sciopticon again after it exits."
+            else -> "Installing v$version…"
+        }
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 val args = if (version == null) listOf("--check") else listOf("--update", version)
@@ -52,13 +57,10 @@ internal class AppUpdates(private val scope: CoroutineScope) {
             installing = false
             when {
                 result == null -> label = "Update failed · Retry"
-                version != null -> {
-                    label = "Restarting…"
-                    restart = true
-                }
+                version != null -> exitRequested = true
                 newer(result) -> {
                     next = result
-                    label = "Update to v$result & restart"
+                    label = if (exitOnly) "Update to v$result & exit" else "Update to v$result & restart"
                 }
                 else -> label = "Up to date · Check again"
             }

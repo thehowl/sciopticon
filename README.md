@@ -18,7 +18,7 @@ The installer runs as your normal user. It needs Bash, Python 3, curl, tar, `flo
 
 ### Updates
 
-A managed installation checks Forgejo on startup. Press **Start → Update to v… & restart** when a newer release is available. You can run the check again from Start, including on the server setup screen. Downloads are verified against the release's SHA-256 before switching `current` to the new version. The old version remains in `~/apps/sciopticon/versions/`. A failed download leaves it active.
+A managed installation checks Forgejo on startup. In Steam Deck Gaming Mode or another Gamescope session, press **Start → Update to v… & exit**, then open Sciopticon again. On a regular desktop, **Update to v… & restart** relaunches the app automatically. You can run the check again from Start, including on the server setup screen. Downloads are verified against the release's SHA-256 before switching `current` to the new version. The old version remains in `~/apps/sciopticon/versions/`. A failed download leaves it active.
 
 The **0.2.7** Electron client can install the native package from its Start menu. Sign in again after that upgrade. To keep using the web-based version, see [old-main](https://zxq.co/howl/sciopticon/src/branch/old-main). For a specific release, use `SCIOPTICON_VERSION=0.2.7 bash install-sciopticon.sh`. Unmanaged extractions, JARs and Debian installations use manual updates.
 
