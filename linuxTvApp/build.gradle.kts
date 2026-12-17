@@ -33,7 +33,7 @@ dependencies {
 
 val releaseVersion = rootProject.file("VERSION").readText().trim()
 tasks.processResources {
-    from("assets") { include("icon.png", "logo.png") }
+    from("assets") { include("icon.png") }
     from(rootProject.file("VERSION"))
 }
 

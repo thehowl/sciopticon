@@ -61,7 +61,7 @@ import org.siloserver.silo.linux.input.TvAction
 @Composable
 fun SciopticonLogo(modifier: Modifier = Modifier, dimmed: Boolean = false) {
     Image(
-        painterResource("logo.png"), "Sciopticon",
+        painterResource("wordmark.png"), "Sciopticon",
         modifier.size(126.dp, 42.dp),
         alpha = if (dimmed) 0.72f else 1f,
     )
