@@ -40,6 +40,7 @@ import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvPanelShape
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
+import java.util.Locale
 
 private data class Choice(
     val text: String,
@@ -57,6 +58,7 @@ internal fun PlaybackOptions(
     autoplay: Boolean,
     positionMs: Long,
     subtitleDelayMs: Long,
+    onSeek: (Long) -> Unit,
     onDelay: (Long) -> Unit,
     onRefresh: () -> Unit,
     onAutoplay: (Boolean) -> Unit,
@@ -70,9 +72,12 @@ internal fun PlaybackOptions(
     val tracks = media.tracks
     val quality = media.quality
     val qualities = media.qualities
-    fun open(name: String) {
+    val chapters = session.version.chapters.orEmpty()
+    val currentChapter = chapters.indexOfLast { it.startSeconds * 1000 <= positionMs }
+    val speeds = listOf(0.25, 0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0)
+    fun open(name: String, initial: Int = 0) {
         parentIndex = index
-        index = 0
+        index = initial.coerceAtLeast(0)
         page = name
     }
     fun back() {
@@ -95,6 +100,46 @@ internal fun PlaybackOptions(
         return
     }
     val choices = when (page) {
+        "Playback speed" -> speeds.map { speed ->
+            Choice(if (speed == 1.0) "Normal" else "$speed×", speed == remote?.speed) {
+                remote?.changeSpeed(engine, speed)
+                onDismiss()
+            }
+        }
+        "Chapters" -> chapters.mapIndexed { i, chapter ->
+            val ms = (chapter.startSeconds * 1000).toLong()
+            Choice(chapter.title.ifBlank { "Chapter ${i + 1}" }, i == currentChapter, formatPlayerTime(ms)) {
+                onSeek(ms)
+                onDismiss()
+            }
+        }
+        "Media info" -> buildList {
+            fun row(label: String, value: String?) {
+                if (!value.isNullOrBlank()) add(Choice(label, detail = value, choose = ::back))
+            }
+            val file = session.version
+            val decoder = engine.decoder().takeUnless { it.equals(engine.name, ignoreCase = true) }
+            row("Player", listOfNotNull(engine.name, decoder).joinToString(" · "))
+            row("Delivery", session.deliveryLabel())
+            row("Container", session.container?.uppercase())
+            row("Source video", listOfNotNull(file.resolution, file.codecVideo?.uppercase(),
+                "HDR".takeIf { file.hdr }).joinToString(" · "))
+            if (file.duration > 0 && file.fileSize > 0) {
+                val rate = file.fileSize * 8.0 / file.duration
+                row("Average bitrate", if (rate < 1_000_000) String.format(Locale.ROOT, "%.0f kb/s", rate / 1000)
+                    else String.format(Locale.ROOT, "%.1f Mb/s", rate / 1e6))
+            }
+            if (file.fileSize > 0) row("File size", if (file.fileSize < 1_000_000_000) "${file.fileSize / 1_000_000} MB"
+                else String.format(Locale.ROOT, "%.2f GB", file.fileSize / 1e9))
+            if (file.audioTracks.isNullOrEmpty()) row("Audio", file.codecAudio?.uppercase())
+            file.audioTracks.orEmpty().forEachIndexed { i, track ->
+                row("Audio ${i + 1}", listOfNotNull(track.language?.takeUnless { it == "und" }, track.codec?.uppercase(),
+                    track.channelLayout ?: track.channels?.let { "$it ch" }, "Default".takeIf { track.isDefault }).joinToString(" · "))
+            }
+            media.subtitles.forEachIndexed { i, track ->
+                row("Subtitle ${i + 1}", listOfNotNull(track.title, track.detail?.takeIf { it.isNotBlank() }).joinToString(" · "))
+            }
+        }
         "Audio" -> buildList {
             add(Choice("Off", media.audioId == null) { choose(media.selectAudio(null)) })
             media.audio.forEach { track ->
@@ -130,7 +175,12 @@ internal fun PlaybackOptions(
                     else -> remote.status
                 }
                 add(Choice("Remote Control", detail = status) { remote.toggle() })
+                add(Choice("Playback speed", detail = "${remote.speed}×") {
+                    open("Playback speed", speeds.indexOf(remote.speed))
+                })
             }
+            if (chapters.isNotEmpty()) add(Choice("Chapters", detail = chapters.size.toString()) { open("Chapters", currentChapter) })
+            add(Choice("Media info") { open("Media info") })
             if (session.episode != null && session.request.allowAlternateVersions != false) {
                 add(Choice("Play next automatically: " + if (autoplay) "On" else "Off") { onAutoplay(!autoplay) })
             }
@@ -176,7 +226,7 @@ internal fun PlaybackOptions(
                             Text(choice.detail, style = MaterialTheme.typography.bodySmall, color = color.copy(alpha = 0.75f),
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        if (page != "Playback") {
+                        if (page != "Playback" && page != "Media info") {
                             Text(if (choice.selected) "✓" else "", modifier = Modifier.width(18.dp),
                                 style = MaterialTheme.typography.labelLarge, color = color)
                         }
@@ -192,7 +242,8 @@ internal fun PlaybackOptions(
                 Text(help, modifier = Modifier.padding(horizontal = 12.dp), color = TvColors.SecondaryText,
                     style = MaterialTheme.typography.bodyMedium)
             }
-            PromptText("{Select} Select   ·   {Back} Back", modifier = Modifier.padding(horizontal = 12.dp),
+            PromptText(if (page == "Media info") "{Up}{Down} Scroll   ·   {Back} Back" else "{Select} Select   ·   {Back} Back",
+                modifier = Modifier.padding(horizontal = 12.dp),
                 color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
         }
     }

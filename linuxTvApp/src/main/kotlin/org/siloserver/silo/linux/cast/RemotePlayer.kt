@@ -9,6 +9,7 @@ import org.siloserver.silo.linux.playback.VideoChoices
 import org.siloserver.silo.linux.playback.VideoEngine
 import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
+import org.siloserver.silo.model.settings.PlaybackSpeedRange
 
 private fun TrackOption.wire(kind: String) = SiloCastTrack(kind, id.toLong(), title, detail)
 
@@ -69,8 +70,8 @@ internal class RemotePlayer(
                 video.setVolume(if (remote.muted) 0.0 else remote.volume)
             }
             Command.SetPlaybackSpeed -> {
-                remote.speed = command.speed?.takeIf { it in 0.5..2.0 } ?: return false
-                video.setRate(remote.speed.toFloat())
+                val rate = command.speed?.takeIf { it in PlaybackSpeedRange.MIN..PlaybackSpeedRange.MAX } ?: return false
+                remote.changeSpeed(video, PlaybackSpeedRange.normalize(rate))
             }
             Command.SelectAudioTrack -> {
                 val track = choices.audio.find { it.id.toLong() == command.trackId } ?: return false

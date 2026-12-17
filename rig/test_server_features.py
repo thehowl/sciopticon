@@ -28,8 +28,12 @@ def media(root):
                     "-c:v", "libx264", "-threads", "1", "-g", "24", "-preset", "ultrafast",
                     "-c:a", "aac", root / "segment.mp4"], check=True)
     # Stream-copy the segment to test the full duration without encoding two hours.
-    subprocess.run(["ffmpeg", "-v", "error", "-stream_loop", "14", "-i", root / "segment.mp4",
-                    "-t", "7200", "-c", "copy", "-movflags", "+faststart", movies / "Test Movie (2024).mp4"], check=True)
+    chapters = root / "chapters.txt"
+    chapters.write_text(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1\nSTART=0\nEND=25\ntitle=Opening\n"
+                        "[CHAPTER]\nTIMEBASE=1/1\nSTART=25\nEND=7200\ntitle=Second chapter\n")
+    subprocess.run(["ffmpeg", "-v", "error", "-stream_loop", "14", "-i", root / "segment.mp4", "-i", chapters,
+                    "-map_chapters", "1", "-t", "7200", "-c", "copy", "-movflags", "+faststart",
+                    movies / "Test Movie (2024).mp4"], check=True)
     (movies / "Test Movie (2024).en.srt").write_text("1\n00:00:00,000 --> 00:01:17,000\nRig subtitle\n")
     for i in (1, 2):
         subprocess.run([*ffmpeg, "sine=frequency=250:duration=18", "-metadata", f"title=Part {i}",
@@ -259,6 +263,20 @@ def held_seeking():
     start = len(read_log())
     drive.tap("X", .45)
     wait_log("video-state:PAUSED", after=start)
+    actions("Up Down Down Down Down Select")
+    wait_log("playback-menu:Playback speed:", after=start)
+    actions("Down Select")
+    wait_log("video-speed:1.1", after=start)
+    actions("Up Down Down Down Down Down Down Select")
+    wait_log("playback-menu:Media info:", after=start)
+    rig.shot("media-info")
+    actions("Back Up Select")
+    wait_log("playback-menu:Chapters:items=2", after=start)
+    rig.shot("video-chapters")
+    actions("Down Select")
+    wait_log("player-seek:position_ms=25000", after=start)
+    assert "video-state:PLAYING" not in read_log()[start:]
+    print("PASS local speed, media info and chapter selection preserve pause")
 
     def positions(mark):
         return [int(p) for p in re.findall(r"player-seek:position_ms=(\d+)", read_log()[mark:])]
@@ -276,7 +294,7 @@ def held_seeking():
     print(f"PASS accelerating timeline: {len(preview)} preview samples, one decoder seek")
     drive.tap("RB", .5)
     after = positions(mark)
-    assert len(after) == 2 and abs(after[-1] - targets[-1] - 10000) < 1100, after
+    assert after == [targets[0], targets[0] + 10000], after
     print("PASS a new tap after a hold seeks 10 seconds")
     mark = len(read_log())
     drive.tap("LB", .5, hold=4.5)

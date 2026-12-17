@@ -167,6 +167,9 @@ private fun PlayerAttempt(
     var error by remember { mutableStateOf<String?>(null) }
     var stopped by remember { mutableStateOf(false) }
     var positionMs by remember { mutableStateOf(0L) }
+    // A paused decoder can land on an adjacent keyframe. Keep the requested
+    // time for the HUD and the next tap until the decoder starts moving again.
+    var pausedSeek by remember { mutableStateOf(false) }
     var subtitleDelayMs by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -189,6 +192,7 @@ private fun PlayerAttempt(
             ?: durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE
         val target = targetMs.coerceIn(low, high.coerceAtLeast(low))
         engine?.seekTo(target - offsetMs)
+        pausedSeek = !isPlaying && route.party == null
         appState.trace("player-seek:position_ms=$target")
         return target
     }
@@ -470,7 +474,8 @@ private fun PlayerAttempt(
                 if (previousAudio != null && previousAudio != audioId) appState.trace("player-audio:id=$audioId")
                 previousAudio = audioId
                 val time = video.timeMs()
-                if (time >= 0 && !loading) positionMs = (time + offsetMs).coerceAtLeast(0)
+                if (isPlaying) pausedSeek = false
+                if (time >= 0 && !loading && !pausedSeek) positionMs = (time + offsetMs).coerceAtLeast(0)
                 val length = video.lengthMs()
                 if (length > 0 && (durationMs <= 0 || !session.hls)) durationMs = length + offsetMs
                 if (state != previous) appState.trace("video-state:$state:position_ms=$positionMs")
@@ -681,6 +686,7 @@ private fun PlayerAttempt(
             } else if (options && engine != null && !ended) {
                 PlaybackOptions(
                     appState, session, engine, remote, autoplay, positionMs, subtitleDelayMs,
+                    onSeek = { seekBy(it - positionMs) },
                     onDelay = ::setDelay,
                     onRefresh = {
                         replacePlan(session, session.request.qualityPreference, session.plan.selectedTracks, refresh = true)
@@ -863,6 +869,12 @@ private fun VideoFrame(engine: DesktopVideoEngine, frame: Bitmap, modifier: Modi
     }
 }
 
+internal fun DesktopPlaybackSession.deliveryLabel() = when {
+    hls -> "HLS stream"
+    delivery == PlaybackDelivery.ORIGINAL_HTTP -> "Direct stream"
+    else -> delivery.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }
+}
+
 @Composable
 private fun PlayerHud(
     session: DesktopPlaybackSession,
@@ -875,11 +887,7 @@ private fun PlayerHud(
 ) {
     val duration = if (durationMs > 0) durationMs else ((session.durationSeconds ?: 0.0) * 1000.0).toLong()
     val progress = if (duration > 0) (positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
-    val deliveryLabel = when {
-        session.hls -> "HLS stream"
-        session.delivery.name == "ORIGINAL_HTTP" -> "Direct stream"
-        else -> session.delivery.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }
-    }
+    val deliveryLabel = session.deliveryLabel()
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier

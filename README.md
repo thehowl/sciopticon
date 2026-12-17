@@ -68,6 +68,11 @@ During playback Sciopticon asks Steam or the desktop to keep the screen
 awake, even with no controller input. Pausing, stopping or finishing playback
 releases the request. This leaves your system power settings unchanged.
 
+In playback options, **Chapters** jumps to a chapter when the file has
+them. **Playback speed** changes the rate for solo video, including the
+next episode. **Media info** shows delivery, decoder, source video, audio
+and subtitles. Changing a setting preserves a pause you made yourself.
+
 For Steam Input, use the standard **Gamepad** template. SDL3 handles mapped
 controllers, including disconnects and reconnects. ControllerImage matches
 icons to the controller SDL identifies, including Steam's virtual gamepad
