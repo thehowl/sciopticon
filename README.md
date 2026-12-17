@@ -123,9 +123,17 @@ bookmarks. Bookmarks stay on this device for the current server and profile.
 On Home, a preview follows the focused card. Press Y to change watchlist,
 favorite or watched status, or remove a card from Continue Watching or Next Up.
 In Movies or Shows, press Y for sorting, genre and rating filters, library
-sections and collections. In Search, Y opens matching people. Choose **More**
-on a title with cast credits, collections or a box set to browse related titles.
+sections and collections. In Search, Y opens matching people.
 On Home, **Explore all** opens the full list at the end of a row.
+
+On a movie or series, the bookmark and heart toggle Watchlist and Favorites.
+Filled icons mean the title is already saved. Select the star to rate the title
+for this profile. Left and Right adjust the rating by half a star. Press A to
+save, B to cancel or X to clear an existing rating.
+
+Press Down to browse **Cast** below the title details. A opens the selected
+person's other titles when Silo has a linked profile. **More** lists crew,
+collections and box sets when available.
 
 **Settings → Notifications** opens your profile's inbox and notification
 preferences. **Settings → Connection speed** runs a manual test of your

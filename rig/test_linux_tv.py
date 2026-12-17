@@ -829,6 +829,30 @@ def main() -> int:
                 drive.action("Right")
         wait_screen(.35)
 
+    def open_rating(play_buttons: int) -> int:
+        for _ in range(play_buttons + 2):
+            drive.action("Right")
+        offset = len(read_log())
+        drive.tap("A", .35)
+        text = wait_log("rating-open:", after=offset)
+        return int(re.search(r"rating-open:(\d+)", text[offset:])[1])
+
+    def save_rating(before: int, after: int) -> None:
+        offset = len(read_log())
+        if after:
+            for _ in range(abs(before - after)):
+                drive.action("Right" if before < after else "Left")
+            shot("13-rating")
+        drive.tap("A" if after else "X", .35)
+        wait_log(f"rating-saved:{after}", after=offset)
+        drive.tap("B", .5)
+
+    original = open_rating(show_actions()[0])
+    target = 7 if original != 7 else 10
+    save_rating(original, target)
+    restored = open_rating(show_actions()[0])
+    check(restored == target, "personal rating survives reopening the series")
+    save_rating(restored, original)
     count, watchlist, favorite = show_actions()
     update_lists(count, not watchlist, not favorite, True)
     shot("14-saved")

@@ -101,7 +101,9 @@ sealed interface AppRoute {
         val titleHint: String? = null,
         val typeHint: String? = null,
         val returnEpisode: EpisodeLocation? = null,
-    ) : AppRoute
+    ) : AppRoute {
+        var returnCast: Int? = null
+    }
     data class Player(
         val contentId: String,
         val libraryId: Int?,

@@ -122,7 +122,7 @@ screenshots.
 The suite exercises HTTP approval, login, Home, movie controls and resume, replay,
 audio and subtitle settings, quality changes to HLS, Search, episode playback,
 manual and automatic Up Next within and across seasons, Continue Watching,
-episode watched badges and actions, Settings and
+episode watched badges and actions, half-star ratings, Settings and
 session restore. It also checks the window size, file permissions, player
 state, per-session stop acknowledgements and color-bar pixels, then navigates
 the library tabs with L1/R1, opens Home actions with Y, checks Watchlist and Favorites through For You, changes

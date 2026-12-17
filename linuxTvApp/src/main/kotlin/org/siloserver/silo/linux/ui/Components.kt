@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Spacer
@@ -127,6 +128,7 @@ fun TvActionButton(
     modifier: Modifier = Modifier,
     primary: Boolean = false,
     enabled: Boolean = true,
+    icon: (@Composable (Color) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val scale by animateFloatAsState(if (focused) 1.04f else 1f, label = "actionScale")
@@ -155,15 +157,15 @@ fun TvActionButton(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 26.dp, vertical = 12.dp),
+            .padding(horizontal = if (label.isEmpty()) 12.dp else 26.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = label,
-            color = content,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            icon?.invoke(content)
+            if (label.isNotEmpty()) {
+                Text(label, color = content, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+        }
     }
 }
 

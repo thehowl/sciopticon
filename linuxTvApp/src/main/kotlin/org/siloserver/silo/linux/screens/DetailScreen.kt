@@ -12,11 +12,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -45,13 +52,17 @@ import org.siloserver.silo.linux.playback.playTarget
 import org.siloserver.silo.linux.playback.resumeSeconds
 import org.siloserver.silo.linux.ui.BackdropCard
 import org.siloserver.silo.linux.ui.LoadingView
+import org.siloserver.silo.linux.ui.MediaGlyph
+import org.siloserver.silo.linux.ui.MediaIcon
 import org.siloserver.silo.linux.ui.RemoteImage
 import org.siloserver.silo.linux.ui.SciopticonLogo
 import org.siloserver.silo.linux.ui.TvActionButton
+import org.siloserver.silo.linux.ui.TvCardShape
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.linux.ui.TvPillButton
+import org.siloserver.silo.model.catalog.CastMember
 import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.EpisodeRange
 import org.siloserver.silo.model.catalog.ItemDetail
@@ -59,9 +70,20 @@ import org.siloserver.silo.model.catalog.LeafItemUserData
 import org.siloserver.silo.model.catalog.Season
 import org.siloserver.silo.model.catalog.initialSeasonDisplayPlan
 import org.siloserver.silo.model.catalog.isSpecialsForDisplay
+import org.siloserver.silo.model.catalog.personInitials
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.repository.port.MembershipPort
 import org.siloserver.silo.viewmodel.WatchPartyItem
+
+private enum class DetailZone { Actions, Cast, Seasons, Episodes }
+
+private class DetailAction(
+    val label: String,
+    val icon: MediaGlyph? = null,
+    val filled: Boolean = true,
+    val tooltip: String? = null,
+    val select: () -> Unit,
+)
 
 @Composable
 fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
@@ -76,7 +98,8 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
     var episodesLoading by remember { mutableStateOf(false) }
     var episodesError by remember { mutableStateOf<String?>(null) }
     var restoreEpisode by remember { mutableStateOf(route.returnEpisode) }
-    var zone by remember { mutableStateOf(0) } // 0 actions, 1 seasons, 2 episodes
+    var zone by remember { mutableStateOf(DetailZone.Actions) }
+    var castIndex by remember { mutableStateOf(0) }
     var actionIndex by remember { mutableStateOf(0) }
     var episodeIndex by remember { mutableStateOf(0) }
     var choseEpisode by remember { mutableStateOf(false) }
@@ -132,6 +155,13 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
         }
         val item = result.data
         detail = item
+        route.returnCast?.let { index ->
+            if (index in item.cast.indices) {
+                castIndex = index
+                zone = DetailZone.Cast
+            }
+            route.returnCast = null
+        }
         appState.trace("detail-loaded:type=${item.type}:title=${item.title}:content=${item.contentId}")
         if (item.type == "series") {
             val seasonResult = appState.catalogRepository.getSeasons(item.contentId, libraryId)
@@ -158,7 +188,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
             val rowId = EpisodeRange.rowIdFor(episodes, restore?.contentId)
             val index = episodes.indexOfFirst { it.contentId == rowId }
             if (index >= 0) {
-                zone = 2
+                if (zone != DetailZone.Cast) zone = DetailZone.Episodes
                 episodeIndex = index
                 choseEpisode = true
             }
@@ -176,7 +206,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
     val target = if (choseEpisode) episodes.getOrNull(episodeIndex) else episodes.playTarget()
     val resume = (if (isSeries) target?.userData else item?.userData).resumeSeconds()
     var groups by remember(contentId) { mutableStateOf(emptyList<ShelfLink>()) }
-    LaunchedEffect(item) {
+    LaunchedEffect(item?.contentId) {
         if (item?.type !in listOf("movie", "series")) return@LaunchedEffect
         val cards = mutableListOf<ShelfLink>()
         val collections = appState.catalogRepository.getItemCollections(contentId, libraryId)
@@ -194,20 +224,14 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
         }
         groups = cards
     }
-    val related = remember(item, groups) {
-        val people = buildList {
-            item?.cast?.forEach { member ->
-                member.personId?.toLongOrNull()?.let { id ->
-                    add(ShelfLink(Shelf.Person(id, member.name), member.photoUrl, member.character))
-                }
-            }
-            item?.crew?.forEach { member ->
-                member.personId?.toLongOrNull()?.let { id ->
-                    add(ShelfLink(Shelf.Person(id, member.name), member.photoUrl, member.job))
-                }
+    val cast = remember(item?.cast) { item?.cast.orEmpty().sortedBy { it.order } }
+    val related = remember(item?.crew, groups) {
+        val crew = item?.crew.orEmpty().mapNotNull { member ->
+            member.personId?.toLongOrNull()?.let { id ->
+                ShelfLink(Shelf.Person(id, member.name), member.photoUrl, member.job)
             }
         }
-        groups + people.distinctBy { (it.page as Shelf.Person).id }
+        groups + crew.distinctBy { (it.page as Shelf.Person).id }
     }
     val partyItem = if (appState.parties.available && item != null) {
         when {
@@ -218,40 +242,10 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
             else -> null
         }
     } else null
-    val actionLabels = buildList {
-        val episode = target?.let { " S${it.seasonNumber} · E${it.episodeNumber}" }.orEmpty()
-        when {
-            seasonsError != null || episodesError != null -> add("Try again")
-            isSeries && target == null -> add(if (episodesLoading || seasons.isEmpty()) "Loading…" else "No episodes")
-            resume > 0 -> {
-                add("Resume$episode  ${formatPlayerTime((resume * 1000).toLong())}")
-                add("Start Over")
-            }
-            else -> add("Play$episode")
-        }
-        lists.forEach { kind ->
-            val name = if (kind == MembershipPort.Kind.WATCHLIST) "Watchlist" else "Favorite"
-            add(when {
-                busy == kind -> "Saving…"
-                listError == kind -> "Retry $name"
-                present[kind] == true -> "✓ $name"
-                present[kind] == false -> "+ $name"
-                else -> "$name…"
-            })
-        }
-        if (partyItem != null) add("Watch Party")
-        if (related.isNotEmpty()) add("More")
-    }
-    val listStart = actionLabels.size - lists.size - listOfNotNull(partyItem, related.firstOrNull()).size
-    LaunchedEffect(item, listStart, present.size, episodesLoading) {
-        if (item != null && !episodesLoading && (!isSeries || episodes.isNotEmpty()) && present.size == lists.size) {
-            appState.trace("detail-actions:play=$listStart:watchlist=${present[MembershipPort.Kind.WATCHLIST]}:favorite=${present[MembershipPort.Kind.FAVORITE]}")
-        }
-    }
 
     fun selectSeason(index: Int) {
         if (index !in seasons.indices) return
-        zone = 1
+        zone = DetailZone.Seasons
         if (index == seasonIndex) {
             if (episodesError != null) reload++
             return
@@ -277,18 +271,67 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
         )
     }
 
+    val retry = seasonsError != null || episodesError != null
+    val episodeLabel = target?.let { " S${it.seasonNumber} · E${it.episodeNumber}" }.orEmpty()
+    val playLabel = when {
+        retry -> "Try again"
+        isSeries && target == null -> if (episodesLoading || seasons.isEmpty()) "Loading…" else "No episodes"
+        resume > 0 -> "Resume$episodeLabel  ${formatPlayerTime((resume * 1000).toLong())}"
+        else -> "Play$episodeLabel"
+    }
+    val startOver = !retry && resume > 0
+    var ratingOpen by remember { mutableStateOf(false) }
+    val actions = buildList {
+        add(DetailAction(playLabel, MediaGlyph.Play.takeUnless { retry || isSeries && target == null }) {
+            if (retry) reload++ else play(target, resume)
+        })
+        if (startOver) add(DetailAction("Start Over") { play(target, 0.0) })
+        lists.forEach { kind ->
+            val watchlist = kind == MembershipPort.Kind.WATCHLIST
+            val name = if (watchlist) "Watchlist" else "Favorites"
+            val tip = when {
+                busy == kind -> "Saving…"
+                listError == kind -> "Retry $name"
+                present[kind] == true -> "Remove from $name"
+                present[kind] == false -> "Add to $name"
+                else -> "Checking $name…"
+            }
+            add(DetailAction("", if (watchlist) MediaGlyph.Bookmark else MediaGlyph.Heart,
+                filled = present[kind] == true, tooltip = tip) { toggle(kind) })
+        }
+        if (isSeries || item?.type == "movie") {
+            val score = item.userRating
+            add(DetailAction(score?.let(::starCount).orEmpty(), MediaGlyph.Star, filled = score != null,
+                tooltip = if (score == null) "Rate this title" else "Change your rating") {
+                ratingOpen = true
+                appState.trace("rating-open:${score ?: 0}")
+            })
+        }
+        if (partyItem != null) add(DetailAction("Watch Party") { appState.navigate(AppRoute.Party(partyItem)) })
+        if (related.isNotEmpty()) add(DetailAction("More") {
+            appState.navigate(AppRoute.Links(item?.title ?: "Crew and collections", cards = related))
+        })
+    }
+    val playCount = if (startOver) 2 else 1
+    val focusedAction = actionIndex.coerceAtMost(actions.lastIndex)
+    LaunchedEffect(item, playCount, present.size, episodesLoading) {
+        if (item != null && !episodesLoading && (!isSeries || episodes.isNotEmpty()) && present.size == lists.size) {
+            appState.trace("detail-actions:play=$playCount:watchlist=${present[MembershipPort.Kind.WATCHLIST]}:favorite=${present[MembershipPort.Kind.FAVORITE]}")
+        }
+    }
+
     fun selectAction(index: Int) {
-        lists.getOrNull(index - listStart)?.let { toggle(it); return }
-        if (partyItem != null && index == listStart + lists.size) {
-            appState.navigate(AppRoute.Party(partyItem))
-            return
-        }
-        if (related.isNotEmpty() && index == actionLabels.lastIndex) {
-            appState.navigate(AppRoute.Links(item?.title ?: "Cast and collections", cards = related))
-            return
-        }
-        if (seasonsError != null || episodesError != null) reload++
-        else play(target, if (index == 0) resume else 0.0)
+        val action = actions.getOrNull(index) ?: return
+        zone = DetailZone.Actions
+        actionIndex = index
+        action.select()
+    }
+
+    fun selectCast(index: Int) {
+        val member = cast.getOrNull(index) ?: return
+        val id = member.personId?.toLongOrNull() ?: return
+        route.returnCast = index
+        appState.navigate(Shelf.Person(id, member.name))
     }
 
     fun selectEpisode(index: Int) {
@@ -297,7 +340,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
     }
 
     LaunchedEffect(zone, episodeIndex, episodes) {
-        if (zone == 2 && episodes.isNotEmpty()) {
+        if (zone == DetailZone.Episodes && episodes.isNotEmpty()) {
             val focused = episodes.getOrNull(episodeIndex) ?: return@LaunchedEffect
             episodeRowState.animateScrollToItem((episodeIndex - 1).coerceAtLeast(0))
             appState.trace("episode-focus:season=${focused.seasonNumber}:episode=${focused.episodeNumber}:watched=${focused.userData?.played == true}")
@@ -324,35 +367,49 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
             return@RegisterTvInput
         }
         when (zone) {
-            0 -> when (action) {
-                TvAction.Left -> actionIndex = (actionIndex - 1).coerceAtLeast(0)
-                TvAction.Right -> actionIndex = (actionIndex + 1).coerceAtMost(actionLabels.lastIndex)
-                TvAction.Down -> if (seasons.isNotEmpty()) {
-                    actionIndex = 0
-                    zone = 1
+            DetailZone.Actions -> when (action) {
+                TvAction.Left -> actionIndex = (focusedAction - 1).coerceAtLeast(0)
+                TvAction.Right -> actionIndex = (focusedAction + 1).coerceAtMost(actions.lastIndex)
+                TvAction.Down -> when {
+                    cast.isNotEmpty() -> zone = DetailZone.Cast
+                    seasons.isNotEmpty() -> {
+                        actionIndex = 0
+                        zone = DetailZone.Seasons
+                    }
                 }
-                TvAction.Select -> selectAction(actionIndex)
+                TvAction.Select -> selectAction(focusedAction)
                 TvAction.PlayPause -> selectAction(0)
                 else -> Unit
             }
-            1 -> when (action) {
+            DetailZone.Cast -> when (action) {
+                TvAction.Left -> castIndex = (castIndex - 1).coerceAtLeast(0)
+                TvAction.Right -> castIndex = (castIndex + 1).coerceAtMost(cast.lastIndex)
+                TvAction.Up -> zone = DetailZone.Actions
+                TvAction.Down -> if (seasons.isNotEmpty()) {
+                    actionIndex = 0
+                    zone = DetailZone.Seasons
+                }
+                TvAction.Select -> selectCast(castIndex)
+                else -> Unit
+            }
+            DetailZone.Seasons -> when (action) {
                 TvAction.Left -> selectSeason(seasonIndex - 1)
                 TvAction.Right -> selectSeason(seasonIndex + 1)
-                TvAction.Up -> zone = 0
+                TvAction.Up -> zone = if (cast.isEmpty()) DetailZone.Actions else DetailZone.Cast
                 TvAction.Down, TvAction.Select -> when {
                     episodesError != null -> reload++
                     episodes.isNotEmpty() || episodesLoading -> {
                         choseEpisode = true
-                        zone = 2
+                        zone = DetailZone.Episodes
                     }
                 }
                 TvAction.PlayPause -> selectAction(0)
                 else -> Unit
             }
-            2 -> when (action) {
+            DetailZone.Episodes -> when (action) {
                 TvAction.Left -> episodeIndex = (episodeIndex - 1).coerceAtLeast(0)
                 TvAction.Right -> episodeIndex = (episodeIndex + 1).coerceAtMost(episodes.lastIndex.coerceAtLeast(0))
-                TvAction.Up -> zone = 1
+                TvAction.Up -> zone = DetailZone.Seasons
                 TvAction.Options -> episodes.getOrNull(episodeIndex)?.let { episode ->
                     options = episode
                     appState.trace("episode-options:season=${episode.seasonNumber}:episode=${episode.episodeNumber}")
@@ -388,8 +445,11 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
                 episodesLoading = episodesLoading,
                 episodesError = episodesError,
                 zone = zone,
-                actionIndex = actionIndex,
-                actionLabels = actionLabels,
+                actionIndex = focusedAction,
+                actions = actions,
+                cast = cast,
+                castIndex = castIndex,
+                onSelectCast = ::selectCast,
                 seasonIndex = seasonIndex,
                 episodeIndex = episodeIndex,
                 episodeRowState = episodeRowState,
@@ -400,6 +460,12 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
                     reload += 1
                 },
             )
+        }
+        if (ratingOpen && item != null) {
+            RatingDialog(appState, item, onSaved = { score ->
+                detail = item.copy(userRating = score)
+                ratingOpen = false
+            }, onBack = { ratingOpen = false })
         }
     }
 }
@@ -457,9 +523,12 @@ private fun DetailHero(
     episodes: List<EpisodeListItem>,
     episodesLoading: Boolean,
     episodesError: String?,
-    zone: Int,
+    zone: DetailZone,
     actionIndex: Int,
-    actionLabels: List<String>,
+    actions: List<DetailAction>,
+    cast: List<CastMember>,
+    castIndex: Int,
+    onSelectCast: (Int) -> Unit,
     seasonIndex: Int,
     episodeIndex: Int,
     episodeRowState: androidx.compose.foundation.lazy.LazyListState,
@@ -509,132 +578,186 @@ private fun DetailHero(
             ) {
                 SciopticonLogo(dimmed = true)
                 Text(
-                    if (zone == 2 && episodeIndex in episodes.indices) "Y  Episode options      B  Back" else "B  Back",
+                    when {
+                        zone == DetailZone.Episodes && episodeIndex in episodes.indices -> "Y  Episode options      B  Back"
+                        zone == DetailZone.Cast && cast.getOrNull(castIndex)?.personId?.toLongOrNull() != null -> "A  View titles      B  Back"
+                        else -> "B  Back"
+                    },
                     color = TvColors.SecondaryText,
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
-            Spacer(Modifier.height(28.dp))
-            Text(
-                text = item.title.ifBlank { titleHint ?: "" },
-                color = TvColors.OnSurface,
-                style = MaterialTheme.typography.displayMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.width(840.dp),
-            )
-            Spacer(Modifier.height(10.dp))
-            val meta = metaLine(item)
-            if (meta.isNotBlank()) {
+            val scroll = rememberScrollState()
+            LaunchedEffect(zone, scroll.maxValue) {
+                scroll.animateScrollTo(if (zone == DetailZone.Episodes || zone == DetailZone.Seasons) scroll.maxValue else 0)
+            }
+            Column(Modifier.fillMaxWidth().verticalScroll(scroll)) {
+                Spacer(Modifier.height(16.dp))
                 Text(
-                    text = meta,
-                    color = TvColors.SecondaryText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
+                    text = item.title.ifBlank { titleHint ?: "" },
+                    color = TvColors.OnSurface,
+                    style = MaterialTheme.typography.displayMedium,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.width(840.dp),
                 )
-            }
-            val overview = item.overview?.trim().orEmpty()
-            if (overview.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = overview,
-                    color = TvColors.OnSurface.copy(alpha = 0.88f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.width(780.dp),
-                )
-            }
-            Spacer(Modifier.height(20.dp))
-            val actions = rememberLazyListState()
-            LaunchedEffect(actionIndex) {
-                actions.scrollToItem((actionIndex - 3).coerceAtLeast(0))
-            }
-            LazyRow(
-                state = actions,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                itemsIndexed(actionLabels) { index, label ->
-                    TvActionButton(
-                        label = label,
-                        focused = zone == 0 && actionIndex == index,
-                        onClick = { onSelectAction(index) },
-                    )
-                }
-            }
-
-            if (isSeries) {
-                Spacer(Modifier.height(16.dp))
-                if (seasonsError != null && seasons.isEmpty()) {
-                    Text(
-                        seasonsError,
-                        color = TvColors.Error,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { onRetrySeasons() },
-                    )
-                }
-                if (seasons.isNotEmpty()) {
-                    val seasonRowState = rememberLazyListState()
-                    LaunchedEffect(seasonIndex) {
-                        seasonRowState.animateScrollToItem((seasonIndex - 1).coerceAtLeast(0))
-                    }
-                    LazyRow(
-                        state = seasonRowState,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        itemsIndexed(seasons, key = { _, season -> season.seasonNumber }) { index, season ->
-                            val label = if (season.isSpecialsForDisplay()) "Specials" else (season.title?.takeIf { it.isNotBlank() } ?: "Season " + season.seasonNumber)
-                            TvPillButton(
-                                label = label,
-                                focused = zone == 1 && seasonIndex == index,
-                                selected = season.seasonNumber == selectedSeasonNumber,
-                                onClick = { onSelectSeason(index) },
-                            )
-                        }
-                    }
-                }
                 Spacer(Modifier.height(10.dp))
-                when {
-                    episodesLoading && episodes.isEmpty() -> {
-                        Text("Loading episodes…", color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    episodesError != null && episodes.isEmpty() -> {
-                        Text(episodesError, color = TvColors.Error, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    episodes.isNotEmpty() -> {
-                        LazyRow(
-                            state = episodeRowState,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                        ) {
-                            itemsIndexed(episodes, key = { _, episode -> episode.contentId }) { index, episode ->
-                                val episodeTitle = "E" + episode.episodeNumber + " · " + (episode.title ?: "Episode")
-                                val focused = zone == 2 && episodeIndex == index
-                                val progress = episode.userData?.let { data ->
-                                    val position = data.positionSeconds ?: return@let null
-                                    val duration = data.durationSeconds ?: return@let null
-                                    if (duration > 0) (position / duration).toFloat().coerceIn(0f, 1f).takeIf { it > 0.005f } else null
-                                }
-                                BackdropCard(
-                                    title = episodeTitle,
-                                    imageUrl = episode.stillUrl ?: item.backdropUrl,
-                                    focused = focused,
-                                    caption = episode.runtime.takeIf { it > 0 }?.let { it.toString() + " min" },
-                                    progress = progress,
-                                    watched = episode.userData?.played == true,
-                                    fallbackLabel = "E${episode.episodeNumber}",
-                                    width = 246.dp,
-                                    onClick = { onSelectEpisode(index) },
+                val meta = metaLine(item)
+                if (meta.isNotBlank()) {
+                    Text(
+                        text = meta,
+                        color = TvColors.SecondaryText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.width(840.dp),
+                    )
+                }
+                val overview = item.overview?.trim().orEmpty()
+                if (overview.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = overview,
+                        color = TvColors.OnSurface.copy(alpha = 0.88f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.width(780.dp),
+                    )
+                }
+                Spacer(Modifier.height(42.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    actions.forEachIndexed { index, action ->
+                        val focused = zone == DetailZone.Actions && actionIndex == index
+                        Box {
+                            TvActionButton(
+                                label = action.label,
+                                focused = focused,
+                                icon = if (action.icon == null) null else { tint ->
+                                    MediaIcon(action.icon, tint, Modifier.size(24.dp), action.tooltip,
+                                        fill = if (action.filled) 1f else 0f)
+                                },
+                                onClick = { onSelectAction(index) },
+                            )
+                            if (focused && action.tooltip != null) {
+                                Text(
+                                    action.tooltip, color = TvColors.OnSurface, style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.matchParentSize().wrapContentSize(unbounded = true)
+                                        .offset(y = (-46).dp).background(TvColors.SurfaceElevated, TvCardShape)
+                                        .padding(horizontal = 12.dp, vertical = 5.dp),
                                 )
                             }
                         }
+                    }
+                }
+
+                if (cast.isNotEmpty()) {
+                    Spacer(Modifier.height(18.dp))
+                    Text("Cast", color = TvColors.OnSurface, style = MaterialTheme.typography.titleMedium)
+                    CastRow(cast, castIndex, zone == DetailZone.Cast, onSelectCast)
+                }
+
+                if (isSeries) {
+                    Spacer(Modifier.height(16.dp))
+                    if (seasonsError != null && seasons.isEmpty()) {
+                        Text(
+                            seasonsError,
+                            color = TvColors.Error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onRetrySeasons() },
+                        )
+                    }
+                    if (seasons.isNotEmpty()) {
+                        val seasonRowState = rememberLazyListState()
+                        LaunchedEffect(seasonIndex) {
+                            seasonRowState.animateScrollToItem((seasonIndex - 1).coerceAtLeast(0))
+                        }
+                        LazyRow(
+                            state = seasonRowState,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            itemsIndexed(seasons, key = { _, season -> season.seasonNumber }) { index, season ->
+                                val label = if (season.isSpecialsForDisplay()) "Specials" else (season.title?.takeIf { it.isNotBlank() } ?: "Season " + season.seasonNumber)
+                                TvPillButton(
+                                    label = label,
+                                    focused = zone == DetailZone.Seasons && seasonIndex == index,
+                                    selected = season.seasonNumber == selectedSeasonNumber,
+                                    onClick = { onSelectSeason(index) },
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    when {
+                        episodesLoading && episodes.isEmpty() -> {
+                            Text("Loading episodes…", color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        episodesError != null && episodes.isEmpty() -> {
+                            Text(episodesError, color = TvColors.Error, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        episodes.isNotEmpty() -> {
+                            LazyRow(
+                                state = episodeRowState,
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            ) {
+                                itemsIndexed(episodes, key = { _, episode -> episode.contentId }) { index, episode ->
+                                    val episodeTitle = "E" + episode.episodeNumber + " · " + (episode.title ?: "Episode")
+                                    val focused = zone == DetailZone.Episodes && episodeIndex == index
+                                    val progress = episode.userData?.let { data ->
+                                        val position = data.positionSeconds ?: return@let null
+                                        val duration = data.durationSeconds ?: return@let null
+                                        if (duration > 0) (position / duration).toFloat().coerceIn(0f, 1f).takeIf { it > 0.005f } else null
+                                    }
+                                    BackdropCard(
+                                        title = episodeTitle,
+                                        imageUrl = episode.stillUrl ?: item.backdropUrl,
+                                        focused = focused,
+                                        caption = episode.runtime.takeIf { it > 0 }?.let { it.toString() + " min" },
+                                        progress = progress,
+                                        watched = episode.userData?.played == true,
+                                        fallbackLabel = "E${episode.episodeNumber}",
+                                        width = 246.dp,
+                                        onClick = { onSelectEpisode(index) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CastRow(members: List<CastMember>, index: Int, focused: Boolean, onSelect: (Int) -> Unit) {
+    val row = rememberLazyListState()
+    LaunchedEffect(index) { row.animateScrollToItem((index - 1).coerceAtLeast(0)) }
+    LazyRow(state = row, horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(top = 6.dp)) {
+        itemsIndexed(members) { i, member ->
+            val selected = focused && index == i
+            Row(
+                Modifier.width(268.dp).clip(TvCardShape)
+                    .background(if (selected) TvColors.FocusedContainer else TvColors.Scrim.copy(alpha = 0.3f))
+                    .clickable(enabled = member.personId?.toLongOrNull() != null) { onSelect(i) }.padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RemoteImage(member.photoUrl, Modifier.size(72.dp).clip(CircleShape), fallbackLabel = personInitials(member.name))
+                Column {
+                    Text(member.name, color = if (selected) TvColors.FocusedContent else TvColors.OnSurface,
+                        style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    member.character?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, color = if (selected) TvColors.FocusedContent else TvColors.SecondaryText,
+                            style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

@@ -218,7 +218,7 @@ def party(base, headers):
     actions("Select")
     wait_log("detail-actions:")
     wait_screen(.5)
-    actions("Right Right Right Select")
+    actions("Right Right Right Right Select")
     wait_log("party-hub:with-item=true")
     actions("Select")
     wait_log("party-room:Lobby:staged=true:connected=true", after=mark)
