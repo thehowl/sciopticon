@@ -21,7 +21,8 @@ def media(root):
     show.mkdir(parents=True)
     for i, size in enumerate(("640x360", "1280x720"), 1):
         path = movie / f"Film (2024).{size.split('x')[1]}p.mp4"
-        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"smptebars=size={size}:rate=24:duration=45",
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"smptebars=size={size}:rate=24:duration=90",
+                        "-f", "lavfi", "-i", "sine=frequency=210:duration=90", "-c:a", "aac",
                         "-c:v", "libx264", "-threads", "1", "-g", "24", "-preset", "ultrafast", path], check=True)
         os.link(path, show / f"Series (2024) S01E0{i}.mp4")
 

@@ -170,7 +170,7 @@ internal fun CatalogGrid(
         itemsIndexed(items, key = { _, item -> item.contentId }) { i, item ->
             PosterCard(
                 title = item.title,
-                imageUrl = item.posterUrl ?: item.seriesPosterUrl ?: item.backdropUrl,
+                imageUrl = item.artwork(),
                 focused = focused && index == i,
                 caption = caption(item),
                 progress = item.progressFraction(),

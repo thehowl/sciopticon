@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.AppRoute.Shelf
+import org.siloserver.silo.linux.app.LocalSpoilers
 import org.siloserver.silo.linux.app.ShelfLink
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
@@ -73,6 +74,7 @@ import org.siloserver.silo.model.catalog.Season
 import org.siloserver.silo.model.catalog.initialSeasonDisplayPlan
 import org.siloserver.silo.model.catalog.isSpecialsForDisplay
 import org.siloserver.silo.model.catalog.personInitials
+import org.siloserver.silo.model.settings.EpisodeSpoilers
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.repository.port.MembershipPort
 import org.siloserver.silo.viewmodel.WatchPartyItem
@@ -606,7 +608,11 @@ private fun DetailHero(
     onSelectEpisode: (Int) -> Unit,
     onRetrySeasons: () -> Unit,
 ) {
-    val heroUrl = item.backdropUrl ?: item.posterUrl ?: item.seriesBackdropUrl ?: item.logoUrl
+    val spoilers = LocalSpoilers.current
+    val unwatched = item.type == "episode" && EpisodeSpoilers.isUnwatched(item.userData)
+    val heroUrl = item.backdropUrl?.takeUnless { spoilers.hidesImage(unwatched, item.backdropIsEpisodeStill) }
+        ?: item.posterUrl?.takeUnless { spoilers.hidesImage(unwatched, item.posterIsEpisodeStill) }
+        ?: item.seriesBackdropUrl ?: item.logoUrl
     Box(Modifier.fillMaxSize()) {
         RemoteImage(
             url = heroUrl,
@@ -683,7 +689,7 @@ private fun DetailHero(
                         modifier = Modifier.width(840.dp),
                     )
                 }
-                val overview = item.overview?.trim().orEmpty()
+                val overview = item.overview?.takeUnless { spoilers.hidesOverview(unwatched) }?.trim().orEmpty()
                 if (overview.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     Text(
@@ -800,7 +806,9 @@ private fun DetailHero(
                                     }
                                     BackdropCard(
                                         title = episodeTitle,
-                                        imageUrl = episode.stillUrl ?: item.backdropUrl,
+                                        imageUrl = episode.stillUrl?.takeUnless {
+                                            spoilers.hidesImage(EpisodeSpoilers.isUnwatched(episode.userData), episode.stillIsEpisodeStill)
+                                        } ?: item.backdropUrl,
                                         focused = focused,
                                         caption = episode.runtime.takeIf { it > 0 }?.let { it.toString() + " min" },
                                         progress = progress,

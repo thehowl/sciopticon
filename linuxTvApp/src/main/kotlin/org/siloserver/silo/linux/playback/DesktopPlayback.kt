@@ -239,7 +239,11 @@ suspend fun startDesktopPlayback(
     if (route.party != null && (version.fileId != route.party.fileId || audio != null)) {
         return DesktopPlaybackResult.Failed("The party's video file is unavailable.")
     }
-    val resolutionStart = audio?.timeline?.localTimeFor(position, audio.track) ?: position
+    val resolutionStart = audio?.timeline?.localTimeFor(position, audio.track)
+        ?: org.siloserver.silo.model.playback.applyResumeRewind(
+            position, isExplicitOverride = route.party != null || route.startPosition == 0.0,
+            rewindSeconds = appState.viewing.rewind.toDouble(),
+        )
     val caps = desktopCodecCapabilities()
     val context = desktopPlaybackContext(caps)
     val request = PlaybackStartRequestV3(

@@ -1,0 +1,130 @@
+package org.siloserver.silo.linux.app
+
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import org.siloserver.silo.domain.player.IntroSkipMode
+import org.siloserver.silo.model.playback.DefaultResumeRewindSeconds
+import org.siloserver.silo.model.settings.EffectiveSettingValue
+import org.siloserver.silo.model.settings.EpisodeSpoilerPrefs
+import org.siloserver.silo.model.settings.EpisodeSpoilers
+import org.siloserver.silo.model.settings.PlaybackSettingsKeys as Keys
+import org.siloserver.silo.model.settings.SettingKeys
+import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.repository.SettingsRepository
+
+internal val LocalSpoilers = compositionLocalOf { EpisodeSpoilerPrefs.NONE }
+
+/** The server resolves profile/device precedence. Keep a separate local rewind time per viewer. */
+internal class ViewingSettings(private val app: SiloAppState, private val repo: SettingsRepository) {
+    private val keys = listOf(Keys.IntroSkipMode, Keys.AutoSkipCredits, Keys.AutoPlayNext, Keys.NextUpPromptSeconds) +
+        EpisodeSpoilers.KEYS
+    private var values by mutableStateOf(emptyMap<String, EffectiveSettingValue>())
+    private var operation: Job? = null
+    private var rewindKey = ""
+    private var autoplayKey = ""
+    private var localAutoplay by mutableStateOf(false)
+    var rewind by mutableStateOf(DefaultResumeRewindSeconds.toInt())
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+
+    private fun value(key: String) = (values[key]?.value as? JsonPrimitive)?.contentOrNull
+    fun supports(key: String) = key in values
+    val intro get() = IntroSkipMode.fromWire(value(Keys.IntroSkipMode)) ?: IntroSkipMode.Default
+    val skipCredits get() = value(Keys.AutoSkipCredits).toBoolean()
+    val nextPrompt get() = value(Keys.NextUpPromptSeconds)?.toIntOrNull()?.coerceIn(0, 120) ?: 30
+    // Keep an untouched Sciopticon installation opt-in. Honor an explicit server preference.
+    val autoplay get() = if (values[Keys.AutoPlayNext]?.scope == null) localAutoplay
+        else value(Keys.AutoPlayNext).toBoolean()
+    // Keep unrevealed stills off screen until this profile's first read finishes.
+    val spoilers get() = if (values.isEmpty() && (busy || error != null)) EpisodeSpoilerPrefs(true, true) else EpisodeSpoilerPrefs(
+        hideImages = value(SettingKeys.CATALOG_HIDE_UNWATCHED_EPISODE_IMAGES).toBoolean(),
+        hideOverviews = value(SettingKeys.CATALOG_HIDE_UNWATCHED_EPISODE_OVERVIEWS).toBoolean(),
+    )
+
+    fun clear() {
+        operation?.cancel()
+        operation = null
+        values = emptyMap()
+        localAutoplay = false
+        error = null
+        busy = false
+    }
+
+    fun load() {
+        clear()
+        val entry = app.serverRegistry.activeEntry.value ?: return
+        val profile = app.activeProfile ?: return
+        rewindKey = "rewind:${entry.id}:${entry.accountId}:${profile.id}"
+        rewind = app.preferences.getInt(rewindKey, DefaultResumeRewindSeconds.toInt()).coerceIn(0, 30)
+        autoplayKey = "autoplay:${entry.id}:${profile.id}"
+        localAutoplay = app.preferences.getBoolean(autoplayKey)
+        refresh()
+    }
+
+    fun setAutoplay(on: Boolean) {
+        if (supports(Keys.AutoPlayNext)) save(Keys.AutoPlayNext, JsonPrimitive(on))
+        else if (!busy) {
+            localAutoplay = on
+            app.preferences.edit().putBoolean(autoplayKey, on).apply()
+            app.trace("autoplay:$on")
+        }
+    }
+
+    fun saveRewind(seconds: Int) {
+        rewind = seconds
+        app.preferences.edit().putInt(rewindKey, seconds).apply()
+        app.trace("resume-rewind:$seconds")
+    }
+
+    fun refresh() = resolve(null, null)
+    fun save(key: String, value: JsonPrimitive?) = resolve(key, value)
+
+    private fun resolve(key: String?, value: JsonPrimitive?) {
+        if (busy) return
+        busy = true
+        error = null
+        operation = app.scope.launch {
+            try {
+                val owner = app.tokenManager.snapshotCurrentScope()
+                if (owner?.profileId == null) {
+                    error = "Choose a profile to change viewing preferences."
+                    return@launch
+                }
+                if (key != null) {
+                    val result = when {
+                        key in EpisodeSpoilers.KEYS && value != null -> repo.setProfileValue(key, value, owner)
+                        value != null -> repo.setProfileDeviceValue(key, value, owner)
+                        else -> repo.clearProfileDeviceValue(key, owner)
+                    }
+                    if (!isActive) return@launch
+                    if (result !is ApiResult.Success) {
+                        error = result.displayError("Couldn't save this preference.")
+                        return@launch
+                    }
+                }
+                val result = repo.getEffectiveValues(keys, authority = owner)
+                if (!isActive) return@launch
+                if (result is ApiResult.Success) {
+                    values = result.data
+                    if (key == Keys.AutoPlayNext) app.trace("autoplay:$autoplay")
+                    app.trace("viewing-settings:count=${values.size}:intro=${intro.wireValue}:credits=$skipCredits" +
+                        ":next=$nextPrompt:autoplay=$autoplay:images=${spoilers.hideImages}:overviews=${spoilers.hideOverviews}")
+                } else error = result.displayError("Couldn't load viewing preferences.")
+            } finally {
+                if (isActive) busy = false
+            }
+        }
+    }
+
+    fun overridden(key: String) = values[key]?.scope == "profile_device"
+}

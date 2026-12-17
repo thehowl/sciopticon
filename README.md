@@ -178,9 +178,16 @@ profile's rating. Five empty stars mean the title is unrated. Select the
 stars to edit. Left and Right adjust by half a star. Press A to save,
 B to cancel or X to clear an existing rating.
 
-Press Down to browse **Cast** below the title details. A opens the selected
-person's other titles when Silo has a linked profile. **More** lists crew,
-collections and box sets when available.
+Browse **Cast** below the title details. Select a person to see their other
+titles. **More** opens title options, including crew, box sets and **More
+like this** when Silo has suggestions. You can mark a movie, season or
+series watched or unwatched. Confirming clears the affected resume points.
+Use **Play a version** on a movie or episode to choose an edition and file.
+
+Use **My collections** in title options to create a collection, add a title
+or remove it. In **For You**, open collections from the list header. The
+options shortcut lets you rename or delete your own manual collections.
+Deleting a collection keeps the titles in your library.
 
 **Settings → Notifications** opens your profile's inbox and notification
 preferences. **Settings → Connection speed** runs a manual test of your
@@ -193,11 +200,9 @@ switch between your requests and title search. Confirm to request a title
 or cancel your own pending request. Servers that support follows also offer
 **Notify me** on other users’ requests.
 
-The bookmark and heart on a title save it to **Watchlist** and **Favorites**.
-Choose the same icon again to remove it. You can also favorite an individual
-episode in its options. **For You** includes both lists, dated **History**
-and **Discover** recommendations for the active profile. The shortcut on
-the list header opens your collections. In Calendar, use Left/Right for
+You can also favorite an individual episode in its options. **For You**
+includes Watchlist, Favorites, dated **History** and **Discover**
+recommendations for the active profile. In Calendar, use Left/Right for
 days, Up for filters, and X to jump back to today.
 
 During solo video playback, press Up → Subtitles → Find and manage subtitles.
@@ -217,9 +222,17 @@ clear that episode's resume point.
 Returning from the player focuses the episode you last played. Up Next
 offers **Play next** and **Keep watching**. When playback finishes, choose
 the next episode or replay the current one. To play successive episodes,
-enable **Play next automatically** under **Up → Playback**. This per-profile
-setting defaults off. During the five-second countdown, move focus to
-cancel automatic playback or press B to return to detail.
+enable **Play next automatically** under **Playback**. During the five-second
+countdown, move focus to cancel automatic playback.
+
+**Settings → Playback and spoilers** controls intro prompts, automatic
+credits skipping, autoplay, when Up Next appears, and resume rewind.
+Playback overrides apply to this profile on this device. Autoplay stays
+off unless enabled here or by a saved profile preference. Automatic skips
+offer a timed undo. Watch Party keeps skips under room control. Solo video
+resumes seven seconds earlier by default once you’ve watched at least
+30 seconds. Hide images and descriptions for unstarted episodes across
+the profile on compatible servers.
 
 ## Build
 

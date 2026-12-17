@@ -182,7 +182,14 @@ internal fun PlaybackOptions(
             if (chapters.isNotEmpty()) add(Choice("Chapters", detail = chapters.size.toString()) { open("Chapters", currentChapter) })
             add(Choice("Media info") { open("Media info") })
             if (session.episode != null && remote != null) {
-                add(Choice("Play next automatically: " + if (autoplay) "On" else "Off") { onAutoplay(!autoplay) })
+                val detail = when {
+                    app.viewing.busy -> "Saving…"
+                    app.viewing.error != null -> "Check playback settings"
+                    else -> null
+                }
+                add(Choice("Play next automatically: " + if (autoplay) "On" else "Off", detail = detail) {
+                    onAutoplay(!autoplay)
+                })
             }
             add(Choice("Return to video", choose = onDismiss))
         }

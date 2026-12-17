@@ -20,6 +20,11 @@ import org.siloserver.silo.model.server.buildAccountGroups
 
 @Composable
 fun SettingsScreen(appState: SiloAppState) {
+    var viewing by remember { mutableStateOf(false) }
+    if (viewing) {
+        ViewingOptions(appState) { viewing = false }
+        return
+    }
     val profile = appState.activeProfile
     val server = appState.serverRegistry.activeEntry.value
     val actions = listOf(
@@ -32,6 +37,7 @@ fun SettingsScreen(appState: SiloAppState) {
         TvOption("Connection speed") { appState.navigate(AppRoute.Connection) },
         TvOption("Experimental") { appState.navigate(AppRoute.Experimental) },
         TvOption("Accounts and servers") { appState.navigate(AppRoute.Accounts) },
+        TvOption("Playback and spoilers") { viewing = true },
         TvOption("Sign out") { appState.signOut() },
         TvOption("Back") { appState.back() },
     )

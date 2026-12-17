@@ -160,6 +160,7 @@ class SiloAppState(
     initialServerUrl: String? = System.getenv("SILO_SERVER_URL")?.trim()?.takeIf { it.isNotBlank() },
 ) {
     val preferences: org.siloserver.silo.network.DesktopPreferences = koin.get()
+    internal val viewing = ViewingSettings(this, koin.get())
     val cleartextConsent: DesktopCleartextConsent = koin.get()
     val authRepository: AuthRepository = koin.get()
     val externalSignIn: ExternalSignInRepository = koin.get()
@@ -501,6 +502,7 @@ class SiloAppState(
         backStack.clear()
         route = AppRoute.Shell
         trace("shell:entered:" + tab.name)
+        viewing.load()
         parties.refresh()
         registerHomeViewIfNeeded()
         scope.launch {
@@ -638,6 +640,7 @@ class SiloAppState(
         profilesJob?.cancel()
         pendingPinProfile = null
         requestsFeature.reset()
+        viewing.clear()
         parties.reset()
         homeViewModel?.viewModelScope?.cancel()
         homeViewModel = null

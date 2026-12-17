@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 import org.koin.core.context.startKoin
 import org.siloserver.silo.di.sharedModules
 import org.siloserver.silo.linux.app.AppRoute
+import org.siloserver.silo.linux.app.LocalSpoilers
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.cast.rememberVideoRemote
 import org.siloserver.silo.linux.input.GamepadReader
@@ -168,6 +169,7 @@ fun main() {
                 val scale = minOf(maxWidth.value / 1280f, maxHeight.value / 720f).coerceAtLeast(0.5f)
                 CompositionLocalProvider(
                     LocalTvInputRegistry provides inputRegistry,
+                    LocalSpoilers provides appState.viewing.spoilers,
                     LocalDensity provides Density(density.density * scale, density.fontScale),
                 ) {
                     SiloLinuxTheme {

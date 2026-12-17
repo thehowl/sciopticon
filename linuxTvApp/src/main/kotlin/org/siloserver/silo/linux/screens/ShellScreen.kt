@@ -58,6 +58,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import org.siloserver.silo.linux.app.AppRoute
+import org.siloserver.silo.linux.app.LocalSpoilers
 import org.siloserver.silo.linux.app.LibraryFilter
 import org.siloserver.silo.linux.app.ShellTab
 import org.siloserver.silo.linux.app.SiloAppState
@@ -84,6 +85,7 @@ import org.siloserver.silo.model.catalog.CatalogResponse
 import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.section.SectionItem
+import org.siloserver.silo.model.settings.EpisodeSpoilers
 import org.siloserver.silo.model.section.cappedForRow
 import org.siloserver.silo.model.section.offersExploreAll
 import org.siloserver.silo.network.ApiResult
@@ -604,7 +606,10 @@ private fun HomeSelection(section: ResolvedSection, column: Int) {
         if (item?.userState?.played == true) add("Watched")
         if (collection != null) add("${collection.itemCount} titles")
     }.joinToString("    ·    ")
-    val backdrop = item?.backdropUrl ?: item?.seriesBackdropUrl
+    val spoilers = LocalSpoilers.current
+    val unwatched = item != null && item.type == "episode" && EpisodeSpoilers.isUnwatched(item)
+    val backdrop = item?.backdropUrl?.takeUnless { spoilers.hidesImage(unwatched, item.backdropIsEpisodeStill) }
+        ?: item?.seriesBackdropUrl
     var art by remember { mutableStateOf(backdrop) }
     // Skip artwork requests for titles passed over while holding the stick.
     LaunchedEffect(backdrop) {
@@ -632,7 +637,7 @@ private fun HomeSelection(section: ResolvedSection, column: Int) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.bodyMedium,
                 color = TvColors.SecondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            item?.overview?.takeIf { it.isNotBlank() }?.let {
+            item?.overview?.takeIf { it.isNotBlank() && !spoilers.hidesOverview(unwatched) }?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = TvColors.SecondaryText,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -761,7 +766,7 @@ private fun HomeRow(
                 if (progressRow) {
                     BackdropCard(
                         title = item.title,
-                        imageUrl = item.backdropUrl ?: item.seriesBackdropUrl ?: item.posterUrl ?: item.seriesPosterUrl,
+                        imageUrl = item.artwork(wide = true),
                         focused = focused,
                         caption = item.caption(),
                         progress = progress,
@@ -775,7 +780,7 @@ private fun HomeRow(
                 } else {
                     PosterCard(
                         title = item.title,
-                        imageUrl = item.posterUrl ?: item.seriesPosterUrl ?: item.backdropUrl ?: item.seriesBackdropUrl,
+                        imageUrl = item.artwork(),
                         focused = focused,
                         caption = item.caption(),
                         progress = progress,
@@ -835,7 +840,7 @@ private fun DiscoverRows(
                 LazyRow(state = cards, horizontalArrangement = Arrangement.spacedBy(18.dp),
                     contentPadding = PaddingValues(horizontal = 9.dp, vertical = 11.dp)) {
                     itemsIndexed(section.items) { j, item ->
-                        PosterCard(item.title, item.posterUrl ?: item.seriesPosterUrl ?: item.backdropUrl,
+                        PosterCard(item.title, item.artwork(),
                             LocalContentFocused.current && focused && i == row && j == col,
                             caption = item.caption(), progress = item.progressFraction(), badge = item.episodeBadge(),
                             onClick = { open(section, j) })
@@ -1243,7 +1248,7 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                         val focused = LocalContentFocused.current && appState.searchZone == 1 && appState.searchIndex == index
                         PosterCard(
                             title = item.title,
-                            imageUrl = item.posterUrl ?: item.seriesPosterUrl ?: item.backdropUrl,
+                            imageUrl = item.artwork(),
                             focused = focused,
                             caption = item.caption(),
                             onClick = {
@@ -1293,6 +1298,23 @@ private fun SectionItem.caption(): String? = buildList {
 private fun SectionItem.episodeBadge(): String? {
     if (type != "episode" || seasonNumber == null || episodeNumber == null) return null
     return String.format("S%02dE%02d", seasonNumber, episodeNumber)
+}
+
+@Composable
+private fun SectionItem.artwork(wide: Boolean = false): String? {
+    val prefs = LocalSpoilers.current
+    val unwatched = type == "episode" && EpisodeSpoilers.isUnwatched(this)
+    val poster = posterUrl?.takeUnless { prefs.hidesImage(unwatched, posterIsEpisodeStill) } ?: seriesPosterUrl
+    val backdrop = backdropUrl?.takeUnless { prefs.hidesImage(unwatched, backdropIsEpisodeStill) } ?: seriesBackdropUrl
+    return if (wide) backdrop ?: poster else poster ?: backdrop
+}
+
+@Composable
+internal fun BrowseItem.artwork(): String? {
+    val prefs = LocalSpoilers.current
+    return posterUrl?.takeUnless { EpisodeSpoilers.hidesBrowseArtwork(this, prefs) } ?: seriesPosterUrl
+        ?: backdropUrl?.takeUnless { EpisodeSpoilers.hidesBrowseArtwork(this, prefs, selectBackdrop = true) }
+        ?: seriesBackdropUrl
 }
 
 internal fun BrowseItem.progressFraction(): Float? {

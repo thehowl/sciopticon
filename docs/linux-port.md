@@ -148,6 +148,11 @@ Added desktop platform actuals/sources:
     for missing artwork and focus restored to the last episode played.
   - Resume and Start Over use the same progress rules as the player, including
     partially watched repeats of titles already marked watched.
+  - Title options cover similar recommendations, watched changes for an
+    entire season or series, and manual collection membership. Owned
+    collections can be created, renamed or deleted in For You. Renames
+    and deletes use the server's edit token. The version picker groups
+    files by edition and pins the chosen file through playback replans.
 - **Playback**
   - Opt-in SiloCast v2 receiver for Android Remote Control during solo video.
     It advertises via mDNS on the local network and requires local approval
@@ -192,7 +197,10 @@ Added desktop platform actuals/sources:
   - Up or Start pauses solo video and opens playback options. The quality list comes from
     the current server plan. Quality and server track changes replan the
     existing session; invalid plans and decoder errors have bounded recovery.
-    Y skips the active marker from the shared marker timeline.
+    Marker prompts use the shared skip controller with a timed undo for
+    automatic skips. The player reads device overrides and profile settings
+    through the shared settings repository. Spoiler protection uses the
+    shared episode watch-state and artwork provenance rules.
   - Both backends can shift subtitle timing locally. The solo player uses
     the shared subtitle repository for provider search, downloads to the
     server, synchronization, AI jobs and cancellation. The language picker

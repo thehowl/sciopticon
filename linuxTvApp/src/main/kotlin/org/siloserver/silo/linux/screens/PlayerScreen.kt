@@ -52,6 +52,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.jetbrains.skia.Bitmap
 import org.siloserver.silo.domain.player.MarkerKind
+import org.siloserver.silo.domain.player.NextUpPrompt
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.cast.RemotePlayer
@@ -300,8 +301,8 @@ private fun PlayerAttempt(
 
     var options by remember { mutableStateOf(false) }
     var changing by remember { mutableStateOf(false) }
-    val autoplayKey = "autoplay:${appState.serverRegistry.activeEntry.value?.id}:${appState.activeProfile?.id}"
-    var autoplay by remember { mutableStateOf(appState.preferences.getBoolean(autoplayKey)) }
+    val viewing = appState.viewing
+    val autoplay = viewing.autoplay
 
     fun closeOptions() {
         options = false
@@ -337,11 +338,11 @@ private fun PlayerAttempt(
         }
     }
 
-    val marker = activeSession?.markers?.let { timeline ->
-        MarkerKind.entries.firstNotNullOfOrNull { kind ->
-            timeline.active(kind, positionMs / 1000.0)?.let { kind to it.end }
-        }
-    }
+    val marker = skipPrompt(
+        appState, activeSession, party != null, positionMs,
+        running = isPlaying && !loading && !changing && !options && !showNext && gesture == null,
+        controlsVisible = controlsVisible && gesture == null,
+    ) { seekBy((it * 1000).toLong() - positionMs) }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -475,9 +476,18 @@ private fun PlayerAttempt(
                 previousAudio = audioId
                 val time = video.timeMs()
                 if (isPlaying) pausedSeek = false
+                val before = positionMs
                 if (time >= 0 && !loading && !pausedSeek) positionMs = (time + offsetMs).coerceAtLeast(0)
                 val length = video.lengthMs()
                 if (length > 0 && (durationMs <= 0 || !session.hls)) durationMs = length + offsetMs
+                if (next != null && isPlaying && !options && gesture == null && !showNext &&
+                    positionMs - before in 1L..1_500L && NextUpPrompt.crossesPromptPoint(
+                        before / 1000.0, positionMs / 1000.0, durationMs / 1000.0, viewing.nextPrompt,
+                    )
+                ) {
+                    showNext = true
+                    appState.trace("up-next:early")
+                }
                 if (state != previous) appState.trace("video-state:$state:position_ms=$positionMs")
                 if (!loading && time >= 0) party?.sample(session.sessionId, positionMs, durationMs, isPlaying, RoomPlayerState.Ready)
             } else if (!loading) {
@@ -577,6 +587,7 @@ private fun PlayerAttempt(
         gesture?.let { finishSeek(it.action, true) }
         when {
             action == TvAction.Back -> {
+                if (!ended && error == null && marker?.controller?.dismiss() == true) return@RegisterTimedTvInput
                 appState.trace("player-back")
                 back()
             }
@@ -597,10 +608,11 @@ private fun PlayerAttempt(
                 }
                 TvAction.Options, TvAction.Down -> {
                     if (action != TvAction.Down && marker != null) {
-                        if (binding == null) seekBy((marker.second * 1000).toLong() - positionMs)
-                        else binding.requestSeek(marker.second, when (marker.first.wire) {
-                            "intro" -> RoomTransportIntent.SkipIntro
-                            "recap" -> RoomTransportIntent.SkipRecap
+                        val target = marker.controller.select() ?: return@RegisterTimedTvInput
+                        if (binding == null) seekBy((target * 1000).toLong() - positionMs)
+                        else binding.requestSeek(target, when (marker.kind) {
+                            MarkerKind.Intro -> RoomTransportIntent.SkipIntro
+                            MarkerKind.Recap -> RoomTransportIntent.SkipRecap
                             else -> RoomTransportIntent.Seek
                         })
                         return@RegisterTimedTvInput
@@ -691,11 +703,7 @@ private fun PlayerAttempt(
                     onRefresh = {
                         replacePlan(session, session.request.qualityPreference, session.plan.selectedTracks, refresh = true)
                     },
-                    onAutoplay = {
-                        autoplay = it
-                        appState.preferences.edit().putBoolean(autoplayKey, it).apply()
-                        appState.trace("autoplay:$it")
-                    },
+                    onAutoplay = viewing::setAutoplay,
                     onChange = { quality, tracks -> replacePlan(session, quality, tracks) },
                     onDismiss = ::closeOptions,
                 )
@@ -723,7 +731,7 @@ private fun PlayerAttempt(
                 // Leave room for the timeline and transport controls when they're visible.
                 val bottom = if (controlsVisible) 160.dp else 48.dp
                 Box(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = bottom)) {
-                    HudChip("{Options} Skip ${marker.first.wire}", background = TvColors.Scrim)
+                    HudChip("{Options} ${marker.label}", background = TvColors.Scrim)
                 }
             }
         }

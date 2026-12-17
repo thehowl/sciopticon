@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Exercise real markers, device overrides, spoiler settings and resume positions."""
+import os
+import re
+import tempfile
+from pathlib import Path
+
+import test_linux_tv as rig
+from test_accounts import connect, fill
+from test_device_login import actions
+from test_linux_tv import drive, read_log, wait_log, wait_screen
+from test_server_features import api, server
+from test_titles import media, setup
+
+
+def exercise(root, base, password, headers, movie, series):
+    def detail():
+        return api(base, f"catalog/items/{movie}", headers=headers)
+
+    for file in detail()["versions"]:
+        api(base, f"markers/files/{file['file_id']}",
+            {"intro": {"start_seconds": 0, "end_seconds": 15}, "credits": {"start_seconds": 70, "end_seconds": 86}},
+            headers, method="PUT")
+    connect(base, root / "app")
+    fill("owner", password)
+    actions("Select")
+    wait_log("authenticated")
+    wait_screen(.65)
+    actions("Select")
+    wait_log("home-loaded:")
+    wait_log("viewing-settings:count=6:intro=ask:credits=false")
+    wait_screen(.55)
+    drive.tap("START", .4)
+    actions("Down Select")
+    wait_log("navigate:Settings")
+    actions("Down " * 6 + "Select")
+    wait_log("viewing-options")
+    rig.shot("playback-settings")
+    actions("Select Down Down Select")
+    wait_log("intro=always:credits=false", 5)
+    actions("Down Select")
+    wait_log("intro=always:credits=true", 5)
+    actions("Down Select")
+    wait_log("autoplay:true", 5)
+    actions("Down Select Down Select")
+    wait_log(":next=5:autoplay=true", 5)
+    actions("Down " * 4 + "Select Down Select")
+    wait_log("resume-rewind:3", 5)
+    actions("Down " * 5 + "Select")
+    wait_log("images=true:overviews=false", 5)
+    actions("Down Select")
+    wait_log("images=true:overviews=true", 5)
+    rig.shot("device-settings")
+    rig.stop_app()
+    rig.start_app(None)
+    wait_log("home-loaded:")
+    wait_log("intro=always:credits=true:next=5:autoplay=true:images=true:overviews=true")
+    wait_screen(.55)
+    print("PASS device overrides and profile spoiler settings survive relaunch")
+    drive.tap("RB", .5)
+    wait_log("library-loaded:Movies:")
+    drive.tap("X", .5)
+    wait_log("skip-prompt:intro:Skipped", 10)
+    wait_log("player-seek:position_ms=15000")
+    wait_screen(.4)
+    rig.shot("watch-intro")
+    drive.tap("Y", .5)
+    wait_log("player-seek:position_ms=0")
+    mark = len(read_log())
+    drive.tap("START", .4)
+    wait_log("video-state:PAUSED", after=mark)
+    wait_log("playback-menu:Playback:", after=mark)
+    drive.tap("B", .5)
+    wait_log("video-state:PLAYING", after=mark)
+    assert "player-seek:" not in read_log()[mark:]
+    print("PASS automatic skip offers undo, Menu pauses inside intro, undo prevents repeated skips")
+    drive.tap("X", .5)
+    wait_log("video-state:PAUSED", after=mark)
+    for _ in range(4):
+        drive.tap("RB", .35)
+    drive.tap("B", .5)
+    wait_log("acknowledged=true", after=mark)
+    wait_screen(.6)
+    saved = detail()["user_data"]["position_seconds"]
+    assert 40 <= saved <= 48, saved
+    mark = len(read_log())
+    drive.tap("X", .6)
+    log = wait_log("player-started:", 15, after=mark)
+    start = int(re.search(r"start_ms=(\d+)", log[mark:])[1])
+    assert abs(start - (saved - 3) * 1000) < 150, (start, saved)
+    print("PASS resumed video rewinds the configured three seconds")
+    for _ in range(3):
+        drive.tap("RB", .38)
+    wait_log("skip-prompt:credits:Skipped", 7, after=mark)
+    wait_log("player-seek:position_ms=86000", after=mark)
+    drive.tap("Y", .5)
+    wait_log("player-seek:position_ms=70000", after=mark)
+    print("PASS automatic credit skip stops before the post-credits scene and can be undone")
+    actions("Back")
+    drive.tap("RB", .6)
+    wait_log("library-loaded:Shows:")
+    drive.tap("X", .6)
+    wait_log("next-ready:")
+    wait_log("player-started:", after=read_log().rindex("open-player:"))
+    wait_screen(.5)
+    mark = len(read_log())
+    drive.tap("X", .5)
+    wait_log("video-state:PAUSED", after=mark)
+    for _ in range(8):
+        drive.tap("RB", .35)
+    target = int(re.findall(r"player-seek:position_ms=(\d+)", read_log()[mark:])[-1])
+    assert 80000 <= target < 84500, target
+    assert "up-next:early" not in read_log()[mark:]
+    drive.tap("X", .4)
+    wait_log("up-next:early", 10)
+    wait_screen(.4)
+    rig.shot("up-next-early")
+    print("PASS early Up Next appears at the configured point")
+    mark = len(read_log())
+    actions("Back Back")
+    wait_log("back:Shell", after=mark)
+    drive.tap("START", .4)
+    actions("Down Select")
+    wait_log("navigate:Settings", after=mark)
+    actions("Down " * 6 + "Select")
+    wait_log("viewing-options", after=mark)
+    actions("Select Down Down Down Select")
+    wait_log("intro=ask:credits=true", after=mark)
+    actions("Back Back")
+    print("PASS removing an intro override restores the profile default")
+
+    def change_profile(selection, name, prefs):
+        mark = len(read_log())
+        drive.tap("START", .35)
+        actions("Select")
+        wait_log("navigate:Profiles", after=mark)
+        wait_screen(.65)
+        actions(selection)
+        wait_log("profile-selected:" + name, after=mark)
+        wait_log("home-loaded:", after=mark)
+        wait_log(prefs, after=mark)
+        wait_screen(.5)
+
+    api(base, "profiles", {"name": "Viewer"}, headers)
+    change_profile("Right Select", "Viewer", "credits=false:next=30:autoplay=false:images=false:overviews=false")
+    change_profile("Select", "Test", "credits=true:next=5:autoplay=true:images=true:overviews=true")
+    print("PASS switching profiles isolates device preferences and spoiler settings")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Run with Python assertions enabled")
+    rig.STATE.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=rig.STATE) as folder:
+        root = Path(folder).resolve()
+        os.environ["DBUS_SESSION_BUS_ADDRESS"] = rig.NO_BUS
+        media(root / "media")
+        with server(root / "media") as base:
+            try:
+                exercise(root, base, *setup(base))
+            finally:
+                rig.stop_app()
