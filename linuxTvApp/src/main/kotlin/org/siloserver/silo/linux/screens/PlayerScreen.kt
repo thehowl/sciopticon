@@ -636,7 +636,11 @@ private fun PlayerAttempt(
                 PlayerHud(session, globalMs, audio?.durationMs ?: durationMs, isPlaying, next != null, ::togglePlayback, ::seekBy)
             }
             if (marker != null && !ended && !changing && !showNext && !options) {
-                Box(Modifier.align(Alignment.CenterEnd).padding(48.dp)) { HudChip("Y   Skip ${marker.first.wire}") }
+                // Leave room for the timeline and transport controls when they're visible.
+                val bottom = if (controlsVisible) 160.dp else 48.dp
+                Box(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = bottom)) {
+                    HudChip("Y   Skip ${marker.first.wire}", background = TvColors.Scrim)
+                }
             }
         }
     }
@@ -920,11 +924,11 @@ private fun TransportButton(icon: MediaGlyph, description: String, primary: Bool
 }
 
 @Composable
-private fun HudChip(label: String) {
+private fun HudChip(label: String, background: Color = TvColors.SelectedContainer) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(TvColors.SelectedContainer)
+            .background(background)
             .padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
         Text(label, color = TvColors.OnSurface, style = MaterialTheme.typography.labelLarge)
