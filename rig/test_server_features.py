@@ -52,7 +52,7 @@ def server(root):
     image = os.environ.get("SILO_RIG_IMAGE", "ghcr.io/silo-server/silo-server:latest")
     cpus = ",".join(map(str, sorted(os.sched_getaffinity(0))))
     command = ["docker", "run", "--pull=never", "--rm", "-d", "--cpus=1", "--cpuset-cpus", cpus,
-               "--tmpfs", "/config:size=1g",
+               "--memory=1536m", "--memory-swap=1536m", "--tmpfs", "/config:size=1g",
                "--tmpfs", "/tmp/silo-transcode:size=512m", "-v", f"{root}:/mnt/media:ro",
                "-p", "127.0.0.1::8080", "-e", "SECRET_KEY", "-e", "ENABLE_REDIS=true",
                "-e", "PORT=8080", "-e", f"PUID={os.getuid()}", "-e", f"PGID={os.getgid()}", image]
