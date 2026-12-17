@@ -34,6 +34,7 @@ import org.siloserver.silo.network.api.PersonalDataApi
 import org.siloserver.silo.network.apiv2.PlaybackV2Api
 import org.siloserver.silo.repository.NotificationsRepository
 import org.siloserver.silo.network.ServerRegistry
+import org.siloserver.silo.repository.ServerIdentityRepository
 import org.siloserver.silo.network.TokenManager
 import org.siloserver.silo.network.requiresApproval
 import org.siloserver.silo.network.apiv2.CatalogContinuationV2
@@ -167,6 +168,7 @@ class SiloAppState(
     val sectionRepository: SectionRepository = koin.get()
     val mediaActions: MediaActionsCoordinator = koin.get()
     val serverRegistry: ServerRegistry = koin.get()
+    val serverIdentity: ServerIdentityRepository = koin.get()
     val tokenManager: TokenManager = koin.get()
     val playbackRepository: PlaybackRepository = koin.get()
     val playbackApi: PlaybackV2Api = koin.get()

@@ -97,6 +97,7 @@ class MpvVideoEngine(window: Window) : VideoEngine {
 
     private var audioOnly = false
     override fun setRate(rate: Float) { command("set", "speed", rate) }
+    override fun setVolume(volume: Double) { command("set", "volume", volume * 100) }
 
     override fun play(url: String, startSeconds: Double, audioOnly: Boolean, startPaused: Boolean): Boolean {
         this.audioOnly = audioOnly

@@ -1,0 +1,114 @@
+package org.siloserver.silo.linux.cast
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import org.siloserver.silo.cast.SiloCastFeature
+import org.siloserver.silo.cast.SiloCastHello
+import org.siloserver.silo.cast.SiloCastPeerRole
+import org.siloserver.silo.cast.SiloCastProtocol
+import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.playback.VideoEngine
+import java.util.UUID
+
+internal class Phone(name: String) {
+    val name = name.filter { !it.isISOControl() && it.category != CharCategory.FORMAT }.trim().take(48).ifBlank { "Phone" }
+    @Volatile var allowed: Boolean? = null
+}
+
+// Only the UI thread touches the current player or grants a connection.
+// Playback plans and episodes can change without dropping the approved phone.
+internal class VideoRemote(private val app: SiloAppState, private val key: String) {
+    var enabled by mutableStateOf(app.preferences.getBoolean(key))
+        private set
+    var status by mutableStateOf("Starting…")
+    var pending by mutableStateOf<Phone?>(null)
+        private set
+    var connected by mutableStateOf<Phone?>(null)
+        private set
+    var player: RemotePlayer? = null
+    var available by mutableStateOf(false)
+    var volume = 1.0
+    var muted = false
+    var speed = 1.0
+
+    fun restore(engine: VideoEngine) {
+        if (volume != 1.0 || muted) engine.setVolume(if (muted) 0.0 else volume)
+        if (speed != 1.0) engine.setRate(speed.toFloat())
+    }
+
+    fun trace(event: String) = app.trace("remote:$event")
+
+    fun toggle() {
+        enabled = !enabled
+        app.preferences.edit().putBoolean(key, enabled).apply()
+        if (!enabled) {
+            connected?.allowed = false
+            pending?.allowed = false
+            connected = null
+            pending = null
+        }
+        status = "Starting…"
+        trace("enabled:$enabled")
+    }
+
+    fun request(phone: Phone) {
+        if (!enabled || !available || pending === phone) return
+        pending = phone
+        trace("request")
+    }
+
+    fun answer(phone: Phone, allow: Boolean) {
+        if (!available || pending !== phone) return
+        pending = null
+        phone.allowed = allow
+        if (allow) connected = phone
+        trace("approved:$allow")
+    }
+
+    fun disconnected(phone: Phone?) {
+        if (phone == null) return
+        if (pending === phone) pending = null
+        if (connected === phone) connected = null
+        trace("disconnected")
+    }
+}
+
+@Composable
+internal fun rememberVideoRemote(app: SiloAppState): VideoRemote? {
+    val server by app.serverRegistry.activeEntry.collectAsState()
+    val entry = server ?: return null
+    val profile = app.activeProfile ?: return null
+    val key = "remote:${entry.id}:${entry.accountId}:${profile.id}"
+    val remote = remember(key) { VideoRemote(app, key) }
+    if (remote.enabled && remote.available) {
+        LaunchedEffect(remote) {
+            try {
+                val id = app.preferences.getString("cast_device_id") ?: UUID.randomUUID().toString().also {
+                    app.preferences.edit().putString("cast_device_id", it).apply()
+                }
+                val hello = SiloCastHello(
+                    role = SiloCastPeerRole.Tv,
+                    deviceName = "Sciopticon",
+                    deviceId = id,
+                    serverId = entry.id,
+                    serverIdentity = app.serverIdentity.identityOf(entry),
+                    supportedVersions = SiloCastProtocol.supportedVersions,
+                    features = listOf(SiloCastFeature.CloseReason, SiloCastFeature.Presence),
+                )
+                listenForPhone(remote, hello)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                remote.status = "Unavailable"
+                remote.trace("unavailable:${error.javaClass.simpleName}")
+            }
+        }
+    }
+    return remote
+}

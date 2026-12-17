@@ -70,6 +70,26 @@ an overlay has taken input focus. Select a field with A, then type or paste
 using Steam's keyboard (Steam + X) or a physical keyboard. Press Enter or
 A to accept, or Esc or B to cancel. Y also accepts the text.
 
+## Control video from Silo for Android
+
+Open **Playback → Remote Control** while watching a movie or episode.
+On the same Wi-Fi and Silo server, open **Remote Control** in the Android
+app and choose **Sciopticon**. On the Deck, select **Allow** only if you
+just made the request. Each connection needs your approval. SiloCast's
+shared TLS key cannot identify an individual phone.
+
+The phone can pause, resume, seek, change volume, mute, adjust speed,
+choose tracks and quality, adjust subtitle timing, play the next episode
+or stop the video. Closing the phone remote leaves the video playing.
+Turn off Remote Control in playback options to disconnect and stop discovery.
+
+This setting defaults to off and is saved per account and profile. While
+enabled, Sciopticon advertises the player and Silo server ID over local
+IPv4 multicast DNS during solo video playback. Permit multicast and local
+connections between the two devices. One phone can connect at a time.
+Start titles on the Deck. Account handoff, Watch Party and audiobooks are
+outside the scope of this receiver.
+
 ## Connecting and browsing
 
 For a TV, set `SILO_FULLSCREEN=1`. A bare domain uses HTTPS. Type

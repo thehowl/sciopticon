@@ -32,13 +32,13 @@ import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
 import org.siloserver.silo.linux.playback.VideoEngine
+import org.siloserver.silo.linux.playback.VideoChoices
+import org.siloserver.silo.linux.playback.TrackOption
+import org.siloserver.silo.linux.cast.VideoRemote
 import org.siloserver.silo.linux.ui.TvCardShape
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvPanelShape
-import org.siloserver.silo.model.playback.PlaybackTrackIdentityV3
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
-import org.siloserver.silo.model.playback.isUnplayableSubtitle
-import org.siloserver.silo.model.playback.playbackQualityMenu
 
 private data class Choice(
     val text: String,
@@ -52,6 +52,7 @@ internal fun PlaybackOptions(
     app: SiloAppState,
     session: DesktopPlaybackSession,
     engine: VideoEngine,
+    remote: VideoRemote?,
     autoplay: Boolean,
     positionMs: Long,
     subtitleDelayMs: Long,
@@ -64,14 +65,10 @@ internal fun PlaybackOptions(
     var page by remember { mutableStateOf("Playback") }
     var index by remember { mutableStateOf(0) }
     var parentIndex by remember { mutableStateOf(0) }
-    val tracks = session.plan.selectedTracks
-    val quality = session.request.qualityPreference
-    val audio = remember { engine.audioTracks() }
-    val subtitles = remember { engine.subtitleTracks() }
-    val qualities = remember { playbackQualityMenu(session.plan.availableQualities) }
-    val inventory = session.plan.subtitle.inventory.filterNot { it.isUnplayableSubtitle() }
-    val audioId = remember { engine.audioTrack() }
-    val subtitleId = remember { engine.subtitleTrack() }
+    val media = remember { VideoChoices(session, engine) }
+    val tracks = media.tracks
+    val quality = media.quality
+    val qualities = media.qualities
     fun open(name: String) {
         parentIndex = index
         index = 0
@@ -83,14 +80,13 @@ internal fun PlaybackOptions(
             index = parentIndex
         }
     }
-    fun selectAudio(id: Int) {
-        engine.selectAudio(id)
-        onDismiss()
+    fun choose(selection: SelectedPlaybackTracksV3?) {
+        if (selection == null) onDismiss() else onChange(quality, selection)
     }
-    fun selectSubtitle(id: Int) {
-        engine.selectSubtitle(id)
-        app.trace("player-subtitle:id=$id")
-        onDismiss()
+    fun selectSubtitle(track: TrackOption?) {
+        val selection = media.selectSubtitle(track)
+        if (selection == null) app.trace("player-subtitle:id=${track?.id ?: -1}")
+        choose(selection)
     }
     var tools by remember { mutableStateOf(false) }
     if (tools) {
@@ -99,46 +95,17 @@ internal fun PlaybackOptions(
     }
     val choices = when (page) {
         "Audio" -> buildList {
-            add(Choice("Off", audioId < 0) { selectAudio(-1) })
-            val source = session.version.audioTracks.orEmpty()
-            if (source.size > audio.size && source.size > 1) {
-                val file = session.plan.effectiveMediaFileId ?: session.version.fileId
-                source.forEachIndexed { i, track ->
-                    val label = listOfNotNull(track.title, track.language, track.codec, track.channelLayout).joinToString(" · ")
-                    add(Choice(label.ifBlank { "Track ${i + 1}" }, tracks.audio?.index == i && audioId >= 0) {
-                        onChange(quality, tracks.copy(audio = PlaybackTrackIdentityV3("file:$file:audio:$i", i)))
-                    })
-                }
-            } else {
-                audio.forEach { track -> add(Choice(track.label, audioId == track.id) { selectAudio(track.id) }) }
+            add(Choice("Off", media.audioId == null) { choose(media.selectAudio(null)) })
+            media.audio.forEach { track ->
+                add(Choice(track.title, track.id == media.audioId) { choose(media.selectAudio(track)) })
             }
         }
         "Subtitles" -> buildList {
-            add(Choice("Off", subtitleId < 0 && tracks.subtitle == null) {
-                if (tracks.subtitle == null) selectSubtitle(-1) else onChange(quality, tracks.copy(subtitle = null))
-            })
-            if (inventory.isEmpty()) {
-                subtitles.forEach { track ->
-                    add(Choice(track.label, subtitleId == track.id) { selectSubtitle(track.id) })
-                }
-            } else {
-                inventory.forEach { item ->
-                    val title = item.label?.takeIf { it.isNotBlank() } ?: item.language?.takeIf { it.isNotBlank() }
-                        ?: "Track ${item.combinedIndex + 1}"
-                    val codec = when (item.codec) {
-                        "hdmv_pgs_subtitle" -> "PGS"
-                        "dvd_subtitle" -> "VobSub"
-                        else -> item.codec?.uppercase()
-                    }
-                    val detail = listOfNotNull(item.language, codec, "Forced".takeIf { item.forced })
-                        .filter { it.isNotBlank() && it != title }.joinToString(" · ")
-                    add(Choice(title, item.trackId == tracks.subtitle?.id, detail) {
-                        val selected = PlaybackTrackIdentityV3(item.trackId, item.combinedIndex)
-                        onChange(quality, tracks.copy(subtitle = selected))
-                    })
-                }
+            add(Choice("Off", media.subtitleId == null) { selectSubtitle(null) })
+            media.subtitles.forEach { track ->
+                add(Choice(track.title, track.id == media.subtitleId, track.detail) { selectSubtitle(track) })
             }
-            if (subtitleId >= 0 || tracks.subtitle != null && session.plan.subtitle.artifact != null) {
+            if (media.canDelay) {
                 add(Choice("Delay: $subtitleDelayMs ms    ·    Earlier") { onDelay((subtitleDelayMs - 100).coerceAtLeast(-60000)) })
                 add(Choice("Later (+100 ms)") { onDelay((subtitleDelayMs + 100).coerceAtMost(60000)) })
                 add(Choice("Reset delay") { onDelay(0) })
@@ -155,6 +122,14 @@ internal fun PlaybackOptions(
             add(Choice("Audio") { open("Audio") })
             add(Choice("Subtitles") { open("Subtitles") })
             if (qualities.isNotEmpty()) add(Choice("Quality") { open("Quality") })
+            if (remote != null) {
+                val status = when {
+                    !remote.enabled -> "Off"
+                    remote.connected != null -> "Disconnect"
+                    else -> remote.status
+                }
+                add(Choice("Remote Control", detail = status) { remote.toggle() })
+            }
             if (session.episode != null && session.request.allowAlternateVersions != false) {
                 add(Choice("Play next automatically: " + if (autoplay) "On" else "Off") { onAutoplay(!autoplay) })
             }
@@ -164,7 +139,7 @@ internal fun PlaybackOptions(
     val list = rememberLazyListState()
     LaunchedEffect(page, index) { list.scrollToItem((index - 2).coerceAtLeast(0)) }
     LaunchedEffect(page) {
-        app.trace("playback-menu:$page:items=${choices.size}:audio=${audio.size}:subtitles=${inventory.size}:qualities=${qualities.size}")
+        app.trace("playback-menu:$page:items=${choices.size}:audio=${media.decodedAudio.size}:subtitles=${media.inventory.size}:qualities=${qualities.size}")
     }
     RegisterTvInput(priority = 10) { action ->
         when (action) {
@@ -206,6 +181,15 @@ internal fun PlaybackOptions(
                         }
                     }
                 }
+            }
+            if (remote != null && page == "Playback" && choices[index].text == "Remote Control") {
+                val help = when {
+                    !remote.enabled -> "Let a phone on this network request control of this video."
+                    remote.connected != null -> "Turn off Remote Control to disconnect ${remote.connected?.name}."
+                    else -> "In Silo on your phone, open Remote Control and choose Sciopticon."
+                }
+                Text(help, modifier = Modifier.padding(horizontal = 12.dp), color = TvColors.SecondaryText,
+                    style = MaterialTheme.typography.bodyMedium)
             }
             Text("A Select   ·   B Back", modifier = Modifier.padding(horizontal = 12.dp),
                 color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)

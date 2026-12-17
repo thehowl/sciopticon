@@ -53,6 +53,8 @@ import org.jetbrains.skia.Bitmap
 import org.siloserver.silo.domain.player.MarkerKind
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.cast.RemotePlayer
+import org.siloserver.silo.linux.cast.VideoRemote
 import org.siloserver.silo.linux.input.RegisterTimedTvInput
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
@@ -66,6 +68,7 @@ import org.siloserver.silo.watchtogether.RoomPlaybackNotice
 import org.siloserver.silo.watchtogether.RoomPlayerState
 import org.siloserver.silo.watchtogether.RoomTransportIntent
 import org.siloserver.silo.linux.playback.StreamProxy
+import org.siloserver.silo.linux.playback.VideoChoices
 import org.siloserver.silo.linux.playback.absoluteUrl
 import org.siloserver.silo.linux.playback.nextEpisode
 import org.siloserver.silo.linux.playback.replan
@@ -86,7 +89,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 @Composable
-fun PlayerScreen(appState: SiloAppState, route: AppRoute.Player, playerWindow: Window?) {
+internal fun PlayerScreen(appState: SiloAppState, route: AppRoute.Player, playerWindow: Window?, remote: VideoRemote? = null) {
     var request by remember { mutableStateOf(route) }
     var attempt by remember { mutableStateOf(0) }
     var replacement by remember { mutableStateOf<DesktopPlaybackSession?>(null) }
@@ -99,7 +102,7 @@ fun PlayerScreen(appState: SiloAppState, route: AppRoute.Player, playerWindow: W
     // A replacement plan keeps its session; Replay starts a new one.
     key(attempt) {
         PlayerAttempt(
-            appState, request, replacement, paused, playerWindow.takeIf { useNative }, listening, frame,
+            appState, request, replacement, paused, playerWindow.takeIf { useNative }, listening, frame, remote,
             fallback = { session ->
                 useNative = false
                 replacement = session
@@ -129,6 +132,7 @@ private fun PlayerAttempt(
     playerWindow: Window?,
     listening: ListeningState,
     frame: Bitmap,
+    remote: VideoRemote?,
     fallback: (DesktopPlaybackSession) -> Unit,
     remount: (DesktopPlaybackSession, Boolean) -> Unit,
     restart: (AppRoute.Player, Boolean) -> Unit,
@@ -206,6 +210,7 @@ private fun PlayerAttempt(
     }
 
     fun fail(message: String) {
+        remote?.available = false
         engine?.pause()
         stopSession()
         error = message
@@ -299,7 +304,7 @@ private fun PlayerAttempt(
             when (val result = session.replan(appState, positionMs / 1000.0, quality, tracks, failure)) {
                 is DesktopPlaybackResult.Ready -> {
                     stopped = true // The replacement owns the session from here.
-                    remount(result.session, failure == null && !resumeAfterMenu)
+                    remount(result.session, failure == null && !resumeAfterMenu && !isPlaying)
                 }
                 is DesktopPlaybackResult.Failed -> {
                     changing = false
@@ -387,6 +392,7 @@ private fun PlayerAttempt(
                 return@LaunchedEffect
             }
             if (state == State.ENDED) {
+                remote?.available = false
                 isPlaying = false
                 ended = true
                 loading = false
@@ -404,6 +410,10 @@ private fun PlayerAttempt(
                 if (loading && video.ready) {
                     appState.trace("video-engine:${video.name}:decoder=${video.decoder()}")
                     loading = false
+                    if (session.audio == null) {
+                        remote?.restore(video)
+                        remote?.available = true
+                    }
                     if (session.delivery == PlaybackDelivery.ORIGINAL_HTTP) {
                         session.plan.selectedTracks.audio?.index?.let { index ->
                             video.audioTracks().getOrNull(index)?.let { video.selectAudio(it.id) }
@@ -553,6 +563,38 @@ private fun PlayerAttempt(
     }
 
     val session = activeSession
+    fun playNext(episode: EpisodeListItem) {
+        appState.replace(AppRoute.Player(
+            contentId = episode.contentId,
+            libraryId = route.libraryId,
+            startPosition = 0.0,
+            titleHint = session?.title,
+        ))
+    }
+    fun setDelay(delta: Long) {
+        if (session == null || engine == null) return
+        val origin = session.plan.subtitle.artifact?.let {
+            (it.timingOriginSeconds * 1000).toLong() - (session.timeline.timelineOffsetSeconds * 1000).toLong()
+        } ?: 0L
+        subtitleDelayMs = delta
+        engine.setSubtitleDelay(origin + delta)
+        appState.trace("subtitle-delay:ms=$delta")
+    }
+    if (remote != null && remote.enabled && session != null && session.audio == null &&
+        engine != null && !loading && !ended && error == null
+    ) {
+        DisposableEffect(remote, session) {
+            remote.player = RemotePlayer(
+                remote, engine, VideoChoices(session, engine),
+                isPlaying = { isPlaying }, busy = { options || stopped }, changing = { changing },
+                positionMs = { positionMs }, durationMs = { durationMs }, delayMs = { subtitleDelayMs },
+                next = { next }, toggle = ::togglePlayback,
+                seek = { seekBy(it - positionMs) }, stop = ::back, playNext = ::playNext, delay = ::setDelay,
+                replan = { quality, tracks -> replacePlan(session, quality, tracks) },
+            )
+            onDispose { remote.player = null }
+        }
+    }
     PlayerLayer(playerWindow?.takeIf { engine is MpvVideoEngine }) {
         val audio = session?.audio
         val globalMs = positionMs + (audio?.offsetMs ?: 0L)
@@ -592,16 +634,8 @@ private fun PlayerAttempt(
                 AudioOptions(appState, session, globalMs, listening, { seekBy(it - globalMs) }, ::closeOptions)
             } else if (options && engine != null && !ended) {
                 PlaybackOptions(
-                    appState, session, engine, autoplay, positionMs, subtitleDelayMs,
-                    onDelay = { delta ->
-                        val artifact = session.plan.subtitle.artifact
-                        val origin = artifact?.let {
-                            (it.timingOriginSeconds * 1000).toLong() - (session.timeline.timelineOffsetSeconds * 1000).toLong()
-                        } ?: 0L
-                        subtitleDelayMs = delta
-                        engine.setSubtitleDelay(origin + delta)
-                        appState.trace("subtitle-delay:ms=$delta")
-                    },
+                    appState, session, engine, remote, autoplay, positionMs, subtitleDelayMs,
+                    onDelay = ::setDelay,
                     onRefresh = {
                         replacePlan(session, session.request.qualityPreference, session.plan.selectedTracks, refresh = true)
                     },
@@ -619,14 +653,7 @@ private fun PlayerAttempt(
                     ended = ended,
                     autoplay = autoplay,
                     next = next,
-                    onNext = { episode ->
-                        appState.replace(AppRoute.Player(
-                            contentId = episode.contentId,
-                            libraryId = route.libraryId,
-                            startPosition = 0.0,
-                            titleHint = session.title,
-                        ))
-                    },
+                    onNext = ::playNext,
                     onReplay = {
                         restart(AppRoute.Player(session.contentId, route.libraryId, route.fileId, 0.0, session.title), false)
                     },
@@ -646,6 +673,12 @@ private fun PlayerAttempt(
                 Box(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = bottom)) {
                     HudChip("Y   Skip ${marker.first.wire}", background = TvColors.Scrim)
                 }
+            }
+        }
+        remote?.pending?.let { phone ->
+            RemoteApproval(phone) { allow ->
+                remote.answer(phone, allow)
+                if (allow && options) closeOptions()
             }
         }
     }

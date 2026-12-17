@@ -143,6 +143,10 @@ Added desktop platform actuals/sources:
   - Resume and Start Over use the same progress rules as the player, including
     partially watched repeats of titles already marked watched.
 - **Playback**
+  - Opt-in SiloCast v2 receiver for Android Remote Control during solo video.
+    It advertises via mDNS on the local network and requires local approval
+    before sharing playback state or accepting commands. An approved phone
+    stays attached through track and quality changes and the next episode.
   - Starts real Silo playback protocol v3 sessions through
     `PlaybackRepository.startPlaybackV3` with server capabilities/context, then
     plays the delivered stream through a local relay.
@@ -262,7 +266,7 @@ or unconfigured. No external transcription or translation service was used.
   support vary, particularly for high-bitrate video. VLC copies frames to
   the UI, which costs CPU at high resolutions. Bandwidth tests are manual.
 - **Platform scope:** the UI is in English. The app runs through Xwayland
-  on Wayland desktops. Casting, Android launcher integration, deep links
+  on Wayland desktops. Casting new titles, Android launcher integration, deep links
   and diagnostics upload are outside the current Linux implementation.
   The TV navigation omits phone-only reading and managed offline downloads.
 - **Data:** prefer HTTPS. Approving HTTP lets network observers see

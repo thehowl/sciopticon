@@ -529,6 +529,9 @@ def main() -> int:
     drive.tap("A", .25)
     wait_log("player-subtitle:id=-1", after=mark)
     check("video-state:PLAYING" not in read_log()[mark:], "subtitle selection respects the paused state")
+    if os.getenv("SILO_RIG_REMOTE") == "1":
+        import remote
+        remote.exercise()
     mark = len(read_log())
     drive.tap("A")
     wait_log("video-state:PLAYING", 8, after=mark)

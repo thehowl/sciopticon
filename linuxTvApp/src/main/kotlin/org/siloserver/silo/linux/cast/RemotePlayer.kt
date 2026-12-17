@@ -1,0 +1,98 @@
+package org.siloserver.silo.linux.cast
+
+import org.siloserver.silo.cast.SiloCastControlCommand as Command
+import org.siloserver.silo.cast.SiloCastPlaybackState
+import org.siloserver.silo.cast.SiloCastQualityOption
+import org.siloserver.silo.cast.SiloCastTrack
+import org.siloserver.silo.linux.playback.TrackOption
+import org.siloserver.silo.linux.playback.VideoChoices
+import org.siloserver.silo.linux.playback.VideoEngine
+import org.siloserver.silo.model.catalog.EpisodeListItem
+import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
+
+private fun TrackOption.wire(kind: String) = SiloCastTrack(kind, id.toLong(), title, detail)
+
+/** Access to the active decoder is confined to the Compose UI thread. */
+internal class RemotePlayer(
+    private val remote: VideoRemote,
+    private val video: VideoEngine,
+    private val choices: VideoChoices,
+    private val isPlaying: () -> Boolean,
+    private val busy: () -> Boolean,
+    private val changing: () -> Boolean,
+    private val positionMs: () -> Long,
+    private val durationMs: () -> Long,
+    private val delayMs: () -> Long,
+    private val next: () -> EpisodeListItem?,
+    private val toggle: () -> Unit,
+    private val seek: (Long) -> Unit,
+    private val stop: () -> Unit,
+    private val playNext: (EpisodeListItem) -> Unit,
+    private val delay: (Long) -> Unit,
+    private val replan: (String, SelectedPlaybackTracksV3) -> Unit,
+) {
+    fun state() = with(choices) {
+        SiloCastPlaybackState(
+            contentId = session.contentId, sessionId = session.sessionId, title = session.title, subtitle = session.subtitle,
+            isPlaying = isPlaying(), isLoading = changing(), isBuffering = video.state() == uk.co.caprica.vlcj.player.base.State.BUFFERING,
+            currentTime = positionMs() / 1000.0, duration = durationMs() / 1000.0,
+            audioTracks = audio.map { it.wire("audio") }, subtitleTracks = subtitles.map { it.wire("subtitle") },
+            selectedAudioTrackId = audioId?.toLong(), selectedSubtitleTrackId = subtitleId?.toLong(),
+            qualityOptions = qualities.map { SiloCastQualityOption(it.id, it.name, it.bitrateLabel) },
+            activeQualityId = quality, isQualitySwitching = changing(),
+            videoGravity = "fit", supportsVideoGravity = false, hdrEnabled = false, supportsHDRToggle = false,
+            supportsSubtitleDelay = canDelay, subtitleSyncMs = delayMs().toInt(), supportsSubtitlePosition = false,
+            playbackSpeed = remote.speed, volume = remote.volume, isMuted = remote.muted,
+            hasNextEpisode = next() != null, nextEpisodeTitle = next()?.title,
+        )
+    }
+
+    fun control(command: Command): Boolean {
+        if (busy() || changing()) return false
+        when (command.name) {
+            Command.Play -> if (!isPlaying()) toggle()
+            Command.Pause -> if (isPlaying()) toggle()
+            Command.PlayPause -> toggle()
+            Command.Stop -> stop()
+            Command.Seek -> {
+                val seconds = command.seconds?.takeIf { it.isFinite() } ?: return false
+                seek((seconds * 1000).toLong().coerceAtLeast(0))
+            }
+            Command.PlayNext -> playNext(next() ?: return false)
+            Command.SetVolume -> {
+                remote.volume = command.volume?.takeIf { it in 0.0..1.0 } ?: return false
+                remote.muted = false
+                video.setVolume(remote.volume)
+            }
+            Command.SetMuted -> {
+                remote.muted = command.enabled ?: return false
+                video.setVolume(if (remote.muted) 0.0 else remote.volume)
+            }
+            Command.SetPlaybackSpeed -> {
+                remote.speed = command.speed?.takeIf { it in 0.5..2.0 } ?: return false
+                video.setRate(remote.speed.toFloat())
+            }
+            Command.SelectAudioTrack -> {
+                val track = choices.audio.find { it.id.toLong() == command.trackId } ?: return false
+                choices.selectAudio(track)?.let { replan(choices.quality, it) }
+            }
+            Command.SelectSubtitleTrack -> {
+                val track = command.trackId?.let { id ->
+                    choices.subtitles.find { it.id.toLong() == id } ?: return false
+                }
+                choices.selectSubtitle(track)?.let { replan(choices.quality, it) }
+            }
+            Command.SetSubtitleSyncMs -> {
+                if (!choices.canDelay) return false
+                delay(command.milliseconds?.takeIf { it in -60_000..60_000 }?.toLong() ?: return false)
+            }
+            Command.SetQuality -> {
+                val option = choices.qualities.find { it.id == command.value } ?: return false
+                replan(option.id, choices.tracks)
+            }
+            else -> return false
+        }
+        remote.trace("control:${command.name}")
+        return true
+    }
+}

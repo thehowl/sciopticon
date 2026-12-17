@@ -19,6 +19,7 @@ interface VideoEngine : AutoCloseable {
     fun decoder(): String
     fun play(url: String, startSeconds: Double, audioOnly: Boolean = false, startPaused: Boolean = false): Boolean
     fun setRate(rate: Float)
+    fun setVolume(volume: Double)
     fun state(): State
     fun timeMs(): Long
     fun lengthMs(): Long
@@ -134,6 +135,7 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean) : VideoEngine {
     }
 
     override fun setRate(rate: Float) { player.controls().setRate(rate) }
+    override fun setVolume(volume: Double) { player.audio().setVolume((volume * 100).toInt()) }
 
     override fun play(url: String, startSeconds: Double, audioOnly: Boolean, startPaused: Boolean): Boolean {
         this.audioOnly = audioOnly

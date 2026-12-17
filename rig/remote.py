@@ -1,0 +1,126 @@
+"""Loopback SiloCast v2 checks for the paused Test Pattern in test_linux_tv."""
+import json
+import re
+import socket
+import ssl
+import struct
+import time
+from contextlib import contextmanager
+
+from test_linux_tv import drive, read_log, shot, wait_log, wait_screen
+
+
+@contextmanager
+def phone(port):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    context.maximum_version = ssl.TLSVersion.TLSv1_2
+    context.set_ciphers("PSK-AES128-GCM-SHA256")
+    context.set_psk_client_callback(lambda hint: ("silo-cast", b"silo-cast-v1"))
+    with socket.create_connection(("127.0.0.1", port), timeout=7) as raw:
+        with context.wrap_socket(raw) as link, link.makefile("rb") as stream:
+            def send(kind, **args):
+                obj = {"v": 2, "type": kind}
+                if args:
+                    obj[kind] = args
+                data = json.dumps(obj).encode()
+                link.sendall(struct.pack("!I", len(data)) + data)
+
+            def receive(kind="state", matches=lambda s: True):
+                start = time.monotonic()
+                while time.monotonic() - start < 12:
+                    length, = struct.unpack("!I", stream.read(4))
+                    assert 0 < length <= 1024 * 1024
+                    message = json.loads(stream.read(length))
+                    if message["type"] == "ping":
+                        send("pong")
+                    else:
+                        assert message["type"] == kind, (message["type"], kind)
+                        if matches(message[kind]):
+                            return message[kind]
+                raise TimeoutError(kind)
+
+            tv = receive("hello")
+            assert tv["role"] == "tv" and tv["supportedVersions"] == [2]
+            assert tv["deviceName"] == "Sciopticon"
+            hello = dict(role="phone", deviceName="Rig Phone", deviceId="test-phone",
+                         serverId=tv["serverId"], supportedVersions=[2], features=["close_reason"])
+            yield send, receive, hello
+
+
+def exercise():
+    assert "remote:listening" not in read_log()
+
+    def remote_option():
+        mark = len(read_log())
+        drive.tap("START", .4)
+        wait_log("playback-menu:Playback:", after=mark)
+        for _ in range(3):
+            drive.action("Down")
+        drive.tap("A", .35)
+
+    remote_option()
+    log = wait_log("remote:listening:", 15)
+    port = int(re.findall(r"remote:listening:(\d+)", log)[-1])
+    shot("remote-menu")
+    for invalid in ({"serverId": "different"}, {"supportedVersions": [1]}):
+        with phone(port) as (send, receive, hello):
+            send("hello", **{**hello, **invalid})
+            assert receive("error")["code"] == "unauthorized"
+            assert receive("close")["reason"] == "unauthorized"
+    with phone(port) as (send, receive, hello):
+        mark = len(read_log())
+        send("hello", **hello)
+        wait_log("remote:request", after=mark)
+        send("control", name="play")
+        assert receive("error")["code"] == "unauthorized"
+        wait_screen(.3)
+        shot("remote-approve")
+        drive.tap("A", .35)  # default is Decline
+        assert receive("close")["reason"] == "tv_disconnected"
+        assert "player-play:" not in read_log()[mark:]
+    print("PASS wrong server, incompatible version and unapproved control rejected")
+
+    with phone(port) as (send, receive, hello):
+        mark = len(read_log())
+        send("hello", passive=True, **hello)
+        wait_screen(.3)
+        assert "remote:request" not in read_log()[mark:]
+        send("presence", passive=False)
+        wait_log("remote:request", after=mark)
+        wait_screen(.3)
+        drive.action("Right")
+        drive.tap("A", .3)
+        state = receive()
+        assert state["title"] == "Test Pattern" and not state["isPlaying"]
+        assert state["duration"] > 10 and state["audioTracks"]
+        send("control", name="pause")
+        send("control", name="seek", seconds=3.25)
+        receive(matches=lambda s: not s["isPlaying"] and abs(s["currentTime"] - 3.25) < .6)
+        for name, args, expected in [
+            ("set_volume", {"volume": .37}, {"volume": .37}),
+            ("set_muted", {"enabled": True}, {"isMuted": True}),
+            ("set_muted", {"enabled": False}, {"isMuted": False, "volume": .37}),
+            ("set_volume", {"volume": 1.0}, {"volume": 1.0}),
+            ("set_playback_speed", {"speed": 1.5}, {"playbackSpeed": 1.5}),
+            ("set_playback_speed", {"speed": 1.0}, {"playbackSpeed": 1.0}),
+        ]:
+            send("control", name=name, **args)
+            receive(matches=lambda s: expected.items() <= s.items())
+        send("control", name="play")
+        receive(matches=lambda s: s["isPlaying"])
+        wait_log("video-state:PLAYING", after=mark)
+        drive.tap("X", .5)
+        receive(matches=lambda s: not s["isPlaying"])
+        remote_option()
+        wait_log("remote:enabled:false", after=mark)
+        wait_log("remote:stopped", after=mark)
+        drive.tap("B", .35)
+        assert not socket_open(port)
+    print("PASS approved phone controls paused video, observes local input and disconnects")
+
+
+def socket_open(port):
+    with socket.socket() as test:
+        return test.connect_ex(("127.0.0.1", port)) == 0

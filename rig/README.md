@@ -156,6 +156,9 @@ and generated media are discarded when the test ends.
 
 Useful environment switches:
 
+- `SILO_RIG_REMOTE=1` runs the SiloCast phone checks on loopback during the
+  main controller suite. Requires Python 3.13+ with OpenSSL PSK support.
+  Rig sessions never advertise the receiver on your LAN.
 - `SILO_RIG_CLOSE_PLAYER=1` sends `WM_DELETE_WINDOW` during a paused movie,
   checks the stop acknowledgement and terminal journal entry, then restarts
   the app and compares the new session's resume position to the paused frame.

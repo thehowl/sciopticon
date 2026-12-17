@@ -18,6 +18,10 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.SecureRandom
 import java.util.Vector
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 // SiloCast v2 uses the same public PSK on every installation. It provides
 // transport compatibility, not permission to control a player. Always ask locally.
@@ -56,6 +60,29 @@ internal class CastTransport(private val socket: Socket) {
 
     val connected get() = tls.isConnected
 
+    // soTimeout bounds reads only. A peer that stops reading must not keep
+    // the receiver alive when playback stops or monopolize its single slot.
+    @Volatile private var writingSince = 0L
+
+    suspend fun serve(session: suspend () -> Unit) = coroutineScope {
+        val watchdog = launch {
+            try {
+                while (isActive) {
+                    delay(1_000)
+                    val start = writingSince
+                    if (start != 0L && System.nanoTime() - start > 5_000_000_000L) break
+                }
+            } finally {
+                socket.close()
+            }
+        }
+        try {
+            session()
+        } finally {
+            watchdog.cancel()
+        }
+    }
+
     fun readRecords(timeoutMs: Int) {
         socket.soTimeout = timeoutMs
         val count = try {
@@ -91,7 +118,9 @@ internal class CastTransport(private val socket: Socket) {
     private fun flush() {
         while (tls.availableOutputBytes > 0) {
             val count = tls.readOutput(buffer, 0, buffer.size)
+            writingSince = System.nanoTime()
             output.write(buffer, 0, count)
+            writingSince = 0L
         }
     }
 

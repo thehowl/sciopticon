@@ -35,6 +35,7 @@ import org.koin.core.context.startKoin
 import org.siloserver.silo.di.sharedModules
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.cast.rememberVideoRemote
 import org.siloserver.silo.linux.input.GamepadReader
 import org.siloserver.silo.linux.input.LocalTvInputRegistry
 import org.siloserver.silo.linux.input.RegisterTvInput
@@ -212,7 +213,10 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
             AppRoute.ManageProfiles -> ManageProfiles(appState)
             AppRoute.Shell -> ShellScreen(appState, onExit)
             is AppRoute.Detail -> DetailScreen(appState, route)
-            is AppRoute.Player -> key(route) { PlayerScreen(appState, route, playerWindow) }
+            is AppRoute.Player -> {
+                val remote = if (route.party == null) rememberVideoRemote(appState) else null
+                key(route) { PlayerScreen(appState, route, playerWindow, remote) }
+            }
             AppRoute.Settings -> SettingsScreen(appState)
             AppRoute.Accounts -> AccountsScreen(appState, onExit)
             AppRoute.Experimental -> ExperimentalScreen(appState)
