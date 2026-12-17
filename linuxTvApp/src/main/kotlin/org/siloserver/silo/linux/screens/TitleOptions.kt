@@ -41,6 +41,11 @@ internal fun TitleOptions(
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var versions by remember { mutableStateOf(false) }
+    var collections by remember { mutableStateOf(false) }
+    if (collections) {
+        TitleCollections(app, item.contentId, item.title, onChanged) { collections = false }
+        return
+    }
     if (versions) {
         Versions(app, item.contentId, libraryId) { versions = false }
         return
@@ -83,6 +88,7 @@ internal fun TitleOptions(
             watched(season.contentId, name, season.userData?.played)
         }
         if (item.type != "series") add(TvOption("Play a version") { versions = true })
+        if (item.type != "episode") add(TvOption("My collections") { collections = true })
         if (related.isNotEmpty()) add(TvOption("Crew and collections") {
             app.navigate(AppRoute.Links(item.title, cards = related))
         })

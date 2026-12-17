@@ -219,7 +219,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
         }
     }
     var groups by remember(contentId) { mutableStateOf(emptyList<ShelfLink>()) }
-    LaunchedEffect(item?.contentId) {
+    LaunchedEffect(item?.contentId, reload) {
         if (item?.type !in listOf("movie", "series")) return@LaunchedEffect
         val cards = mutableListOf<ShelfLink>()
         val collections = appState.catalogRepository.getItemCollections(contentId, libraryId)

@@ -208,6 +208,15 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
     }
     val index = route.focus.coerceIn(0, links.lastIndex.coerceAtLeast(0))
     LaunchedEffect(index, links.size) { if (links.isNotEmpty()) scroll.animateScrollToItem(index / 6 * 6) }
+    val personal = route.cards.isEmpty() && route.peopleQuery == null
+    var editing by remember { mutableStateOf(false) }
+    if (editing) {
+        EditCollections(app, (links.getOrNull(index)?.page as? Shelf.Collection)?.id, onDone = {
+            editing = false
+            retry++
+        }, onBack = { editing = false })
+        return
+    }
     fun select(i: Int) {
         route.focus = i
         app.navigate(links[i].page)
@@ -216,6 +225,8 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
         when {
             action == TvAction.Back -> app.back()
             action == TvAction.Select && error != null -> retry++
+            personal && !loading && error == null &&
+                (action == TvAction.Options || action == TvAction.Select && links.isEmpty()) -> editing = true
             links.isNotEmpty() -> when (action) {
                 TvAction.Select -> select(index)
                 TvAction.Left -> if (index % 6 > 0) route.focus = index - 1
@@ -229,9 +240,15 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
     Column(Modifier.fillMaxSize().padding(top = 34.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(route.title, modifier = Modifier.padding(horizontal = 54.dp), color = TvColors.OnSurface,
             style = MaterialTheme.typography.displaySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (personal && error == null && !loading) {
+            PromptText(if (links.isEmpty()) "{Select} Create a collection    ·    {Back} Back"
+                else "{Select} Open    ·    {Options} Manage collections    ·    {Back} Back",
+                color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp))
+        }
         when {
             loading -> LoadingView()
-            links.isEmpty() -> PromptText(error?.let { "$it   ·   {Select} Retry" } ?: "Nothing to show here yet.",
+            links.isEmpty() -> PromptText(error?.let { "$it   ·   {Select} Retry" }
+                ?: if (personal) "Save movies and series here from their title options." else "No matching titles.",
                 color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp))
             else -> LazyVerticalGrid(
                 columns = GridCells.Fixed(6), state = scroll,
