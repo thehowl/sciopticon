@@ -399,8 +399,9 @@ def main() -> int:
     wait_screen(.65)
     check(True, "L1 / R1 switch tabs in both directions and wrap past the profile menu")
 
-    # --- Movie playback: detect resumed rewatches, natural end and replay ---
-    drive.action("Down")
+    # The disposable server omits Continue Watching after a history reset.
+    if "home-loaded:rows=2:" not in read_log():
+        drive.action("Down")
     drive.action("Right")
     drive.tap("Y", .35)
     wait_log("home-actions:open")
@@ -518,8 +519,9 @@ def main() -> int:
     time.sleep(0.25)
     drive.action("Left")  # Search tab
     time.sleep(0.25)
+    tab_mark = len(read_log())
     drive.action("Select")
-    wait_log("[rig] tab:Search", 8)
+    wait_log("[rig] tab:Search", 8, after=tab_mark)
     wait_screen(0.6)
     drive.tap("A")  # edit search query
     wait_screen(0.5)
@@ -670,7 +672,8 @@ def main() -> int:
     check(image_mean(restored) > 0.015, "restored Home is rendered", f"mean={image_mean(restored):.4f}")
 
     # Home has two movies on the Recently Added Movies row.
-    drive.action("Down")
+    if "home-loaded:rows=2:" not in read_log():
+        drive.action("Down")
     drive.action("Right")
     drive.action("Right")
     drive.tap("A", .35)

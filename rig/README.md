@@ -131,7 +131,8 @@ a time: they share a pad.
 
 The checks expect the rig fixtures: two movies including *Test Pattern*,
 one series *Test Show* (8 seasons, 25 episodes in season 1, one in each
-subsequent season), and an existing Continue Watching row. Playback changes
+subsequent season). The suite accepts a fresh profile or a Continue Watching
+row above the movies. Playback changes
 the disposable profile's server-side history. The suite restores the initial
 watchlist and favorite choices on success. Manual app data is separate.
 
