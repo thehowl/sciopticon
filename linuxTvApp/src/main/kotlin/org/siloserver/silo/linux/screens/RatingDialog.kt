@@ -21,6 +21,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -37,7 +39,27 @@ import org.siloserver.silo.linux.ui.TvPanelShape
 import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.network.ApiResult
 
-internal fun starCount(score: Int): String = if (score % 2 == 0) "${score / 2}" else "${score / 2}.5"
+private val StarGold = Color(0xFFFFCC62)
+
+private fun starCount(score: Int): String = if (score % 2 == 0) "${score / 2}" else "${score / 2}.5"
+
+private fun starFill(score: Int, star: Int): Float = (score / 2f - (star - 1)).coerceIn(0f, 1f)
+
+@Composable
+internal fun RatingStars(score: Int?, focused: Boolean) {
+    val description = if (score == null) "Rate this title" else "Your rating: ${starCount(score)} out of 5. Change rating"
+    Row(Modifier.semantics { contentDescription = description }, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        for (star in 1..5) {
+            val fill = starFill(score ?: 0, star)
+            val tint = when {
+                focused -> TvColors.FocusedContent
+                fill > 0f -> StarGold
+                else -> TvColors.SecondaryText
+            }
+            MediaIcon(MediaGlyph.Star, tint, Modifier.size(24.dp), fill = fill)
+        }
+    }
+}
 
 @Composable
 internal fun RatingDialog(
@@ -98,8 +120,8 @@ internal fun RatingDialog(
                     val full = star * 2
                     Box(Modifier.size(58.dp)) {
                         MediaIcon(
-                            MediaGlyph.Star, Color(0xFFFFCC62), Modifier.fillMaxSize().padding(5.dp),
-                            fill = ((score - full + 2) / 2f).coerceIn(0f, 1f),
+                            MediaGlyph.Star, StarGold, Modifier.fillMaxSize().padding(5.dp),
+                            fill = starFill(score, star),
                         )
                         Row {
                             for (value in full - 1..full) {

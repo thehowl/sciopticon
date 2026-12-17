@@ -127,9 +127,10 @@ sections and collections. In Search, Y opens matching people.
 On Home, **Explore all** opens the full list at the end of a row.
 
 On a movie or series, the bookmark and heart toggle Watchlist and Favorites.
-Filled icons mean the title is already saved. Select the star to rate the title
-for this profile. Left and Right adjust the rating by half a star. Press A to
-save, B to cancel or X to clear an existing rating.
+Filled icons mean the title is already saved. The five stars show this
+profile's rating. Five empty stars mean the title is unrated. Select the
+stars to edit. Left and Right adjust by half a star. Press A to save,
+B to cancel or X to clear an existing rating.
 
 Press Down to browse **Cast** below the title details. A opens the selected
 person's other titles when Silo has a linked profile. **More** lists crew,

@@ -850,7 +850,9 @@ def main() -> int:
     original = open_rating(show_actions()[0])
     target = 7 if original != 7 else 10
     save_rating(original, target)
-    restored = open_rating(show_actions()[0])
+    count = show_actions()[0]
+    shot("13-rating-reopened")
+    restored = open_rating(count)
     check(restored == target, "personal rating survives reopening the series")
     save_rating(restored, original)
     count, watchlist, favorite = show_actions()

@@ -301,7 +301,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
         }
         if (isSeries || item?.type == "movie") {
             val score = item.userRating
-            add(DetailAction(score?.let(::starCount).orEmpty(), MediaGlyph.Star, filled = score != null,
+            add(DetailAction("", MediaGlyph.Star,
                 tooltip = if (score == null) "Rate this title" else "Change your rating") {
                 ratingOpen = true
                 appState.trace("rating-open:${score ?: 0}")
@@ -637,8 +637,12 @@ private fun DetailHero(
                                 label = action.label,
                                 focused = focused,
                                 icon = if (action.icon == null) null else { tint ->
-                                    MediaIcon(action.icon, tint, Modifier.size(24.dp), action.tooltip,
-                                        fill = if (action.filled) 1f else 0f)
+                                    if (action.icon == MediaGlyph.Star) {
+                                        RatingStars(item.userRating, focused)
+                                    } else {
+                                        MediaIcon(action.icon, tint, Modifier.size(24.dp), action.tooltip,
+                                            fill = if (action.filled) 1f else 0f)
+                                    }
                                 },
                                 onClick = { onSelectAction(index) },
                             )
