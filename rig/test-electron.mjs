@@ -212,6 +212,20 @@ try {
     "episode grid padding keeps focus rings inside",
     JSON.stringify(episodeGridStyle),
   );
+  const rawPad = await page.evaluate(async () => {
+    const state = await window.siloDeck.rawGamepad.getState();
+    return {
+      connected: Boolean(state?.connected),
+      id: state?.id ?? "",
+      chrome: Array.from(navigator.getGamepads()).filter((pad) => pad?.connected).length,
+    };
+  });
+  check(
+    results,
+    rawPad.connected && rawPad.chrome === 0,
+    "raw evdev gamepad works before Chromium enumerates it",
+    JSON.stringify(rawPad),
+  );
   await shot(page, "electron-home");
   const focusables = await page.evaluate(() => window.__siloTvNav.focusables());
   check(

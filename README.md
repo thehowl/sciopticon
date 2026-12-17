@@ -10,7 +10,7 @@ Current status:
 
 - the packaged app runs on genuine SteamOS 3.8 in Desktop Mode;
 - it also runs fullscreen under `gamescope`, the compositor Game Mode uses;
-- the browser/Electron rig passes 16 Chrome checks and 69 Electron checks;
+- the browser/Electron rig passes 16 Chrome checks and 70 Electron checks;
 - releases and the update manifest are published by Forgejo Actions on `v*`
   tags at [zxq.co/howl/sciopticon](https://zxq.co/howl/sciopticon);
 - Game Mode itself still needs Steam sign-in in the disposable VM. The app is
@@ -211,7 +211,10 @@ After the third round of feedback:
   overlay or Quick Access Menu holds input focus;
 - opening the app menu during playback pauses the video, and closing it resumes;
 - the episode grid reserves 6px of padding for focus rings and hides horizontal
-  overflow, so scrolling/focus no longer makes the scrollbar flicker.
+  overflow, so scrolling/focus no longer makes the scrollbar flicker;
+- on Linux the app reads standard controller evdev nodes directly as a
+  fallback, so a controller already connected when Electron restarts under
+  gamescope works without being disconnected and reconnected.
 
 ## Legacy Chrome path
 

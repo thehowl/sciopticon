@@ -321,6 +321,7 @@
 
       const padHeld = { start: false, a: false, b: false, up: false, down: false };
       let systemOverlayActive = false;
+      let rawGamepadState = null;
       function setSystemOverlayActive(active) {
         systemOverlayActive = Boolean(active);
         if (systemOverlayActive) {
@@ -335,10 +336,24 @@
           .then(setSystemOverlayActive)
           .catch(() => {});
       }
+      const setRawGamepadState = (state) => {
+        rawGamepadState = state?.connected ? state : null;
+      };
+      const rawBridge = window.siloDeck?.rawGamepad;
+      if (rawBridge?.onState) {
+        rawBridge.onState(setRawGamepadState);
+        void rawBridge
+          .getState?.()
+          .then(setRawGamepadState)
+          .catch(() => {});
+      }
       window.setInterval(() => {
-        const pad = Array.from(navigator.getGamepads?.() ?? []).find(
-          (candidate) => candidate?.connected,
-        );
+        const raw = rawGamepadState?.connected ? rawGamepadState : null;
+        const pad = raw
+          ? { buttons: (raw.buttons ?? []).map((pressed) => ({ pressed: Boolean(pressed) })) }
+          : Array.from(navigator.getGamepads?.() ?? []).find(
+              (candidate) => candidate?.connected,
+            );
         if (!pad || systemOverlayActive) {
           padHeld.start = padHeld.a = padHeld.b = padHeld.up = padHeld.down = false;
           return;

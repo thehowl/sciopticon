@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain, Menu, screen, shell } from "electron";
 import { dropSteamInputMethod } from "./input-method.mjs";
+import { createRawGamepadReader } from "./raw-gamepad.mjs";
 import { normalizeServerUrl } from "./server-url.mjs";
 import { createUpdater } from "./updater.mjs";
 import { execFile } from "node:child_process";
@@ -26,7 +27,9 @@ let setupWindow = null;
 let serverUrl = null;
 let navSource = null;
 let updater = null;
+let rawGamepad = null;
 let overlayActive = false;
+let overlayFocusBaseline = false;
 let overlayDisplay = null;
 let overlayProbeTimer = null;
 let overlayChecking = false;
@@ -47,6 +50,14 @@ function broadcastOverlayState() {
   for (const win of [mainWindow, setupWindow]) {
     if (win && !win.isDestroyed()) {
       win.webContents.send("sciopticon:overlay:state", overlayActive);
+    }
+  }
+}
+
+function broadcastRawGamepad(state) {
+  for (const win of [mainWindow, setupWindow]) {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send("sciopticon:raw-gamepad:state", state);
     }
   }
 }
@@ -103,7 +114,14 @@ async function checkOverlayState() {
     );
     const appId = readRootAtom(stdout, "GAMESCOPE_FOCUSED_APP");
     const gfxId = readRootAtom(stdout, "GAMESCOPE_FOCUSED_APP_GFX");
-    setOverlayActive(gfxId !== null && (appId === null || appId !== gfxId));
+    if (gfxId === null) {
+      setOverlayActive(false);
+    } else {
+      // Fail open at startup: only treat a mismatch as the overlay after the
+      // app has actually been observed as the focused gamescope app.
+      if (appId !== null && appId === gfxId) overlayFocusBaseline = true;
+      setOverlayActive(overlayFocusBaseline && (appId === null || appId !== gfxId));
+    }
   } catch {
     setOverlayActive(false);
   } finally {
@@ -340,6 +358,8 @@ if (!gotLock) {
     Menu.setApplicationMenu(null);
     updater = createUpdater();
     ipcMain.handle("sciopticon:overlay:get-state", () => overlayActive);
+    rawGamepad = createRawGamepadReader((state) => broadcastRawGamepad(state));
+    ipcMain.handle("sciopticon:raw-gamepad:get-state", () => rawGamepad.getState());
     ipcMain.handle("sciopticon:updates:get-state", () => updater.getState());
     ipcMain.handle("sciopticon:updates:check", () => updater.checkForUpdates());
     ipcMain.handle("sciopticon:updates:apply", () => updater.applyUpdate());
@@ -392,6 +412,9 @@ if (!gotLock) {
     void startOverlayProbe();
   });
 
-  app.on("will-quit", () => stopOverlayProbe());
+  app.on("will-quit", () => {
+    stopOverlayProbe();
+    rawGamepad?.stop();
+  });
   app.on("window-all-closed", () => app.quit());
 }

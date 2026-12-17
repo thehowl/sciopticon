@@ -22,4 +22,12 @@ contextBridge.exposeInMainWorld("siloDeck", {
       return () => ipcRenderer.removeListener("sciopticon:overlay:state", listener);
     },
   },
+  rawGamepad: {
+    getState: () => ipcRenderer.invoke("sciopticon:raw-gamepad:get-state"),
+    onState: (callback) => {
+      const listener = (_event, state) => callback(state);
+      ipcRenderer.on("sciopticon:raw-gamepad:state", listener);
+      return () => ipcRenderer.removeListener("sciopticon:raw-gamepad:state", listener);
+    },
+  },
 });

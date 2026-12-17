@@ -110,6 +110,7 @@
   let pointerMode = "on";
   let hoverShield = null;
   let systemOverlayActive = false;
+  let rawGamepadState = null;
 
   function cancelMenuFocusRestore() {
     if (menuFocusTimer) {
@@ -1532,9 +1533,29 @@
     updateDebug(`pad ${direction}: seek`);
   }
 
+  function rawToGamepad(raw) {
+    if (!raw?.connected) return null;
+    return {
+      id: raw.id || "raw-gamepad",
+      index: 0,
+      connected: true,
+      timestamp: raw.timestamp || Date.now(),
+      mapping: "standard",
+      buttons: (raw.buttons ?? []).map((pressed) => ({
+        pressed: Boolean(pressed),
+        touched: false,
+        value: pressed ? 1 : 0,
+      })),
+      axes: raw.axes ?? [],
+    };
+  }
+
   function gamepadTick() {
     const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
-    const pad = pads.find((candidate) => candidate && candidate.connected) ?? null;
+    const pad =
+      rawToGamepad(rawGamepadState) ??
+      pads.find((candidate) => candidate && candidate.connected) ??
+      null;
     if (!pad) {
       releaseGamepadDirection();
       releaseGamepadButtons();
@@ -1828,6 +1849,17 @@
         .then(setSystemOverlayActive)
         .catch(() => {});
     }
+    const setRawGamepadState = (state) => {
+      rawGamepadState = state?.connected ? state : null;
+    };
+    const rawBridge = window.siloDeck?.rawGamepad;
+    if (rawBridge?.onState) {
+      rawBridge.onState(setRawGamepadState);
+      void rawBridge
+        .getState?.()
+        .then(setRawGamepadState)
+        .catch(() => {});
+    }
     window[NS] = {
       get enabled() {
         return enabled;
@@ -1846,6 +1878,7 @@
           enabled: gamepadEnabled,
           connected: gamepadConnected,
           overlay: systemOverlayActive,
+          raw: Boolean(rawGamepadState?.connected),
         };
       },
     };
