@@ -458,8 +458,10 @@ def main() -> int:
     for button, tab in (("RB", "Movies"), ("LB", "Home"), ("LB", "Search"),
                         ("LB", "Calendar"), ("RB", "Search"), ("RB", "Home")):
         offset = len(read_log())
-        drive.tap(button, .35)
-        wait_log(f"[rig] tab:{tab}", after=offset)
+        drive.tap(button, .35, hold=.95 if tab == "Movies" else drive.HOLD)
+        log = wait_log(f"[rig] tab:{tab}", after=offset)
+        if tab == "Movies":
+            check(log[offset:].count("[rig] tab:") == 1, "holding R1 outside playback switches only one tab")
     wait_screen(.65)
     check(True, "L1 / R1 switch tabs in both directions and wrap past the profile menu")
 

@@ -44,16 +44,20 @@ The **0.2.7** Electron client can install the native package from its Start menu
 
 | Input | Action |
 |---|---|
-| D-pad / either stick | Move focus. Left and Right seek 10 seconds during playback. |
+| D-pad / either stick | Move focus. Left and Right seek during playback. |
 | A / Enter | Select. During playback, reveal hidden controls or toggle play/pause. |
 | X / Space | Play the Home selection or toggle playback, even with controls hidden. |
 | B / Escape | Go back or dismiss a panel. |
 | Up | Playback options: audio, subtitles, server qualities and episode autoplay. |
 | Down | Open Up Next during episode playback when a successor is available. |
 | Start / Y / M during playback | Skip the current marked intro, recap, preview or credits. Otherwise open Up Next. |
-| L1 / R1 or Page Up / Page Down | Switch main tabs, including Search. During playback, seek 10 seconds. |
+| L1 / R1 or Page Up / Page Down | Switch main tabs, including Search. Seek during playback. |
 | Y | Open options for the focused episode or Home title, library filters or matching people in Search. |
 | Start / M in the shell | Switch profile, open Settings, check for updates, sign out, or exit Sciopticon. |
+
+Tap a seek button to jump 10 seconds. Hold it for 20-second jumps. The
+step grows to 30 seconds after 1.6 seconds and a minute after 3.2 seconds.
+Release to reset.
 
 For Steam Input, use the standard **Gamepad** template. SDL2 handles mapped
 controllers, including disconnects and reconnects. Sciopticon ignores gamepad

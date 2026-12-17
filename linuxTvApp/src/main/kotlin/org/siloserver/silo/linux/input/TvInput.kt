@@ -16,6 +16,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.SwingUtilities
 import kotlin.concurrent.thread
 
+private fun nowMs() = System.nanoTime() / 1_000_000L
+
 enum class TvAction {
     Up, Down, Left, Right, Select, Back, PlayPause, SeekBack, SeekForward, Options, Menu
 }
@@ -30,14 +32,14 @@ class TvInputRegistry {
         val id: Int,
         val priority: Int,
         val textEntry: Boolean,
-        val handler: (TvAction) -> Unit,
+        val handler: (TvAction, Long) -> Unit,
     )
 
     private val lock = Any()
     private var nextId = 0
     private val entries = mutableListOf<Entry>()
 
-    fun push(priority: Int, textEntry: Boolean, handler: (TvAction) -> Unit): Int = synchronized(lock) {
+    fun push(priority: Int, textEntry: Boolean, handler: (TvAction, Long) -> Unit): Int = synchronized(lock) {
         val id = ++nextId
         entries += Entry(id, priority, textEntry, handler)
         id
@@ -53,10 +55,23 @@ class TvInputRegistry {
 
     val editingText: Boolean get() = active()?.textEntry == true
 
-    fun dispatch(action: TvAction): Boolean {
-        val entry = active() ?: return false
-        entry.handler(action)
-        return true
+    // Native key auto-repeat sends more downs until the matching key-up.
+    private val keysDown = mutableMapOf<TvAction, Long>()
+
+    fun releaseKeys() = keysDown.clear()
+
+    fun dispatchKey(action: TvAction, down: Boolean) {
+        if (!down) {
+            keysDown.remove(action)
+            return
+        }
+        val now = nowMs()
+        val start = keysDown.getOrPut(action) { now }
+        dispatch(action, now - start)
+    }
+
+    fun dispatch(action: TvAction, heldMs: Long) {
+        active()?.handler?.invoke(action, heldMs)
     }
 }
 
@@ -64,10 +79,22 @@ val LocalTvInputRegistry = compositionLocalOf<TvInputRegistry> { error("TvInputR
 
 @Composable
 fun RegisterTvInput(priority: Int = 0, textEntry: Boolean = false, handler: (TvAction) -> Unit) {
+    RegisterTimedTvInput(priority, textEntry) { action, heldMs ->
+        // Bumpers switch tabs and pages once per press outside the player.
+        if (heldMs == 0L || (action != TvAction.SeekBack && action != TvAction.SeekForward)) handler(action)
+    }
+}
+
+@Composable
+fun RegisterTimedTvInput(
+    priority: Int = 0,
+    textEntry: Boolean = false,
+    handler: (TvAction, Long) -> Unit,
+) {
     val registry = LocalTvInputRegistry.current
     val current by rememberUpdatedState(handler)
     DisposableEffect(registry, priority, textEntry) {
-        val id = registry.push(priority, textEntry) { action -> current(action) }
+        val id = registry.push(priority, textEntry) { action, heldMs -> current(action, heldMs) }
         onDispose { registry.remove(id) }
     }
 }
@@ -79,7 +106,7 @@ internal fun direction(horizontal: Boolean, value: Int, threshold: Int = 16384):
 }
 
 class GamepadReader(
-    private val onAction: (TvAction) -> Unit,
+    private val onAction: (TvAction, Long) -> Unit,
     private val deviceOverride: String? = System.getenv("SILO_GAMEPAD")?.takeIf { it.isNotBlank() },
 ) {
     private val running = AtomicBoolean(false)
@@ -90,12 +117,17 @@ class GamepadReader(
     private var repeatThread: Thread? = null
 
     private val heldBySource = ConcurrentHashMap<String, TvAction>()
-    private val pressTimes = ConcurrentHashMap<TvAction, Long>()
+    private class Press {
+        val start = nowMs()
+        var nextRepeat = start + 420
+    }
+
+    private val presses = ConcurrentHashMap<TvAction, Press>()
 
     fun setForeground(active: Boolean, previous: Window?) {
         gamescope?.recoverFocus(if (active) null else previous)
         enabled = active
-        if (!active) pressTimes.clear()
+        if (!active) presses.clear()
     }
 
     fun start() {
@@ -159,7 +191,7 @@ class GamepadReader(
                 if (running.get()) System.err.println("[input] gamepad read error: " + e.message)
             } finally {
                 heldBySource.clear()
-                pressTimes.clear()
+                presses.clear()
             }
             if (running.get()) runCatching { Thread.sleep(500) }
         }
@@ -222,42 +254,40 @@ class GamepadReader(
         val actionAlreadyHeld = action in heldBySource.values
         heldBySource[source] = action
         if (actionAlreadyHeld || !enabled) return
-        pressTimes[action] = System.nanoTime() / 1_000_000L
+        presses[action] = Press()
         emit(action)
     }
 
     private fun releaseSource(source: String) {
         val removed = heldBySource.remove(source) ?: return
-        if (removed !in heldBySource.values) pressTimes.remove(removed)
+        if (removed !in heldBySource.values) presses.remove(removed)
     }
 
-    private fun emit(action: TvAction) {
+    private fun emit(action: TvAction, repeat: Press? = null) {
         SwingUtilities.invokeLater {
             if (!enabled || !running.get()) return@invokeLater
             if (gamescope?.overlayHasInput() == true) {
-                pressTimes.clear()
+                presses.clear()
                 return@invokeLater
             }
-            onAction(action)
+            // A queued repeat may outlive its press, even across a quick re-press.
+            if (repeat != null && presses[action] !== repeat) return@invokeLater
+            val heldMs = if (repeat == null) 0L else nowMs() - repeat.start
+            onAction(action, heldMs)
         }
     }
 
     private fun repeatLoop() {
-        val repeatable = setOf(TvAction.Up, TvAction.Down, TvAction.Left, TvAction.Right)
-        var lastTick = System.nanoTime() / 1_000_000L
+        val repeatable = setOf(
+            TvAction.Up, TvAction.Down, TvAction.Left, TvAction.Right, TvAction.SeekBack, TvAction.SeekForward,
+        )
         while (running.get()) {
-            runCatching { Thread.sleep(40) }
-            val now = System.nanoTime() / 1_000_000L
-            if (now - lastTick < 80) continue
-            lastTick = now
-            val actions = heldBySource.values.filter { it in repeatable }.distinct()
-            for (action in actions) {
-                val pressedAt = pressTimes[action] ?: continue
-                val elapsed = now - pressedAt
-                if (elapsed >= 420) {
-                    pressTimes[action] = now - 300 // repeat every ~120ms
-                    emit(action)
-                }
+            runCatching { Thread.sleep(80) }
+            val now = nowMs()
+            for ((action, press) in presses) {
+                if (action !in repeatable || now < press.nextRepeat) continue
+                press.nextRepeat = now + 160
+                emit(action, press)
             }
         }
     }

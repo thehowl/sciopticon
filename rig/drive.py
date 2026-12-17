@@ -27,10 +27,12 @@ def raw_press(button: str, value: int) -> None:
     _request("/press", {"button": button, "value": value})
 
 
-def tap(button: str, settle: float = 0.0) -> None:
+def tap(button: str, settle: float = 0.0, *, hold: float = HOLD) -> None:
     raw_press(button, 1)
-    time.sleep(HOLD)
-    raw_press(button, 0)
+    try:
+        time.sleep(hold)
+    finally:
+        raw_press(button, 0)
     time.sleep(GAP + settle)
 
 

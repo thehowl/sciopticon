@@ -51,6 +51,7 @@ import org.jetbrains.skia.Bitmap
 import org.siloserver.silo.domain.player.MarkerKind
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.input.RegisterTimedTvInput
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.playback.DesktopPlaybackResult
@@ -491,7 +492,8 @@ private fun PlayerAttempt(
         if (route.party != null) partyMenu = true else appState.back()
     }
 
-    RegisterTvInput { action ->
+    var nextSeekMs by remember { mutableStateOf(0L) }
+    RegisterTimedTvInput { action, heldMs ->
         when {
             action == TvAction.Back -> {
                 appState.trace("player-back")
@@ -502,8 +504,20 @@ private fun PlayerAttempt(
             else -> when (action) {
                 TvAction.Select -> if (controlsVisible) togglePlayback() else showControls()
                 TvAction.PlayPause -> togglePlayback()
-                TvAction.Left, TvAction.SeekBack -> seekBy(-10_000)
-                TvAction.Right, TvAction.SeekForward -> seekBy(10_000)
+                TvAction.Left, TvAction.SeekBack, TvAction.Right, TvAction.SeekForward -> {
+                    // Limit repeated seeks to give the decoder time to catch up.
+                    // A fresh press always gets its own 10-second step.
+                    if (heldMs == 0L || heldMs >= nextSeekMs) {
+                        nextSeekMs = heldMs + 250
+                        val step = when {
+                            heldMs == 0L -> 10_000L
+                            heldMs < 1_600 -> 20_000L
+                            heldMs < 3_200 -> 30_000L
+                            else -> 60_000L
+                        }
+                        seekBy(if (action == TvAction.Left || action == TvAction.SeekBack) -step else step)
+                    }
+                }
                 TvAction.Up -> {
                     resumeAfterMenu = isPlaying && party == null
                     if (resumeAfterMenu) togglePlayback()
@@ -517,7 +531,7 @@ private fun PlayerAttempt(
                             "recap" -> RoomTransportIntent.SkipRecap
                             else -> RoomTransportIntent.Seek
                         })
-                        return@RegisterTvInput
+                        return@RegisterTimedTvInput
                     }
                     showControls()
                     if (party != null) partyMenu = true else showNext = next != null

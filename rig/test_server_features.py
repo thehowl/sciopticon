@@ -23,8 +23,8 @@ def media(root):
     for folder in (movies, book):
         folder.mkdir(parents=True)
     ffmpeg = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i"]
-    subprocess.run([*ffmpeg, "smptebars=size=640x360:rate=24:duration=78",
-                    "-f", "lavfi", "-i", "sine=frequency=210:duration=78",
+    subprocess.run([*ffmpeg, "smptebars=size=640x360:rate=24:duration=480",
+                    "-f", "lavfi", "-i", "sine=frequency=210:duration=480",
                     "-c:v", "libx264", "-threads", "1", "-g", "24", "-preset", "ultrafast",
                     "-c:a", "aac", "-movflags", "+faststart", movies / "Test Movie (2024).mp4"], check=True)
     (movies / "Test Movie (2024).en.srt").write_text("1\n00:00:00,000 --> 00:01:17,000\nRig subtitle\n")
@@ -252,6 +252,31 @@ def party(base, headers):
     print("PASS stopped playback, returned to the lobby and ended the room")
 
 
+def held_seeking():
+    # Keep playback paused so each position change measures one controller step.
+    start = len(read_log())
+    drive.tap("X", .45)
+    wait_log("video-state:PAUSED", after=start)
+
+    def positions(mark):
+        return [int(p) for p in re.findall(r"player-seek:position_ms=(\d+)", read_log()[mark:])]
+
+    for button, sign in (("right", 1), ("LB", -1)):
+        mark = len(read_log())
+        drive.tap(button, .35, hold=3.8)
+        targets = positions(mark)
+        steps = [round(sign * (b - a) / 1000) for a, b in zip(targets, targets[1:]) if b > 0]
+        assert sorted(set(steps)) == [20, 30, 60] and steps == sorted(steps), (button, targets)
+        wait_screen(.6)
+        assert positions(mark) == targets, "seeking continued after release"
+        print(f"PASS holding {button} seeks in 20, 30 and 60 second steps and stops on release")
+        if sign == 1:
+            drive.tap(button, .45)
+            assert abs(positions(mark)[-1] - targets[-1] - 10000) < 500
+            print("PASS a new tap after a hold seeks 10 seconds")
+    assert "video-state:PLAYING" not in read_log()[start:]
+
+
 def subtitles():
     actions("Back")
     wait_log("back:Shell", after=read_log().rindex("back:Detail"))
@@ -303,6 +328,7 @@ def subtitles():
                      "-colorspace", "Gray", "-threshold", "75%", "-format", "%[fx:mean]", "info:"])
     assert float(white.stdout) > .001, "External subtitle wasn't visible"
     print("PASS authenticated external subtitle visible after paused reload, timing and server checks")
+    held_seeking()
     actions("Back")
     wait_log("acknowledged=true", after=mark)
     wait_screen(.7)

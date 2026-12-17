@@ -115,12 +115,13 @@ fun main() {
         }
 
         DisposableEffect(Unit) {
-            val reader = GamepadReader(onAction = { action -> inputRegistry.dispatch(action) })
+            val reader = GamepadReader(onAction = inputRegistry::dispatch)
             // The player HUD leaves focus here. A desktop switch must stop
             // held D-pad repeats.
             val manager = KeyboardFocusManager.getCurrentKeyboardFocusManager()
             val focusListener = PropertyChangeListener {
                 appState.trace("input-foreground:${it.newValue != null}")
+                if (it.newValue == null) inputRegistry.releaseKeys()
                 reader.setForeground(it.newValue != null, it.oldValue as? java.awt.Window)
             }
             manager.addPropertyChangeListener("focusedWindow", focusListener)
@@ -178,8 +179,9 @@ fun main() {
 }
 
 internal fun handleKeyboard(event: KeyEvent, registry: TvInputRegistry): Boolean {
-    if (event.type != KeyEventType.KeyDown) return false
-    if (registry.editingText && event.key != Key.Escape) return false
+    val down = event.type == KeyEventType.KeyDown
+    if (!down && event.type != KeyEventType.KeyUp) return false
+    if (down && registry.editingText && event.key != Key.Escape) return false
     val action = when (event.key) {
         Key.DirectionUp -> TvAction.Up
         Key.DirectionDown -> TvAction.Down
@@ -194,8 +196,8 @@ internal fun handleKeyboard(event: KeyEvent, registry: TvInputRegistry): Boolean
         Key.PageDown -> TvAction.SeekForward
         else -> return false
     }
-    registry.dispatch(action)
-    return true
+    registry.dispatchKey(action, down)
+    return down
 }
 
 @Composable
