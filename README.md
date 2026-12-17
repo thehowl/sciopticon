@@ -55,9 +55,10 @@ The **0.2.7** Electron client can install the native package from its Start menu
 | Y | Open options for the focused episode or Home title, library filters or matching people in Search. |
 | Start / M in the shell | Switch profile, open Settings, check for updates, sign out, or exit Sciopticon. |
 
-Tap a seek button to jump 10 seconds. Hold it for 20-second jumps. The
-step grows to 30 seconds after 1.6 seconds and a minute after 3.2 seconds.
-Release to reset.
+Tap to jump 10 seconds. Hold to move the timeline continuously, then
+release to seek once. The longer you hold, the faster the preview moves.
+It scales with the title length so you can cross a whole film in under
+9 seconds. A video that was paused stays paused.
 
 During playback Sciopticon asks Steam or the desktop to keep the screen
 awake, even with no controller input. Pausing, stopping or finishing playback

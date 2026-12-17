@@ -32,6 +32,7 @@ class TvInputRegistry {
         val id: Int,
         val priority: Int,
         val textEntry: Boolean,
+        val release: (TvAction, Boolean) -> Unit,
         val handler: (TvAction, Long) -> Unit,
     )
 
@@ -39,14 +40,20 @@ class TvInputRegistry {
     private var nextId = 0
     private val entries = mutableListOf<Entry>()
 
-    fun push(priority: Int, textEntry: Boolean, handler: (TvAction, Long) -> Unit): Int = synchronized(lock) {
+    fun push(
+        priority: Int,
+        textEntry: Boolean,
+        release: (TvAction, Boolean) -> Unit,
+        handler: (TvAction, Long) -> Unit,
+    ): Int = synchronized(lock) {
         val id = ++nextId
-        entries += Entry(id, priority, textEntry, handler)
+        entries += Entry(id, priority, textEntry, release, handler)
         id
     }
 
     fun remove(id: Int) {
         synchronized(lock) { entries.removeAll { it.id == id } }
+        held.values.removeIf { it.id == id }
     }
 
     private fun active() = synchronized(lock) {
@@ -58,11 +65,21 @@ class TvInputRegistry {
     // Native key auto-repeat sends more downs until the matching key-up.
     private val keysDown = mutableMapOf<TvAction, Long>()
 
-    fun releaseKeys() = keysDown.clear()
+    private val held = mutableMapOf<TvAction, Entry>()
+
+    fun releaseKeys() {
+        keysDown.clear()
+        held.keys.toList().forEach { release(it, true) }
+    }
+
+    fun release(action: TvAction, cancelled: Boolean) {
+        val owner = held.remove(action) ?: return
+        owner.release(action, cancelled || active() !== owner)
+    }
 
     fun dispatchKey(action: TvAction, down: Boolean) {
         if (!down) {
-            keysDown.remove(action)
+            if (keysDown.remove(action) != null) release(action, false)
             return
         }
         val now = nowMs()
@@ -71,7 +88,10 @@ class TvInputRegistry {
     }
 
     fun dispatch(action: TvAction, heldMs: Long) {
-        active()?.handler?.invoke(action, heldMs)
+        val owner = active() ?: return
+        if (heldMs == 0L) held[action] = owner
+        else if (held[action] !== owner) return
+        owner.handler(action, heldMs)
     }
 }
 
@@ -89,12 +109,16 @@ fun RegisterTvInput(priority: Int = 0, textEntry: Boolean = false, handler: (TvA
 fun RegisterTimedTvInput(
     priority: Int = 0,
     textEntry: Boolean = false,
+    onRelease: (TvAction, Boolean) -> Unit = { _, _ -> },
     handler: (TvAction, Long) -> Unit,
 ) {
     val registry = LocalTvInputRegistry.current
     val current by rememberUpdatedState(handler)
+    val release by rememberUpdatedState(onRelease)
     DisposableEffect(registry, priority, textEntry) {
-        val id = registry.push(priority, textEntry) { action, heldMs -> current(action, heldMs) }
+        val id = registry.push(priority, textEntry, { action, cancelled -> release(action, cancelled) }) { action, heldMs ->
+            current(action, heldMs)
+        }
         onDispose { registry.remove(id) }
     }
 }
@@ -107,6 +131,7 @@ internal fun direction(horizontal: Boolean, value: Int, threshold: Int = 16384):
 
 class GamepadReader(
     private val onAction: (TvAction, Long) -> Unit,
+    private val onRelease: (TvAction, Boolean) -> Unit,
     private val deviceOverride: String? = System.getenv("SILO_GAMEPAD")?.takeIf { it.isNotBlank() },
 ) {
     private val running = AtomicBoolean(false)
@@ -156,7 +181,7 @@ class GamepadReader(
     private fun readLoop() {
         if (deviceOverride == null) {
             val handled = readControllers(running::get, ::updateSource) { prefix ->
-                heldBySource.keys.filter { it.startsWith(prefix) }.forEach(::releaseSource)
+                heldBySource.keys.filter { it.startsWith(prefix) }.forEach { releaseSource(it, true) }
             }
             if (handled) return
         }
@@ -190,8 +215,7 @@ class GamepadReader(
             } catch (e: Exception) {
                 if (running.get()) System.err.println("[input] gamepad read error: " + e.message)
             } finally {
-                heldBySource.clear()
-                presses.clear()
+                heldBySource.keys.toList().forEach { releaseSource(it, true) }
             }
             if (running.get()) runCatching { Thread.sleep(500) }
         }
@@ -258,16 +282,22 @@ class GamepadReader(
         emit(action)
     }
 
-    private fun releaseSource(source: String) {
+    private fun releaseSource(source: String, cancelled: Boolean = false) {
         val removed = heldBySource.remove(source) ?: return
-        if (removed !in heldBySource.values) presses.remove(removed)
+        if (removed !in heldBySource.values && presses.remove(removed) != null) {
+            SwingUtilities.invokeLater {
+                onRelease(removed, cancelled || !enabled || gamescope?.overlayHasInput() == true)
+            }
+        }
     }
 
     private fun emit(action: TvAction, repeat: Press? = null) {
         SwingUtilities.invokeLater {
             if (!enabled || !running.get()) return@invokeLater
             if (gamescope?.overlayHasInput() == true) {
-                presses.clear()
+                presses.keys.toList().forEach {
+                    if (presses.remove(it) != null) onRelease(it, true)
+                }
                 return@invokeLater
             }
             // A queued repeat may outlive its press, even across a quick re-press.

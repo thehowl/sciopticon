@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeDialog
@@ -87,6 +88,22 @@ import java.awt.Window
 import java.time.Instant
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+// Use elapsed time, not input repeat counts. The linear part keeps short
+// holds precise; the cubic part covers a whole title in at most 8.5 seconds.
+private class SeekGesture(val action: TvAction, val origin: Long, val duration: Long) {
+    val start = System.nanoTime()
+    val sign = if (action == TvAction.Left || action == TvAction.SeekBack) -1 else 1
+    var resume = false
+    var preview by mutableStateOf<Long?>(null)
+
+    fun position(seconds: Double): Long {
+        val t = (seconds / 8.5).coerceIn(0.0, 1.0)
+        val speed = if (duration > 0) min(25_000.0, duration / 16.0) else 25_000.0
+        val distance = speed * seconds + duration * t * t * t
+        return (origin + sign * distance.toLong()).coerceIn(0L, duration.takeIf { it > 0 } ?: Long.MAX_VALUE)
+    }
+}
 
 @Composable
 internal fun PlayerScreen(appState: SiloAppState, route: AppRoute.Player, playerWindow: Window?, remote: VideoRemote? = null) {
@@ -157,6 +174,7 @@ private fun PlayerAttempt(
     var showNext by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var controlsTick by remember { mutableStateOf(0) }
+    var gesture by remember { mutableStateOf<SeekGesture?>(null) }
 
     val scope = rememberCoroutineScope()
     var partyMenu by remember { mutableStateOf(false) }
@@ -501,8 +519,8 @@ private fun PlayerAttempt(
         LaunchedEffect(Unit) { keepScreenAwake() }
     }
 
-    LaunchedEffect(isPlaying, controlsTick, loading, showNext, options) {
-        if (isPlaying && !loading && !showNext && !options && activeSession?.audio == null) {
+    LaunchedEffect(isPlaying, controlsTick, loading, showNext, options, gesture) {
+        if (isPlaying && !loading && !showNext && !options && gesture == null && activeSession?.audio == null) {
             delay(4_200)
             controlsVisible = false
             appState.trace("hud-hidden")
@@ -513,8 +531,44 @@ private fun PlayerAttempt(
         if (route.party != null) partyMenu = true else appState.back()
     }
 
-    var nextSeekMs by remember { mutableStateOf(0L) }
-    RegisterTimedTvInput { action, heldMs ->
+    LaunchedEffect(gesture) {
+        val hold = gesture ?: return@LaunchedEffect
+        delay(300)
+        if (stopped || changing || ended) return@LaunchedEffect
+        hold.resume = isPlaying && party == null && activeSession?.audio == null
+        if (hold.resume) engine?.pause()
+        var frames = 0
+        while (isActive) {
+            withFrameNanos { }
+            val elapsed = (System.nanoTime() - hold.start) / 1_000_000L
+            val target = hold.position(elapsed / 1000.0)
+            hold.preview = target
+            if (frames++ % 10 == 0) appState.trace("seek-preview:ms=$target:held=$elapsed")
+            if (target == 0L || target == hold.duration) {
+                appState.trace("seek-limit:ms=$target:held=$elapsed")
+                break
+            }
+        }
+    }
+
+    fun finishSeek(action: TvAction, cancelled: Boolean) {
+        val hold = gesture?.takeIf { it.action == action } ?: return
+        gesture = null
+        if (stopped || changing || ended) return
+        if (hold.resume) {
+            engine?.resume()
+            isPlaying = true
+        }
+        if (!cancelled) {
+            val offset = activeSession?.audio?.offsetMs ?: 0L
+            val delta = hold.preview?.let { it - positionMs - offset } ?: hold.sign * 10_000L
+            seekBy(delta)
+        }
+    }
+
+    RegisterTimedTvInput(onRelease = ::finishSeek) { action, heldMs ->
+        if (heldMs != 0L) return@RegisterTimedTvInput
+        gesture?.let { finishSeek(it.action, true) }
         when {
             action == TvAction.Back -> {
                 appState.trace("player-back")
@@ -526,18 +580,9 @@ private fun PlayerAttempt(
                 TvAction.Select -> if (controlsVisible) togglePlayback() else showControls()
                 TvAction.PlayPause -> togglePlayback()
                 TvAction.Left, TvAction.SeekBack, TvAction.Right, TvAction.SeekForward -> {
-                    // Limit repeated seeks to give the decoder time to catch up.
-                    // A fresh press always gets its own 10-second step.
-                    if (heldMs == 0L || heldMs >= nextSeekMs) {
-                        nextSeekMs = heldMs + 250
-                        val step = when {
-                            heldMs == 0L -> 10_000L
-                            heldMs < 1_600 -> 20_000L
-                            heldMs < 3_200 -> 30_000L
-                            else -> 60_000L
-                        }
-                        seekBy(if (action == TvAction.Left || action == TvAction.SeekBack) -step else step)
-                    }
+                    showControls()
+                    val audio = activeSession?.audio
+                    gesture = SeekGesture(action, positionMs + (audio?.offsetMs ?: 0L), audio?.durationMs ?: durationMs)
                 }
                 TvAction.Up, TvAction.Menu -> {
                     resumeAfterMenu = isPlaying && party == null
@@ -586,7 +631,7 @@ private fun PlayerAttempt(
         DisposableEffect(remote, session) {
             remote.player = RemotePlayer(
                 remote, engine, VideoChoices(session, engine),
-                isPlaying = { isPlaying }, busy = { options || stopped }, changing = { changing },
+                isPlaying = { isPlaying }, busy = { options || stopped || gesture != null }, changing = { changing },
                 positionMs = { positionMs }, durationMs = { durationMs }, delayMs = { subtitleDelayMs },
                 next = { next }, toggle = ::togglePlayback,
                 seek = { seekBy(it - positionMs) }, stop = ::back, playNext = ::playNext, delay = ::setDelay,
@@ -597,7 +642,7 @@ private fun PlayerAttempt(
     }
     PlayerLayer(playerWindow?.takeIf { engine is MpvVideoEngine }) {
         val audio = session?.audio
-        val globalMs = positionMs + (audio?.offsetMs ?: 0L)
+        val globalMs = gesture?.preview ?: (positionMs + (audio?.offsetMs ?: 0L))
         if (audio != null && !loading && !ended && !options) {
             AudioArtwork(audio, globalMs, listening)
         } else if (session != null && audio == null && engine is DesktopVideoEngine && error == null) {
@@ -667,7 +712,7 @@ private fun PlayerAttempt(
             } else if (controlsVisible) {
                 PlayerHud(session, globalMs, audio?.durationMs ?: durationMs, isPlaying, next != null, ::togglePlayback, ::seekBy)
             }
-            if (marker != null && !ended && !changing && !showNext && !options) {
+            if (marker != null && gesture == null && !ended && !changing && !showNext && !options) {
                 // Leave room for the timeline and transport controls when they're visible.
                 val bottom = if (controlsVisible) 160.dp else 48.dp
                 Box(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = bottom)) {

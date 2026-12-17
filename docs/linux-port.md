@@ -174,14 +174,16 @@ Added desktop platform actuals/sources:
   - Pause/resume, ±10 s seek (D-pad arrows/LB/RB), progress sampling sent back
     through `PlaybackRepository.updateProgress`, and session stop on Back,
     replacement or end of stream. Replay starts a fresh session.
-  - Down or Start opens Up Next. Shared `nextEpisodeAfter` resolves the
+  - Holding a direction previews a continuous, accelerating seek and sends
+    one decoder seek on release. Taps still jump ten seconds.
+  - Down or Y opens Up Next. Shared `nextEpisodeAfter` resolves the
     successor within the season and then in the next regular season. The
     viewer can enable a cancellable five-second countdown for automatic
     playback. Back returns to detail even after several episodes.
-  - Up opens audio, subtitles and quality choices. The quality list comes from
+  - Up or Start pauses solo video and opens playback options. The quality list comes from
     the current server plan. Quality and server track changes replan the
     existing session; invalid plans and decoder errors have bounded recovery.
-    Start skips the active marker from the shared marker timeline.
+    Y skips the active marker from the shared marker timeline.
   - Both backends can shift subtitle timing locally. The solo player uses
     the shared subtitle repository for provider search, downloads to the
     server, synchronization, AI jobs and cancellation. The language picker

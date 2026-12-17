@@ -116,7 +116,7 @@ fun main() {
         }
 
         DisposableEffect(Unit) {
-            val reader = GamepadReader(onAction = inputRegistry::dispatch)
+            val reader = GamepadReader(onAction = inputRegistry::dispatch, onRelease = inputRegistry::release)
             // The player HUD leaves focus here. A desktop switch must stop
             // held D-pad repeats.
             val manager = KeyboardFocusManager.getCurrentKeyboardFocusManager()

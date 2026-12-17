@@ -148,8 +148,8 @@ permissions, staging, scheduled transport, return to the lobby, room
 closure and external subtitles. The suite checks paused position and video
 after a track change, samples subtitle pixels after the playback controls
 hide and opens server timing data when available. On a paused movie, the
-suite measures forward and backward jumps during a hold, after releasing
-and on the next tap. It also checks audiobook
+suite measures preview acceleration, one seek per release and the next tap.
+It times a two-hour seek from beginning to end. It also checks audiobook
 chapter navigation, bookmarks, speed and whole-book resume. The test server
 inherits the driver's CPU affinity and has a one-core CPU quota. The database
 and generated media are discarded when the test ends.

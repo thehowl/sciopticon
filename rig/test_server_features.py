@@ -26,7 +26,10 @@ def media(root):
     subprocess.run([*ffmpeg, "smptebars=size=640x360:rate=24:duration=480",
                     "-f", "lavfi", "-i", "sine=frequency=210:duration=480",
                     "-c:v", "libx264", "-threads", "1", "-g", "24", "-preset", "ultrafast",
-                    "-c:a", "aac", "-movflags", "+faststart", movies / "Test Movie (2024).mp4"], check=True)
+                    "-c:a", "aac", root / "segment.mp4"], check=True)
+    # Stream-copy the segment to test the full duration without encoding two hours.
+    subprocess.run(["ffmpeg", "-v", "error", "-stream_loop", "14", "-i", root / "segment.mp4",
+                    "-t", "7200", "-c", "copy", "-movflags", "+faststart", movies / "Test Movie (2024).mp4"], check=True)
     (movies / "Test Movie (2024).en.srt").write_text("1\n00:00:00,000 --> 00:01:17,000\nRig subtitle\n")
     for i in (1, 2):
         subprocess.run([*ffmpeg, "sine=frequency=250:duration=18", "-metadata", f"title=Part {i}",
@@ -253,7 +256,6 @@ def party(base, headers):
 
 
 def held_seeking():
-    # Keep playback paused so each position change measures one controller step.
     start = len(read_log())
     drive.tap("X", .45)
     wait_log("video-state:PAUSED", after=start)
@@ -261,31 +263,41 @@ def held_seeking():
     def positions(mark):
         return [int(p) for p in re.findall(r"player-seek:position_ms=(\d+)", read_log()[mark:])]
 
-    # VLC can report the paused frame at the previous keyframe. The generated
-    # movie has one keyframe per second (-g 24 at 24 fps).
-    tolerance = 1000 if os.environ.get("SILO_VIDEO_BACKEND", "vlc") == "vlc" else 500
-
-    def step_seconds(delta_ms):
-        for seconds in (10, 20, 30, 60):
-            if abs(delta_ms - seconds * 1000) < tolerance:
-                return seconds
-        raise AssertionError(f"Unexpected seek step: {delta_ms} ms")
-
-    for button, sign in (("right", 1), ("LB", -1)):
-        mark = len(read_log())
-        drive.tap(button, .35, hold=3.8)
-        targets = positions(mark)
-        steps = [step_seconds(sign * (b - a)) for a, b in zip(targets, targets[1:]) if b > 0]
-        assert sorted(set(steps)) == [20, 30, 60] and steps == sorted(steps), (button, targets)
-        wait_screen(.6)
-        assert positions(mark) == targets, "seeking continued after release"
-        print(f"PASS holding {button} seeks in 20, 30 and 60 second steps and stops on release")
-        if sign == 1:
-            drive.tap(button, .45)
-            after_tap = positions(mark)
-            assert len(after_tap) == len(targets) + 1 and step_seconds(after_tap[-1] - targets[-1]) == 10
-            print("PASS a new tap after a hold seeks 10 seconds")
+    mark = len(read_log())
+    drive.tap("right", .5, hold=3.6)
+    targets = positions(mark)
+    preview = [(int(p), int(ms)) for p, ms in re.findall(r"seek-preview:ms=(\d+):held=(\d+)", read_log()[mark:])]
+    assert len(targets) == 1 and len(preview) > 5, (targets, preview)
+    assert all(a[0] < b[0] for a, b in zip(preview, preview[1:])), preview
+    speeds = [(b[0] - a[0]) / (b[1] - a[1]) for a, b in zip(preview, preview[1:])]
+    assert speeds[-1] > 2 * speeds[0] and targets[0] >= preview[-1][0], speeds
+    wait_screen(.5)
+    assert positions(mark) == targets, "seeking continued after release"
+    print(f"PASS accelerating timeline: {len(preview)} preview samples, one decoder seek")
+    drive.tap("RB", .5)
+    after = positions(mark)
+    assert len(after) == 2 and abs(after[-1] - targets[-1] - 10000) < 1100, after
+    print("PASS a new tap after a hold seeks 10 seconds")
+    mark = len(read_log())
+    drive.tap("LB", .5, hold=4.5)
+    assert positions(mark) == [0] and "seek-limit:ms=0:" in read_log()[mark:]
     assert "video-state:PLAYING" not in read_log()[start:]
+    print("PASS reverse hold reaches zero and preserves pause")
+
+    mark = len(read_log())
+    started = time.monotonic()
+    drive.raw_press("right", 1)
+    try:
+        log = wait_log("seek-limit:ms=", 9.9, after=mark)
+        elapsed = time.monotonic() - started
+        assert elapsed < 10 and not positions(mark)
+        target = int(re.search(r"seek-limit:ms=(\d+)", log[mark:])[1])
+        assert abs(target - 7_200_000) < 1000, target
+        rig.shot("held-seek-limit")
+    finally:
+        drive.raw_press("right", 0)
+    wait_log(f"player-seek:position_ms={target}", after=mark)
+    print(f"PASS full two-hour timeline from zero to {target} ms in {elapsed:.2f} seconds")
 
 
 def subtitles():
