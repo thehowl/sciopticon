@@ -420,6 +420,11 @@ def main() -> int:
     backend = os.environ.get("SILO_VIDEO_BACKEND", "vlc")
     decoder = re.search(r"video-engine:(\w+):decoder=(\S+)", read_log())
     check(decoder and decoder[1] == backend, f"using {backend} video output", str(decoder))
+    binary = os.environ.get("SILO_RIG_BINARY")
+    if backend == "mpv" and binary and not os.getenv("SILO_MPV"):
+        bundled = Path(binary).resolve().parents[1] / "resources/player/mpv"
+        if bundled.is_file():
+            check("mpv-source:bundle" in read_log(), "using the archive's mpv instead of a host player")
     if os.environ.get("SILO_RIG_REQUIRE_HW") == "1":
         check(decoder and decoder[2] not in ("software", "vlc", "no"), "hardware decoder active", str(decoder))
     check_video("05-player-movie")

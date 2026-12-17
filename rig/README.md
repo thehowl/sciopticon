@@ -62,6 +62,12 @@ python3 rig/test_server_features.py
 # Starts its own Xvfb to keep the simulated keypresses private.
 python3 rig/test_input.py
 
+# Test the Steam archive, including the bundled player and installer.
+python3 rig/test_install.py
+bundle=$(mktemp -d)
+tar xzf "linuxTvApp/build/distributions/sciopticon-$(cat VERSION)-linux-x64.tar.gz" -C "$bundle"
+SILO_RIG_BINARY="$bundle/sciopticon-linux-x64/bin/sciopticon" rig/test-gamescope.sh
+
 # Optional: test the native launcher without installing the Debian package.
 tmp=$(mktemp -d)
 dpkg-deb -x linuxTvApp/build/compose/binaries/main/deb/*.deb "$tmp"
@@ -117,7 +123,7 @@ audio and subtitle settings, quality changes to HLS, Search, episode playback,
 manual and automatic Up Next within and across seasons, Settings and
 session restore. It also checks the window size, file permissions, player
 state, per-session stop acknowledgements and color-bar pixels, then navigates
-the library tabs, checks Watchlist and Favorites through For You, changes
+the library tabs with L1/R1, opens Home actions with Y, checks Watchlist and Favorites through For You, changes
 the calendar week and filter, and exits using the controller. Screenshots
 go in `rig/screenshots/`; logs from the two launches go in
 `rig/logs/app-first-run.log` and `rig/logs/app.log`. Only run one suite at
@@ -191,7 +197,7 @@ started. It sends key events directly to that field, including Enter.
 python3 rig/drive.py actions Down,Right,Select
 ```
 
-See the [controller mapping](../linuxTvApp/README.md#controller) for player
+See the [controller mapping](../README.md#controller) for player
 and menu actions.
 
 ## App trace markers
