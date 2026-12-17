@@ -1,0 +1,53 @@
+package org.siloserver.silo.linux.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+
+// All artwork uses a 24 × 24 viewport. The seek arrows keep the digits upright.
+internal enum class MediaGlyph(data: String) {
+    Play("M6 4 L20 12 L6 20 Z"),
+    Pause("M6 4 H9 V20 H6 Z M15 4 H18 V20 H15 Z"),
+    Bookmark("M5 21 V5 Q5 3 7 3 H17 Q19 3 19 5 V21 L12 16 Z"),
+    Heart("M12 21 C9 18 2 14 2 8.5 C2 3 8 1 12 6 C16 1 22 3 22 8.5 C22 14 15 18 12 21 Z"),
+    Star("M12 2 L15 8.6 L22 9.5 L16.8 14.5 L18.2 21.5 L12 18 L5.8 21.5 L7.2 14.5 L2 9.5 L9 8.6 Z"),
+    Back10("M11 1 L8 4 L11 7 M8 4 H12 A9 9 0 1 1 4 9"),
+    Forward10("M13 1 L16 4 L13 7 M16 4 H12 A9 9 0 1 0 20 9");
+
+    val path = PathParser().parsePathString(data).toPath()
+}
+
+private val ten = PathParser().parsePathString(
+    "M7.5 11 L9 10 V16 M13 12 A2 2 0 0 1 17 12 V14 A2 2 0 0 1 13 14 Z"
+).toPath()
+
+@Composable
+internal fun MediaIcon(
+    icon: MediaGlyph,
+    tint: Color,
+    modifier: Modifier,
+    description: String? = null,
+    fill: Float = 1f,
+) {
+    Canvas(modifier.semantics { if (description != null) contentDescription = description }) {
+        scale(size.minDimension / 24f, pivot = Offset.Zero) {
+            drawPath(icon.path, tint, style = Stroke(1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            when {
+                icon == MediaGlyph.Back10 || icon == MediaGlyph.Forward10 ->
+                    drawPath(ten, tint, style = Stroke(1.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                fill == 1f -> drawPath(icon.path, tint)
+                fill > 0f -> clipRect(right = 24f * fill, bottom = 24f) { drawPath(icon.path, tint) }
+            }
+        }
+    }
+}

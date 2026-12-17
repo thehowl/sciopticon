@@ -2,6 +2,7 @@ package org.siloserver.silo.linux.screens
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +70,8 @@ import org.siloserver.silo.linux.playback.nextEpisode
 import org.siloserver.silo.linux.playback.replan
 import org.siloserver.silo.linux.playback.startDesktopPlayback
 import org.siloserver.silo.linux.ui.LoadingView
+import org.siloserver.silo.linux.ui.MediaGlyph
+import org.siloserver.silo.linux.ui.MediaIcon
 import org.siloserver.silo.linux.ui.TvActionButton
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.model.catalog.EpisodeListItem
@@ -629,7 +633,7 @@ private fun PlayerAttempt(
                     },
                 )
             } else if (controlsVisible) {
-                PlayerHud(session, globalMs, audio?.durationMs ?: durationMs, isPlaying, next != null)
+                PlayerHud(session, globalMs, audio?.durationMs ?: durationMs, isPlaying, next != null, ::togglePlayback, ::seekBy)
             }
             if (marker != null && !ended && !changing && !showNext && !options) {
                 Box(Modifier.align(Alignment.CenterEnd).padding(48.dp)) { HudChip("Y   Skip ${marker.first.wire}") }
@@ -778,6 +782,8 @@ private fun PlayerHud(
     durationMs: Long,
     isPlaying: Boolean,
     hasNext: Boolean,
+    onToggle: () -> Unit,
+    onSeek: (Long) -> Unit,
 ) {
     val duration = if (durationMs > 0) durationMs else ((session.durationSeconds ?: 0.0) * 1000.0).toLong()
     val progress = if (duration > 0) (positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
@@ -882,20 +888,14 @@ private fun PlayerHud(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HudChip("−10s")
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(TvColors.FocusedContainer)
-                        .padding(horizontal = 26.dp, vertical = 10.dp),
-                ) {
-                    Text(
-                        text = if (isPlaying) "Pause" else "Play",
-                        color = TvColors.FocusedContent,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-                HudChip("+10s")
+                TransportButton(MediaGlyph.Back10, "Back 10 seconds") { onSeek(-10_000L) }
+                TransportButton(
+                    if (isPlaying) MediaGlyph.Pause else MediaGlyph.Play,
+                    if (isPlaying) "Pause" else "Play",
+                    primary = true,
+                    onClick = onToggle,
+                )
+                TransportButton(MediaGlyph.Forward10, "Forward 10 seconds") { onSeek(10_000L) }
                 Spacer(Modifier.weight(1f))
                 Text(
                     text = "A Play/Pause  ·  ◀ ▶ Seek  ·  ↑ Options  ·  " + (if (hasNext) "↓ Up next  ·  " else "") + "B Back",
@@ -904,6 +904,18 @@ private fun PlayerHud(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun TransportButton(icon: MediaGlyph, description: String, primary: Boolean = false, onClick: () -> Unit) {
+    Box(
+        Modifier.size(if (primary) 58.dp else 52.dp).clip(RoundedCornerShape(50))
+            .background(if (primary) TvColors.FocusedContainer else TvColors.SelectedContainer)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        MediaIcon(icon, if (primary) TvColors.FocusedContent else TvColors.OnSurface, Modifier.size(30.dp), description)
     }
 }
 
