@@ -780,6 +780,12 @@ def main() -> int:
     drive.tap("Y", .5)
     wait_log("library-options:sections=")
     drive.action("Right")
+    offset = len(read_log())
+    drive.tap("B", .4)
+    wait_log("library-loaded:Movies:count=2:sort=Title", after=offset)
+    check(True, "Back applies changed movie filters")
+    drive.tap("Y", .5)
+    wait_log("library-options:sections=", after=offset)
     drive.action("Right")  # Title Z–A
     for _ in range(3):
         drive.action("Down")

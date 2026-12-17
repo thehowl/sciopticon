@@ -36,7 +36,7 @@ import org.siloserver.silo.network.ApiResult
 @Composable
 internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     val library = route.library
-    var filter by remember { mutableStateOf(app.libraryFilters[library.id] ?: LibraryFilter()) }
+    var filter by remember { mutableStateOf(app.libraryFilter(library.id)) }
     var facets by remember { mutableStateOf(CatalogFiltersResponse()) }
     var sections by remember { mutableStateOf(emptyList<ResolvedSection>()) }
     var collections by remember { mutableStateOf(emptyList<LibraryCollection>()) }
@@ -78,18 +78,20 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
             else -> filter
         }
     }
+    fun finish(value: LibraryFilter = filter) {
+        app.saveLibraryFilter(library.id, value)
+        app.back()
+    }
     fun select(i: Int) {
         route.focus = i
         when (i) {
             0, 1, 2 -> step(i, 1)
-            3, 4 -> {
-                app.libraryFilters[library.id] = if (i == 4) LibraryFilter() else filter
-                app.browseFocus[app.selectedTab] = 0
-                app.back()
-            }
+            3 -> finish()
+            4 -> finish(LibraryFilter())
             else -> {
                 val section = sections.getOrNull(i - 5)
                 val collection = collections.getOrNull(i - 5 - sections.size)
+                if (section != null || collection != null) app.saveLibraryFilter(library.id, filter)
                 when {
                     section != null -> app.navigate(AppRoute.Shelf.Section(section.id, section.title, library.id))
                     collection != null -> app.navigate(AppRoute.Shelf.Collection(
@@ -106,13 +108,13 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
             TvAction.Left -> step(selected, -1)
             TvAction.Right -> step(selected, 1)
             TvAction.Select -> select(selected)
-            TvAction.Back -> app.back()
+            TvAction.Back -> finish()
             else -> Unit
         }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 100.dp, vertical = 38.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(library.name, color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall)
-        Text("← / →  Change filter      A  Choose      B  Back", color = TvColors.SecondaryText)
+        Text("← / →  Change filter      A  Choose      B  Apply and go back", color = TvColors.SecondaryText)
         error?.let { Text(it, color = TvColors.Error) }
         LazyColumn(state = scroll, contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(labels) { i, label ->

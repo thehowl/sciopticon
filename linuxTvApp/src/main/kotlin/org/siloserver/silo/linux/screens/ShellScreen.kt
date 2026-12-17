@@ -800,7 +800,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
     val section = (appState.browseSection[tab] ?: 0).coerceIn(0, sections.lastIndex.coerceAtLeast(0))
     val library = choices.getOrNull(section)
     val source = if (personal) sections[section].lowercase() else null
-    val filter = library?.let { appState.libraryFilters[it.id] } ?: LibraryFilter()
+    val filter = remember(tab, library?.id) { library?.let { appState.libraryFilter(it.id) } ?: LibraryFilter() }
     val type = if (library?.type == "mixed") (if (tab == ShellTab.Movies) "movie" else "series") else null
     suspend fun load(cursor: CatalogContinuationV2?) = appState.catalogRepository.browse(
         source = source, libraryId = library?.id, mediaType = type, continuation = cursor, limit = 60,

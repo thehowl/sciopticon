@@ -210,7 +210,32 @@ class SiloAppState(
     var homeCol by mutableStateOf(0)
     val browseFocus = mutableStateMapOf<ShellTab, Int>()
     val browseSection = mutableStateMapOf<ShellTab, Int>()
-    val libraryFilters = mutableStateMapOf<Int, LibraryFilter>()
+
+    private fun filterKey(libraryId: Int): String {
+        val server = serverRegistry.activeEntry.value
+        return "library:${server?.id}:${server?.accountId}:${activeProfile?.id}:$libraryId:$selectedTab"
+    }
+
+    fun libraryFilter(libraryId: Int): LibraryFilter {
+        val key = filterKey(libraryId)
+        val sort = preferences.getString("$key:sort")
+        return LibraryFilter(
+            LibrarySort.entries.firstOrNull { it.name == sort } ?: LibrarySort.Default,
+            preferences.getString("$key:genre"),
+            preferences.getString("$key:rating"),
+        )
+    }
+
+    fun saveLibraryFilter(libraryId: Int, filter: LibraryFilter) {
+        if (filter == libraryFilter(libraryId)) return
+        val key = filterKey(libraryId)
+        preferences.edit()
+            .putString("$key:sort", filter.sort.takeUnless { it == LibrarySort.Default }?.name)
+            .putString("$key:genre", filter.genre)
+            .putString("$key:rating", filter.rating)
+            .apply()
+        browseFocus[selectedTab] = 0
+    }
 
     var searchQuery by mutableStateOf("")
     var searchItems by mutableStateOf<List<BrowseItem>>(emptyList())
@@ -603,7 +628,6 @@ class SiloAppState(
         homeCol = 0
         browseFocus.clear()
         browseSection.clear()
-        libraryFilters.clear()
         searchGeneration++
         searchCursor = null
         searchQuery = ""
