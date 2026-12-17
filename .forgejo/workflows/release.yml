@@ -26,7 +26,7 @@ jobs:
         run: |
           scripts/bundle-player.sh
           ./gradlew --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process \
-            --dependency-verification=strict :linuxTvApp:packageLinuxTar
+            --dependency-verification=strict :shared:desktopTest :linuxTvApp:packageLinuxTar
           scripts/prepare-release.sh
           python3 rig/test_install.py
       - name: Archive the tested build

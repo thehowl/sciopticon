@@ -58,7 +58,7 @@ The **0.2.7** Electron client can install the native package from its Start menu
 | Start / Y / M during playback | Skip the current marked intro, recap, preview or credits. Otherwise open Up Next. |
 | L1 / R1 or Page Up / Page Down | Switch main tabs, including Search. During playback, seek 10 seconds. |
 | Y | Open options for the focused Home title, library filters or matching people in Search. |
-| Start / M in the shell | Switch profile, open Settings, sign out, or exit Sciopticon. |
+| Start / M in the shell | Switch profile, open Settings, check for updates, sign out, or exit Sciopticon. |
 
 For Steam Input, use the standard **Gamepad** template. SDL2 handles mapped
 controllers, including disconnects and reconnects. Sciopticon ignores gamepad
@@ -159,6 +159,7 @@ cancel automatic playback or press B to return to detail.
 Sciopticon uses Compose Multiplatform Desktop and the shared Kotlin domain and network code from [Silo Android](https://github.com/Silo-Server/silo-android/tree/6e1a13ceb). Use a full JDK 21. Gradle verifies the dependency checksums in `gradle/verification-metadata.xml`.
 
 ```bash
+./gradlew :shared:desktopTest
 ./gradlew :linuxTvApp:run
 ./gradlew :linuxTvApp:packageUberJarForCurrentOS
 # Optional Debian package with host playback dependencies (dpkg-dev and fakeroot)
@@ -168,7 +169,7 @@ Sciopticon uses Compose Multiplatform Desktop and the shared Kotlin domain and n
 For the **Steam Deck distribution**, use Debian 13 amd64, as in [Forgejo CI](https://zxq.co/howl/sciopticon/src/branch/main/.forgejo/workflows/release.yml):
 
 ```bash
-sudo apt install openjdk-21-jdk mpv libsecret-1-0 file python3 curl
+sudo apt install openjdk-21-jdk mpv libsecret-1-0 file binutils python3 curl
 scripts/bundle-player.sh
 ./gradlew --dependency-verification=strict :linuxTvApp:packageLinuxTar
 scripts/prepare-release.sh
