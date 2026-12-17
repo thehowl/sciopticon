@@ -26,6 +26,7 @@ import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
+import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvPillButton
 import org.siloserver.silo.model.catalog.CatalogFiltersResponse
@@ -114,7 +115,7 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 100.dp, vertical = 38.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(library.name, color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall)
-        Text("← / →  Change filter      A  Choose      B  Apply and go back", color = TvColors.SecondaryText)
+        PromptText("{Left}{Right} Change filter      {Select} Choose      {Back} Apply and go back", color = TvColors.SecondaryText)
         error?.let { Text(it, color = TvColors.Error) }
         LazyColumn(state = scroll, contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(labels) { i, label ->

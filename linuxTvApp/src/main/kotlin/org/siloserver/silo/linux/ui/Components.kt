@@ -163,7 +163,7 @@ fun TvActionButton(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             icon?.invoke(content)
             if (label.isNotEmpty()) {
-                Text(label, color = content, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                PromptText(label, color = content, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
         }
     }
@@ -348,7 +348,7 @@ fun LoadingView(label: String = "Loading…") {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
             CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(38.dp))
-            Text(label, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyLarge)
+            PromptText(label, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }
@@ -502,11 +502,11 @@ fun TvTextEntry(
                 )
             }
             Spacer(Modifier.height(14.dp))
-            Text(
-                text = if (steam) {
-                    "Steam + X   Keyboard     ·     A   Done     ·     B   Cancel"
+            PromptText(
+                text = if (steam && "Guide" in org.siloserver.silo.linux.input.LocalTvInputRegistry.current.controller?.icons.orEmpty()) {
+                    "{Guide} + {PlayPause} Keyboard     ·     {Select} Done     ·     {Back} Cancel"
                 } else {
-                    "Enter or A   Done     ·     Esc or B   Cancel"
+                    "{Select} Done     ·     {Back} Cancel"
                 },
                 color = TvColors.SecondaryText,
                 style = MaterialTheme.typography.bodySmall,

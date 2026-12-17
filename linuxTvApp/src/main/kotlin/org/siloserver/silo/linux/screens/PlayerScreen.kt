@@ -78,6 +78,7 @@ import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.MediaIcon
 import org.siloserver.silo.linux.ui.TvActionButton
+import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.playback.PlaybackDelivery
@@ -668,7 +669,7 @@ private fun PlayerAttempt(
                     Text("Playback unavailable", color = TvColors.OnSurface, style = MaterialTheme.typography.headlineMedium)
                     Text(error!!, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyLarge)
                     TvActionButton("Try again", focused = true, primary = true, onClick = { restart(route, false) })
-                    Text("A retry  ·  B back", color = TvColors.TertiaryText, style = MaterialTheme.typography.bodySmall)
+                    PromptText("{Select} Retry  ·  {Back} Back", color = TvColors.TertiaryText, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -716,7 +717,7 @@ private fun PlayerAttempt(
                 // Leave room for the timeline and transport controls when they're visible.
                 val bottom = if (controlsVisible) 160.dp else 48.dp
                 Box(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = bottom)) {
-                    HudChip("Y   Skip ${marker.first.wire}", background = TvColors.Scrim)
+                    HudChip("{Options} Skip ${marker.first.wire}", background = TvColors.Scrim)
                 }
             }
         }
@@ -984,8 +985,8 @@ private fun PlayerHud(
                 )
                 TransportButton(MediaGlyph.Forward10, "Forward 10 seconds") { onSeek(10_000L) }
                 Spacer(Modifier.weight(1f))
-                Text(
-                    text = "A Play/Pause  ·  ◀ ▶ Seek  ·  ↑ Options  ·  " + (if (hasNext) "↓ Up next  ·  " else "") + "B Back",
+                PromptText(
+                    text = "{Select} Play/Pause  ·  {Left}{Right} Seek  ·  {Up}{Menu} Options  ·  " + (if (hasNext) "{Down} Up next  ·  " else "") + "{Back} Back",
                     color = TvColors.SecondaryText,
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -1014,7 +1015,7 @@ private fun HudChip(label: String, background: Color = TvColors.SelectedContaine
             .background(background)
             .padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
-        Text(label, color = TvColors.OnSurface, style = MaterialTheme.typography.labelLarge)
+        PromptText(label, color = TvColors.OnSurface, style = MaterialTheme.typography.labelLarge)
     }
 }
 

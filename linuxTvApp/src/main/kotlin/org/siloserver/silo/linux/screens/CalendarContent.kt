@@ -29,6 +29,7 @@ import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.PosterCard
+import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvPillButton
 import org.siloserver.silo.model.calendar.CalendarFilter
@@ -121,10 +122,10 @@ internal fun CalendarContent(app: SiloAppState, input: ShellContentInput) {
                     modifier = Modifier.weight(1f), selected = i == day)
             }
         }
-        Text("← / →  Change day      X  Today      L1 / R1  Switch tabs", style = MaterialTheme.typography.bodyMedium, color = TvColors.SecondaryText)
+        PromptText("{Left}{Right} Change day      {PlayPause} Today      {SeekBack}{SeekForward} Switch tabs", style = MaterialTheme.typography.bodyMedium, color = TvColors.SecondaryText)
         when {
             state.isLoading -> LoadingView("Loading calendar…")
-            state.error != null -> Text("${state.error?.toDisplayString()}   ·   A Retry", color = TvColors.Error)
+            state.error != null -> PromptText("${state.error?.toDisplayString()}   ·   {Select} Retry", color = TvColors.Error)
             titles.isEmpty() -> Text("No releases on this day.", color = TvColors.SecondaryText, style = MaterialTheme.typography.titleLarge)
             else -> LazyRow(state = list, horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(10.dp)) {
                 itemsIndexed(titles) { i, item ->

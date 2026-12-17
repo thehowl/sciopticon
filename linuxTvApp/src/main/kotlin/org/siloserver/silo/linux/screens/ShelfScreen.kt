@@ -32,6 +32,7 @@ import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.playback.EpisodeLocation
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.PosterCard
+import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.CatalogResponse
@@ -134,11 +135,11 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
             Text(it, color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp),
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
-        error?.let { Text("$it   ·   Y Retry", color = TvColors.Error, modifier = Modifier.padding(horizontal = 54.dp)) }
+        error?.let { PromptText("$it   ·   {Options} Retry", color = TvColors.Error, modifier = Modifier.padding(horizontal = 54.dp)) }
         when {
             loading -> LoadingView()
             items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(if (error == null) "No titles here yet." else "A  Retry", color = TvColors.SecondaryText)
+                PromptText(if (error == null) "No titles here yet." else "{Select} Retry", color = TvColors.SecondaryText)
             }
             else -> CatalogGrid(items, index, true) { select(it) }
         }
@@ -223,7 +224,7 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
             style = MaterialTheme.typography.displaySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         when {
             loading -> LoadingView()
-            links.isEmpty() -> Text(error?.let { "$it   ·   A Retry" } ?: "Nothing to show here yet.",
+            links.isEmpty() -> PromptText(error?.let { "$it   ·   {Select} Retry" } ?: "Nothing to show here yet.",
                 color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp))
             else -> LazyVerticalGrid(
                 columns = GridCells.Fixed(6), state = scroll,

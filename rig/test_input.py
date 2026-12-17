@@ -14,7 +14,7 @@ import test_linux_tv as rig
 from test_linux_tv import drive, read_log, wait_log, wait_screen
 
 
-def gamepad():
+def gamepad(name="Microsoft X-Box 360 pad", vendor=0x045e, product=0x028e):
     stick = AbsInfo(0, -32768, 32767, 0, 0, 0)
     hat = AbsInfo(0, -1, 1, 0, 0, 0)
     return UInput({
@@ -22,7 +22,7 @@ def gamepad():
                    e.BTN_SELECT, e.BTN_START, e.BTN_MODE, e.BTN_THUMBL, e.BTN_THUMBR],
         e.EV_ABS: [(axis, stick) for axis in (e.ABS_X, e.ABS_Y, e.ABS_Z, e.ABS_RX, e.ABS_RY, e.ABS_RZ)]
                   + [(e.ABS_HAT0X, hat), (e.ABS_HAT0Y, hat)],
-    }, name="Microsoft X-Box 360 pad", vendor=0x045e, product=0x028e, version=0x0114)
+    }, name=name, vendor=vendor, product=product, version=1 if product == 0x11ff else 0x0114)
 
 
 def exercise():
@@ -35,6 +35,12 @@ def exercise():
     focused_app("GAMESCOPE_FOCUSED_APP_GFX", 1234)
     focused_app("GAMESCOPE_FOCUSED_APP", 1234)
     drive.reset_pad()
+    # SDL reads Steam's slot metadata when the exposed device is virtual.
+    slots = rig.STATE / "virtual-gamepads"
+    slots.write_text("[slot 0]\nVID=0x054c\nPID=0x09cc\ntype=ps4\nhandle=7\n"
+                     "[slot 1]\nVID=0x28de\nPID=0x1205\ntype=standard\nhandle=8\n")
+    os.environ["SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD"] = "1"
+    os.environ["SteamVirtualGamepadInfo"] = str(slots.resolve())
     rig.start_app("http://127.0.0.1:80")
     wait_log("opening gamepad SDL:")
     wait_screen(1.6)
@@ -61,6 +67,36 @@ def exercise():
         wait_screen(.5)
 
     focus(window)
+    wait_log("prompts:xbox360")
+    rig.shot("prompts-xbox360")
+    mark = len(read_log())
+    type_keys(0xff51, 0xff53)  # left, right
+    wait_log("prompts:keyboard", after=mark)
+    rig.shot("prompts-keyboard")
+    for kind, name, vendor, product in [
+        ("ps4", "Sony Interactive Entertainment Wireless Controller", 0x054c, 0x09cc),
+        ("ps5", "Sony Interactive Entertainment DualSense Wireless Controller", 0x054c, 0x0ce6),
+        ("steamdeck", "Steam Deck", 0x28de, 0x1205),
+        ("switchpro", "Nintendo Switch Pro Controller", 0x057e, 0x2009),
+        ("ps4", "Steam Virtual Gamepad 0", 0x28de, 0x11ff),
+        ("steamdeck", "Steam Virtual Gamepad 1", 0x28de, 0x11ff),
+    ]:
+        mark = len(read_log())
+        with gamepad(name, vendor, product) as pad:
+            wait_log("opening gamepad SDL:", 5, after=mark)
+            wait_screen(.25)
+            for value in (30000, 0):
+                pad.write(e.EV_ABS, e.ABS_X, value)
+                pad.syn()
+                wait_screen(.14)
+            wait_log(f"prompts:{kind}", 3, after=mark)
+            wait_screen(.3)
+            rig.shot(f"prompts-{kind}" + ("-virtual" if product == 0x11ff else ""))
+            mark = len(read_log())
+            drive.action("Left", .25)
+            wait_log("prompts:xbox360", after=mark)
+            print(f"PASS {name}: {kind} glyphs follow input and switch back on the original pad")
+        wait_log("disconnected gamepad SDL:", after=mark)
     drive.action("Left")
     drive.tap("A", .35)
     type_keys(ord("0"))

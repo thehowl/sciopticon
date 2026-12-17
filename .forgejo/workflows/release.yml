@@ -19,7 +19,7 @@ jobs:
       - name: Install build tools and player from Debian
         run: |
           apt-get -o Acquire::Retries=3 update
-          apt-get install -y --no-install-recommends git ca-certificates curl nodejs python3 openjdk-21-jdk mpv libsecret-1-0 file binutils
+          apt-get install -y --no-install-recommends git ca-certificates curl nodejs python3 openjdk-21-jdk mpv libsecret-1-0 file binutils gcc libc6-dev unzip
       - uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false

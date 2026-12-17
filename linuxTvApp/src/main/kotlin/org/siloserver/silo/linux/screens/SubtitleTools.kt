@@ -103,7 +103,7 @@ internal fun SubtitleTools(
     fun <T> read(result: ApiResult<T>): T? {
         if (result is ApiResult.Success) return result.data
         error = result.displayError("Couldn't load subtitles.")
-        hint = "Back to try again."
+        hint = "{Back} Try again"
         return null
     }
 
@@ -262,7 +262,7 @@ internal fun SubtitleTools(
             if (confirm != null) {
                 TvOptionList("Confirm", listOf(TvOption("Cancel", ::back), TvOption("Confirm", confirm.select)), ::back, confirm.label)
             } else {
-                TvOptionList(page.title, options, ::back, hint.ifBlank { "A  Select     B  Back" }, error, saving)
+                TvOptionList(page.title, options, ::back, hint.ifBlank { "{Select} Select     {Back} Back" }, error, saving)
             }
         }
     }

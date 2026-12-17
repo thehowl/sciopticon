@@ -30,7 +30,7 @@ internal fun TvOptionList(
     title: String,
     items: List<TvOption>,
     onBack: () -> Unit,
-    hint: String = "A  Select     B  Back",
+    hint: String = "{Select} Select     {Back} Back",
     error: String? = null,
     busy: Boolean = false,
 ) {
@@ -60,7 +60,7 @@ internal fun TvOptionList(
     ) {
         Text(title, color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(if (busy) "Saving…" else hint, color = TvColors.SecondaryText,
+        PromptText(if (busy) "Saving…" else hint, color = TvColors.SecondaryText,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         error?.let { Text(it, color = TvColors.Error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         LazyColumn(state = scroll, contentPadding = PaddingValues(vertical = 8.dp),

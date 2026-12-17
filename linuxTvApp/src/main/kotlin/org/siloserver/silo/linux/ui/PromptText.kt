@@ -1,0 +1,78 @@
+package org.siloserver.silo.linux.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.loadSvgPainter
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.em
+import org.siloserver.silo.linux.input.LocalTvInputRegistry
+
+// Action names in hints match TvAction. Only the keyboard shortcuts are
+// app-specific; ControllerImage supplies the active controller's SVGs.
+private val keys = mapOf(
+    "Select" to "return", "Back" to "escape", "PlayPause" to "space_icon", "Options" to "y",
+    "Menu" to "m", "SeekBack" to "page_up", "SeekForward" to "page_down",
+    "Up" to "arrow_up", "Down" to "arrow_down", "Left" to "arrow_left", "Right" to "arrow_right",
+    "Move" to "arrows",
+)
+private val token = Regex("""\{([A-Z][a-zA-Z]+)}""")
+
+@Composable
+internal fun PromptText(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = TvColors.SecondaryText,
+    style: TextStyle = LocalTextStyle.current,
+    textAlign: TextAlign? = null,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
+) {
+    val art = LocalTvInputRegistry.current.controller
+    val (label, icons) = remember(text, art, color) {
+        val content = mutableMapOf<String, InlineTextContent>()
+        val label = buildAnnotatedString {
+            var start = 0
+            token.findAll(text).forEach { match ->
+                val name = match.groupValues[1]
+                val svg = art?.icons?.get(name)
+                val key = keys[name]
+                if (svg == null && key == null) return@forEach
+                append(text.substring(start, match.range.first))
+                appendInlineContent(name, name)
+                start = match.range.last + 1
+                val size = if (svg == null) 1.32.em else 1.72.em
+                content[name] = InlineTextContent(Placeholder(size, size, PlaceholderVerticalAlign.TextCenter)) {
+                    val painter = if (svg != null) {
+                        val density = LocalDensity.current
+                        remember(svg, density) { loadSvgPainter(svg.byteInputStream(), density) }
+                    } else {
+                        painterResource("keys/$key.svg")
+                    }
+                    val background = if (color == TvColors.FocusedContent) Modifier.background(TvColors.Background, CircleShape)
+                        else Modifier
+                    Image(painter, contentDescription = name, modifier = background)
+                }
+            }
+            append(text.substring(start))
+        }
+        label to content
+    }
+    Text(label, modifier = modifier, color = color, style = style, textAlign = textAlign,
+        maxLines = maxLines, overflow = overflow, inlineContent = icons)
+}

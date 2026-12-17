@@ -4,7 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import java.awt.Window
 import java.io.FileInputStream
 import java.nio.ByteBuffer
@@ -28,6 +30,17 @@ enum class TvAction {
  * consume D-pad/Select/Back before the screen underneath sees them.
  */
 class TvInputRegistry {
+    internal var controller by mutableStateOf<ControllerArt?>(null)
+        private set
+
+    internal fun useController(art: ControllerArt?) {
+        if (controller === art) return
+        controller = art
+        if (System.getenv("SILO_RIG_TRACE") == "1") {
+            System.err.println("[rig] prompts:${art?.type ?: "keyboard"}")
+        }
+    }
+
     private data class Entry(
         val id: Int,
         val priority: Int,
@@ -82,6 +95,7 @@ class TvInputRegistry {
             if (keysDown.remove(action) != null) release(action, false)
             return
         }
+        useController(null)
         val now = nowMs()
         val start = keysDown.getOrPut(action) { now }
         dispatch(action, now - start)
@@ -129,9 +143,8 @@ internal fun direction(horizontal: Boolean, value: Int, threshold: Int = 16384):
     else -> null
 }
 
-class GamepadReader(
-    private val onAction: (TvAction, Long) -> Unit,
-    private val onRelease: (TvAction, Boolean) -> Unit,
+internal class GamepadReader(
+    private val registry: TvInputRegistry,
     private val deviceOverride: String? = System.getenv("SILO_GAMEPAD")?.takeIf { it.isNotBlank() },
 ) {
     private val running = AtomicBoolean(false)
@@ -179,12 +192,15 @@ class GamepadReader(
     }
 
     private fun readLoop() {
-        if (deviceOverride == null) {
-            val handled = readControllers(running::get, ::updateSource) { prefix ->
+        val handled = readControllers(
+            running::get, ::updateSource,
+            disconnected = { prefix ->
                 heldBySource.keys.filter { it.startsWith(prefix) }.forEach { releaseSource(it, true) }
-            }
-            if (handled) return
-        }
+            },
+            display = { art -> SwingUtilities.invokeLater { if (enabled) registry.useController(art) } },
+            rawDevice = deviceOverride != null,
+        )
+        if (handled) return
         // Explicit device selection and machines without SDL use joydev.
         while (running.get()) {
             val path = findDevice()
@@ -286,7 +302,7 @@ class GamepadReader(
         val removed = heldBySource.remove(source) ?: return
         if (removed !in heldBySource.values && presses.remove(removed) != null) {
             SwingUtilities.invokeLater {
-                onRelease(removed, cancelled || !enabled || gamescope?.overlayHasInput() == true)
+                registry.release(removed, cancelled || !enabled || gamescope?.overlayHasInput() == true)
             }
         }
     }
@@ -296,14 +312,14 @@ class GamepadReader(
             if (!enabled || !running.get()) return@invokeLater
             if (gamescope?.overlayHasInput() == true) {
                 presses.keys.toList().forEach {
-                    if (presses.remove(it) != null) onRelease(it, true)
+                    if (presses.remove(it) != null) registry.release(it, true)
                 }
                 return@invokeLater
             }
             // A queued repeat may outlive its press, even across a quick re-press.
             if (repeat != null && presses[action] !== repeat) return@invokeLater
             val heldMs = if (repeat == null) 0L else nowMs() - repeat.start
-            onAction(action, heldMs)
+            registry.dispatch(action, heldMs)
         }
     }
 

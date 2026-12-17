@@ -78,7 +78,6 @@ import java.awt.event.WindowEvent
 
 fun main() {
     packageRoot?.resolve("resources/player/lib")?.let { dir ->
-        NativeLibrary.addSearchPath("SDL2-2.0", dir.toString())
         NativeLibrary.addSearchPath("secret-1", dir.toString())
     }
     val paths = DesktopPaths.resolve()
@@ -116,7 +115,7 @@ fun main() {
         }
 
         DisposableEffect(Unit) {
-            val reader = GamepadReader(onAction = inputRegistry::dispatch, onRelease = inputRegistry::release)
+            val reader = GamepadReader(inputRegistry)
             // The player HUD leaves focus here. A desktop switch must stop
             // held D-pad repeats.
             val manager = KeyboardFocusManager.getCurrentKeyboardFocusManager()

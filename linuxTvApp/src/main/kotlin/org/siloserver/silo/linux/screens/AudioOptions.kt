@@ -26,6 +26,7 @@ import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.playback.AudioPart
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
 import org.siloserver.silo.linux.ui.RemoteImage
+import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
@@ -57,7 +58,7 @@ internal fun AudioArtwork(audio: AudioPart, globalMs: Long, listening: Listening
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val timer = listening.sleepAt?.let { "    ·    Sleep in " + formatPlayerTime(((it - System.nanoTime()) / 1_000_000).coerceAtLeast(0)) }.orEmpty()
                 Text("${listening.rate}×$timer", color = TvColors.SecondaryText)
-                Text("↑  Chapters, speed, bookmarks and sleep timer", color = TvColors.SecondaryText)
+                PromptText("{Up} Chapters, speed, bookmarks and sleep timer", color = TvColors.SecondaryText)
             }
         }
     }

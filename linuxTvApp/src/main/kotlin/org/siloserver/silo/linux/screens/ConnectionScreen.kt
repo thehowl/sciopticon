@@ -48,7 +48,7 @@ internal fun ConnectionScreen(app: SiloAppState) {
     }
     if (running) {
         RegisterTvInput { if (it == TvAction.Back) app.back() }
-        LoadingView("Measuring connection speed…    B  Cancel")
+        LoadingView("Measuring connection speed…    {Back} Cancel")
     } else {
         val hint = result ?: "Downloads up to 1 GB from your server. Saves the result for automatic playback quality."
         TvOptionList("Connection speed", listOf(

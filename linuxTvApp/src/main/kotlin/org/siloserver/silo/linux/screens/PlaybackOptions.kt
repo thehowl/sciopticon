@@ -36,6 +36,7 @@ import org.siloserver.silo.linux.playback.VideoChoices
 import org.siloserver.silo.linux.playback.TrackOption
 import org.siloserver.silo.linux.cast.VideoRemote
 import org.siloserver.silo.linux.ui.TvCardShape
+import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvPanelShape
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
@@ -191,7 +192,7 @@ internal fun PlaybackOptions(
                 Text(help, modifier = Modifier.padding(horizontal = 12.dp), color = TvColors.SecondaryText,
                     style = MaterialTheme.typography.bodyMedium)
             }
-            Text("A Select   ·   B Back", modifier = Modifier.padding(horizontal = 12.dp),
+            PromptText("{Select} Select   ·   {Back} Back", modifier = Modifier.padding(horizontal = 12.dp),
                 color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
         }
     }

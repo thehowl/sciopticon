@@ -42,6 +42,10 @@ The **0.2.7** Electron client can install the native package from its Start menu
 
 ## Controller
 
+On-screen icons follow the last device you used. For example, selecting a
+title shows a cross on a DualShock 4 and the south face button on a Steam
+Deck. The table uses Xbox names for the default Gamepad layout.
+
 | Input | Action |
 |---|---|
 | D-pad / either stick | Move focus. Left and Right seek during playback. |
@@ -64,8 +68,12 @@ During playback Sciopticon asks Steam or the desktop to keep the screen
 awake, even with no controller input. Pausing, stopping or finishing playback
 releases the request. This leaves your system power settings unchanged.
 
-For Steam Input, use the standard **Gamepad** template. SDL2 handles mapped
-controllers, including disconnects and reconnects. Sciopticon ignores gamepad
+For Steam Input, use the standard **Gamepad** template. SDL3 handles mapped
+controllers, including disconnects and reconnects. ControllerImage matches
+icons to the controller SDL identifies, including Steam's virtual gamepad
+metadata when available. If Steam only exposes an Xbox pad, the prompts
+will be Xbox-style. A forced raw joystick also uses Xbox prompts.
+Sciopticon ignores gamepad
 input while its windows are in the background or Gamescope reports that
 an overlay has taken input focus. Select a field with A, then type or paste
 using Steam's keyboard (Steam + X) or a physical keyboard. Press Enter or
@@ -203,7 +211,7 @@ cancel automatic playback or press B to return to detail.
 
 ## Build
 
-Sciopticon uses Compose Multiplatform Desktop and the shared Kotlin domain and network code from [Silo Android](https://github.com/Silo-Server/silo-android/tree/6e1a13ceb). Use a full JDK 21. Gradle verifies the dependency checksums in `gradle/verification-metadata.xml`.
+Sciopticon uses Compose Multiplatform Desktop and the shared Kotlin domain and network code from [Silo Android](https://github.com/Silo-Server/silo-android/tree/6e1a13ceb). Use a full JDK 21, a C compiler, libc development headers, curl and unzip on x86-64 Linux. Gradle verifies dependency checksums in `gradle/verification-metadata.xml`. The first app build runs `scripts/build-controller-images.sh` to fetch and verify pinned ControllerImage and SDL3 inputs. Subsequent builds can reuse the verified Gradle cache offline.
 
 ```bash
 ./gradlew :shared:desktopTest
@@ -216,7 +224,7 @@ Sciopticon uses Compose Multiplatform Desktop and the shared Kotlin domain and n
 For the **Steam Deck distribution**, use Debian 13 amd64, as in [Forgejo CI](https://zxq.co/howl/sciopticon/src/branch/main/.forgejo/workflows/release.yml):
 
 ```bash
-sudo apt install openjdk-21-jdk mpv libsecret-1-0 file binutils python3 curl
+sudo apt install openjdk-21-jdk mpv libsecret-1-0 file binutils python3 curl gcc libc6-dev unzip
 scripts/bundle-player.sh
 ./gradlew --dependency-verification=strict :linuxTvApp:packageLinuxTar
 scripts/prepare-release.sh
@@ -225,7 +233,7 @@ python3 rig/test_install.py
 
 The output is `linuxTvApp/build/distributions/sciopticon-<version>-linux-x64.tar.gz`, its SHA-256 and `latest.json`. CI builds and tests the bundle on `main`. Pushing a new `vX.Y.Z` tag matching `VERSION` publishes these files and the installer together. The minimum glibc version depends on the JDK and native libraries in the build environment.
 
-The JAR in `linuxTvApp/build/compose/jars/` and the Debian package in `linuxTvApp/build/compose/binaries/main/deb/` use the host's mpv or VLC. For development, install `libsecret-1-0`, SDL2, mpv and `libvlc5` with `vlc-plugin-base` and `vlc-plugin-video-output`. Windowed and non-composited playback require VLC. An unlocked Secret Service lets the app store a new session key in the desktop keyring.
+The JAR in `linuxTvApp/build/compose/jars/` and the Debian package in `linuxTvApp/build/compose/binaries/main/deb/` use the host's mpv or VLC. For development, install `libsecret-1-0`, mpv and `libvlc5` with `vlc-plugin-base` and `vlc-plugin-video-output`. Windowed and non-composited playback require VLC. An unlocked Secret Service lets the app store a new session key in the desktop keyring.
 
 See the [port notes](https://zxq.co/howl/sciopticon/src/branch/main/docs/linux-port.md) and [headless rig](https://zxq.co/howl/sciopticon/src/branch/main/rig/README.md) for architecture, coverage and limitations.
 

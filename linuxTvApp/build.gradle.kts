@@ -34,7 +34,16 @@ dependencies {
 }
 
 val releaseVersion = rootProject.file("VERSION").readText().trim()
+val controllerImages by tasks.registering(Exec::class) {
+    val script = rootProject.file("scripts/build-controller-images.sh")
+    val output = layout.buildDirectory.dir("controller-images").get().asFile
+    inputs.file(script)
+    outputs.dir(output)
+    environment("OFFLINE", gradle.startParameter.isOffline.toString())
+    commandLine("bash", script, output, gradle.gradleUserHomeDir.resolve("caches/sciopticon-controllers"))
+}
 tasks.processResources {
+    from(controllerImages)
     from("assets") { include("icon.png") }
     from(rootProject.file("VERSION"))
 }
@@ -93,7 +102,7 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
         providers.exec { commandLine("dpkg-deb", "--raw-extract", deb, root) }.result.get()
         val control = root.resolve("DEBIAN/control")
         control.writeText(control.readText().replace(
-            "Depends: ", "Recommends: mpv, libsdl2-2.0-0\nDepends: libsecret-1-0, libvlc5, vlc-plugin-base, vlc-plugin-video-output, "
+            "Depends: ", "Recommends: mpv\nDepends: libsecret-1-0, libvlc5, vlc-plugin-base, vlc-plugin-video-output, "
         ))
         providers.exec {
             commandLine("dpkg-deb", "--root-owner-group", "--build", root, deb)

@@ -33,6 +33,7 @@ import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.ui.TvActionButton
+import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvTextEntry
 import org.siloserver.silo.model.auth.DeviceCodeFormat
@@ -138,7 +139,7 @@ internal fun CodeSignIn(app: SiloAppState, serverUrl: String, onBack: () -> Unit
             }
         }
         if (!saving) TvActionButton(if (canRetry) "Try again" else "Use password", focused = true, onClick = ::activate)
-        Text("B  Back to sign-in", color = TvColors.SecondaryText)
+        PromptText("{Back} Back to sign-in", color = TvColors.SecondaryText)
     }
 }
 

@@ -34,6 +34,7 @@ import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.MediaIcon
 import org.siloserver.silo.linux.ui.TvActionButton
+import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvPanelShape
 import org.siloserver.silo.model.catalog.ItemDetail
@@ -136,15 +137,15 @@ internal fun RatingDialog(
                 style = MaterialTheme.typography.titleLarge, color = TvColors.OnSurface)
             error?.let { Text(it, color = TvColors.Error, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis) }
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                TvActionButton(if (saving) "Saving…" else "A  Save", focused = score > 0, enabled = score > 0) {
+                TvActionButton(if (saving) "Saving…" else "{Select} Save", focused = score > 0, enabled = score > 0) {
                     if (score > 0) save(score)
                 }
                 if (item.userRating != null) {
-                    Text("X  Clear rating", color = TvColors.OnSurface, modifier = Modifier.clickable { save(null) })
+                    PromptText("{PlayPause} Clear rating", color = TvColors.OnSurface, modifier = Modifier.clickable { save(null) })
                 }
-                Text("B  Cancel", color = TvColors.OnSurface, modifier = Modifier.clickable(enabled = !saving, onClick = onBack))
+                PromptText("{Back} Cancel", color = TvColors.OnSurface, modifier = Modifier.clickable(enabled = !saving, onClick = onBack))
             }
-            Text("←  →   Adjust by half a star", color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
+            PromptText("{Left}{Right} Adjust by half a star", color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

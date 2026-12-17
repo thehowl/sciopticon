@@ -49,6 +49,7 @@ import org.siloserver.silo.linux.ui.SciopticonLogo
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.linux.ui.TvActionButton
+import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvTextEntry
 import org.siloserver.silo.linux.ui.TvPanelShape
@@ -322,8 +323,8 @@ fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
             Text("Connecting…", color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
         }
         ButtonRow(buttons, focused, primaryIndex = 1, onActivate = ::activate)
-        Text(
-            "D-pad move  ·  A select  ·  B back" + if (updates.enabled) "  ·  Start updates" else "",
+        PromptText(
+            "{Move} Move  ·  {Select} Select  ·  {Back} Back" + if (updates.enabled) "  ·  {Menu} Updates" else "",
             color = TvColors.TertiaryText,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.fillMaxWidth(),
@@ -758,8 +759,8 @@ fun ProfilesScreen(appState: SiloAppState) {
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                Text(
-                    "D-pad move  ·  A select",
+                PromptText(
+                    "{Move} Move  ·  {Select} Select",
                     color = TvColors.TertiaryText,
                     style = MaterialTheme.typography.bodySmall,
                 )

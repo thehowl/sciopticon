@@ -58,6 +58,7 @@ import org.siloserver.silo.linux.ui.RemoteImage
 import org.siloserver.silo.linux.ui.SciopticonLogo
 import org.siloserver.silo.linux.ui.TvActionButton
 import org.siloserver.silo.linux.ui.TvCardShape
+import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
@@ -431,7 +432,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
                 ) {
                     Text(error!!, color = TvColors.OnSurface, style = MaterialTheme.typography.headlineSmall)
                     TvActionButton("Try again", focused = true, primary = true) { reload += 1 }
-                    Text("A retry  ·  B back", color = TvColors.TertiaryText, style = MaterialTheme.typography.bodySmall)
+                    PromptText("{Select} Retry  ·  {Back} Back", color = TvColors.TertiaryText, style = MaterialTheme.typography.bodySmall)
                 }
             }
             item != null -> DetailHero(
@@ -506,7 +507,7 @@ private fun EpisodeOptions(
             TvOption("Back", onBack),
         ),
         onBack = onBack,
-        hint = if (data.resumeSeconds() > 0) "Changing watched status clears this episode's resume point." else "A  Select     B  Back",
+        hint = if (data.resumeSeconds() > 0) "Changing watched status clears this episode's resume point." else "{Select} Select     {Back} Back",
         busy = saving,
         error = error,
     )
@@ -577,11 +578,11 @@ private fun DetailHero(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 SciopticonLogo(dimmed = true)
-                Text(
+                PromptText(
                     when {
-                        zone == DetailZone.Episodes && episodeIndex in episodes.indices -> "Y  Episode options      B  Back"
-                        zone == DetailZone.Cast && cast.getOrNull(castIndex)?.personId?.toLongOrNull() != null -> "A  View titles      B  Back"
-                        else -> "B  Back"
+                        zone == DetailZone.Episodes && episodeIndex in episodes.indices -> "{Options} Episode options      {Back} Back"
+                        zone == DetailZone.Cast && cast.getOrNull(castIndex)?.personId?.toLongOrNull() != null -> "{Select} View titles      {Back} Back"
+                        else -> "{Back} Back"
                     },
                     color = TvColors.SecondaryText,
                     style = MaterialTheme.typography.labelMedium,

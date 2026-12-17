@@ -69,6 +69,7 @@ import org.siloserver.silo.linux.ui.PosterCard
 import org.siloserver.silo.linux.ui.RemoteImage
 import org.siloserver.silo.linux.ui.SciopticonLogo
 import org.siloserver.silo.linux.ui.TvActionButton
+import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvTextEntry
 import org.siloserver.silo.linux.ui.TvOption
@@ -396,8 +397,8 @@ private fun ProfileMenuOverlay(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Text(
-                "D-pad move  ·  A select  ·  B close",
+            PromptText(
+                "{Move} Move  ·  {Select} Select  ·  {Back} Close",
                 color = TvColors.TertiaryText,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -545,7 +546,7 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
                         style = MaterialTheme.typography.headlineSmall,
                     )
                     TvActionButton("Try again", focused = true, primary = true, onClick = { viewModel.refresh() })
-                    Text("A retry  ·  Up navigation", color = TvColors.TertiaryText, style = MaterialTheme.typography.bodySmall)
+                    PromptText("{Select} Retry  ·  {Up} Navigation", color = TvColors.TertiaryText, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -624,11 +625,11 @@ private fun HomeSelection(section: ResolvedSection, column: Int) {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = TvColors.SecondaryText,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Text(
+            PromptText(
                 when {
-                    item == null -> "A  Open"
-                    item.seriesEpisode() != null -> "A  Episodes      X  Play      Y  More"
-                    else -> "A  Details      X  Play      Y  More"
+                    item == null -> "{Select} Open"
+                    item.seriesEpisode() != null -> "{Select} Episodes      {PlayPause} Play      {Options} More"
+                    else -> "{Select} Details      {PlayPause} Play      {Options} More"
                 },
                 style = MaterialTheme.typography.labelMedium, color = TvColors.SecondaryText,
             )
@@ -924,17 +925,17 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                 modifier = Modifier.padding(horizontal = 48.dp, vertical = 10.dp))
         }
         if (personal && (header || items.isEmpty())) {
-            Text("X  Collections", color = TvColors.SecondaryText, modifier = Modifier.padding(start = 54.dp, bottom = 8.dp))
+            PromptText("{PlayPause} Collections", color = TvColors.SecondaryText, modifier = Modifier.padding(start = 54.dp, bottom = 8.dp))
         }
         if (library != null) {
             val info = listOfNotNull(filter.sort.label, filter.genre, filter.rating).joinToString("  ·  ")
-            Text("Y  Filters and sections     ·     $info", color = TvColors.SecondaryText,
+            PromptText("{Options} Filters and sections     ·     $info", color = TvColors.SecondaryText,
                 modifier = Modifier.padding(start = 54.dp, bottom = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         when {
             loading -> LoadingView("Loading $title…")
             items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(error?.let { "$it   ·   A Retry" } ?: "$title is empty",
+                PromptText(error?.let { "$it   ·   {Select} Retry" } ?: "$title is empty",
                     color = TvColors.SecondaryText, style = MaterialTheme.typography.headlineSmall)
             }
             else -> {
@@ -1043,8 +1044,8 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
         Column(Modifier.fillMaxSize()) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                 Text("Search", color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall)
-                if (appState.searchQuery.isNotBlank()) Text("Y  People", color = TvColors.SecondaryText)
-                if (requestsEnabled && appState.searchError == null) Text("X  Requests", color = TvColors.SecondaryText)
+                if (appState.searchQuery.isNotBlank()) PromptText("{Options} People", color = TvColors.SecondaryText)
+                if (requestsEnabled && appState.searchError == null) PromptText("{PlayPause} Requests", color = TvColors.SecondaryText)
             }
             Spacer(Modifier.height(14.dp))
             val fieldFocused = LocalContentFocused.current && appState.searchZone == 0 && !editing
@@ -1082,7 +1083,7 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                 if (appState.searchLoading) {
                     Text("Searching…", color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
                 } else if (appState.searchError != null) {
-                    Text(appState.searchError!! + "   ·   X Retry", color = TvColors.Error, style = MaterialTheme.typography.bodyMedium)
+                    PromptText(appState.searchError!! + "   ·   {PlayPause} Retry", color = TvColors.Error, style = MaterialTheme.typography.bodyMedium)
                 } else if (appState.searchQuery.isNotBlank() && appState.searchItems.isNotEmpty()) {
                     val suffix = if (appState.searchTotal == 1) "" else "s"
                     Text(
@@ -1097,8 +1098,8 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 } else {
-                    Text(
-                        "Press A to type · pick a result with the D-pad",
+                    PromptText(
+                        "{Select} Type    ·    {Move} Choose a result",
                         color = TvColors.TertiaryText,
                         style = MaterialTheme.typography.bodyMedium,
                     )

@@ -35,7 +35,7 @@ The account password is supplied locally.
 - Optional: mpv and xcompmgr for composited Xvfb. The Gamescope variant
   uses `gamescope`, `gamescopectl`, Xwayland, Vulkan and the app’s normal
   renderer selection. It runs without a Steam client or a desktop window.
-- A user with SDL2 access to the controller or read access to `/dev/input/js*`; the existing
+- A user with SDL3 access to the controller or read access to `/dev/input/js*`; the existing
   `gamepad.py` creates the device on `/dev/uinput`.
 
 ## Run the smoke suite
@@ -59,7 +59,7 @@ python3 rig/test_device_login.py
 # disposable Silo server with Redis. Requires Docker and FFmpeg.
 python3 rig/test_server_features.py
 
-# Optional: SDL2 hotplug, overlay focus and mixed entry (python3-evdev, libXtst, xprop).
+# Optional: SDL3 physical and Steam virtual gamepad icons, hotplug, overlay focus and mixed entry (python3-evdev, libXtst, xprop).
 # Starts its own Xvfb to keep the simulated keypresses private.
 python3 rig/test_input.py
 
@@ -220,7 +220,7 @@ and `back:`. Each start is matched against fresh log output and its session ID.
 
 ## Notes and limits
 
-- The rig launcher provides an SDL2 mapping specifically for the virtual
+- The rig launcher provides an SDL3 mapping specifically for the virtual
   Xbox pad. Its extra digital trigger buttons shift Back and Start relative
   to a standard 360 controller.
 - `test_input.py` uses private X11 root properties to simulate Steam

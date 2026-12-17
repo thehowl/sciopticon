@@ -73,7 +73,10 @@ Added desktop platform actuals/sources:
   - Manual TV focus model (`TvInputRegistry` + `RegisterTvInput`): every screen
     owns deterministic D-pad focus instead of depending on Compose's default
     focus traversal. Text fields and menus take priority over the underlying screen.
-  - SDL2 supplies controller mappings and hotplug events. Xbox-style
+  - SDL3 supplies controller mappings, Steam Input metadata and hotplug events.
+    ControllerImage resolves the active device's prompts using its bundled
+    Kenney and standard artwork. Physical keyboard shortcuts use Kenney keys.
+    Xbox-style
     `/dev/input/js*` remains available for an explicit device or as a
     fallback. Either stick and the D-pad move focus. Losing window focus
     suspends gamepad actions and clears repeat timers. In Steam mode,

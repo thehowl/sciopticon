@@ -30,6 +30,7 @@ import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.ui.LoadingView
+import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvTextEntry
 import org.siloserver.silo.linux.ui.TvPillButton
@@ -135,11 +136,11 @@ internal fun RequestsScreen(app: SiloAppState, initial: String) {
             TvPillButton("Search titles", searching && focus < 0, { switch(true); editing = true }, selected = searching)
         }
         val hint = when {
-            !searching -> "A  Open a request or refresh the list"
-            results.totalPages > 1 -> "${results.query}     ·     LB / RB   Page ${results.page} of ${results.totalPages}"
-            else -> results.query.ifBlank { "A  Enter a title" }
+            !searching -> "{Select} Open a request or refresh the list"
+            results.totalPages > 1 -> "${results.query}     ·     {SeekBack}{SeekForward} Page ${results.page} of ${results.totalPages}"
+            else -> results.query.ifBlank { "{Select} Enter a title" }
         }
-        Text(hint, color = TvColors.SecondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        PromptText(hint, color = TvColors.SecondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
         when {
             loading -> LoadingView()
             error != null -> Text(error.toDisplayString(), color = TvColors.Error)

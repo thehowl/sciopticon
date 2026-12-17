@@ -112,6 +112,6 @@ internal fun NotificationsScreen(app: SiloAppState) {
         null -> null
         else -> "Couldn't refresh notifications. Try again."
     }
-    val hint = if (rows.isEmpty()) "No notifications yet." else "$unread unread    ·    A  Open title     B  Back"
+    val hint = if (rows.isEmpty()) "No notifications yet." else "$unread unread    ·    {Select} Open title     {Back} Back"
     TvOptionList("Notifications", options, { app.back() }, hint, error ?: message, busy)
 }
