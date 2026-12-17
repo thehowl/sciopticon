@@ -1,6 +1,7 @@
 package org.siloserver.silo.linux
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +37,7 @@ import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.input.GamepadReader
 import org.siloserver.silo.linux.input.LocalTvInputRegistry
+import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.input.TvInputRegistry
 import org.siloserver.silo.linux.playback.nativePlaybackAvailable
@@ -199,10 +201,6 @@ internal fun handleKeyboard(event: KeyEvent, registry: TvInputRegistry): Boolean
 @Composable
 private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?, onExit: () -> Unit) {
     Box(Modifier.fillMaxSize().background(TvColors.Background)) {
-        if (appState.updates.installing) {
-            LoadingView(appState.updates.label)
-            return@Box
-        }
         when (val route = appState.route) {
             AppRoute.Starting -> LoadingView("Starting Sciopticon…")
             AppRoute.ServerSetup -> ServerSetupScreen(appState, onExit)
@@ -224,6 +222,13 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
             is AppRoute.LibraryOptions -> LibraryOptions(appState, route)
             is AppRoute.Shelf -> key(route) { ShelfScreen(appState, route) }
             is AppRoute.Links -> ShelfLinks(appState, route)
+        }
+        // Keep the menu and its selection alive so a failed download can be retried.
+        if (appState.updates.installing) {
+            RegisterTvInput(priority = 100) {}
+            Box(Modifier.fillMaxSize().background(TvColors.Background).clickable(enabled = false) {}) {
+                LoadingView(appState.updates.label)
+            }
         }
     }
 }
