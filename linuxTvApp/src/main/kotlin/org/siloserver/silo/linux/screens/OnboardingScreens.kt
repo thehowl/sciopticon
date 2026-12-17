@@ -302,7 +302,12 @@ fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
 
     OnboardingScaffold(
         title = "Connect to Silo",
-        subtitle = "Point this TV at your Silo server to get started.",
+        subtitle = if (appState.preferences.persistent) {
+            "Point this TV at your Silo server to get started."
+        } else {
+            "Can’t open saved data. Check your keyring or file permissions and reopen Sciopticon.\n" +
+                "New sign-ins will last only until you exit."
+        },
     ) {
         FieldBox(
             label = "Server address",
@@ -526,7 +531,7 @@ fun LoginScreen(appState: SiloAppState, serverUrl: String) {
 
     OnboardingScaffold(
         title = "Sign in",
-        subtitle = if (appState.preferences.persistent) serverUrl else "$serverUrl\nKeyring unavailable. Sign-in lasts until you exit.",
+        subtitle = if (appState.preferences.persistent) serverUrl else "$serverUrl\nSaved data unavailable. Sign-in lasts until you exit.",
     ) {
         if (credentials) {
             val label = options.directoryProvider?.displayName?.let { "Username   ·   $it" } ?: "Username"

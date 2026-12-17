@@ -26,7 +26,8 @@ The account password is supplied locally.
   `SILO_JDK` overrides autodetection).
 - `Xvfb`, `xdpyinfo`, `xwininfo`, ImageMagick `import`/`identify`/`convert`.
 - `libsecret-1-0`, `dbus-daemon` and `gnome-keyring-daemon`. The suite starts
-  its own temporary bus and keyring; it never uses the desktop keyring.
+  its own temporary bus and keyring for desktop tests. The main Gamescope
+  suite simulates Gaming Mode without a keyring. Neither uses the host keyring.
 - `python3` with `python3-xlib` for text entry, plus `evdev` in a venv (`ensure-gamepad.sh` creates `rig/.venv` if
   needed) for the virtual pad.
 - VLC runtime (`libvlc.so.5`, `vlc` data/plugins) for in-app playback. The
@@ -112,7 +113,7 @@ systemd-run --user --scope -p CPUQuota=200% -p CPUWeight=10 -p IOWeight=10 \
 
 Unless `SILO_RIG_BINARY` is set, the suite builds the
 `:linuxTvApp:packageUberJarForCurrentOS` target with dependency verification.
-It resets encrypted preferences, legacy preferences and the journal in
+It resets encrypted preferences, the local key, legacy preferences and the journal in
 `rig/.state/test-app-data`, then launches with muted audio, fullscreen and
 trace logs. Xvfb tests force software UI rendering. For Gamescope, Sciopticon
 detects fullscreen from the environment and the suite checks compositor

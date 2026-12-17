@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -31,6 +31,7 @@ SHOTS = Path(os.environ.get("RIG_SHOTS", DIR / "screenshots"))
 DISPLAY = os.environ.get("RIG_DISPLAY", ":99")
 SILO_URL = os.environ.get("SILO_URL", "http://127.0.0.1:8091")
 APP_LOG = LOGS / "app.log"
+NO_BUS = f"unix:path={STATE.resolve()}/missing-bus"
 TESTS = []
 
 
@@ -69,8 +70,8 @@ def rig_env(**extra: str) -> dict:
     return env
 
 
-def start_app(initial_url: str | None = SILO_URL) -> None:
-    env = rig_env(SILO_SKIP_BUILD="1")
+def start_app(initial_url: str | None = SILO_URL, **extra: str) -> None:
+    env = rig_env(SILO_SKIP_BUILD="1", **extra)
     if initial_url is None:
         env["SILO_SERVER_URL"] = ""
     else:
@@ -372,7 +373,7 @@ def main() -> int:
     SHOTS.mkdir(parents=True, exist_ok=True)
     stop_app()
     DATA.mkdir(parents=True, exist_ok=True)
-    for name in ("state.properties", "state.enc", "playback-journal.json"):
+    for name in ("state.properties", "state.enc", "state.key", "playback-journal.json"):
         (DATA / name).unlink(missing_ok=True)
 
     build_env = rig_env()
@@ -718,6 +719,13 @@ def main() -> int:
     for filename in ("state.enc", "playback-journal.json"):
         check((DATA / filename).stat().st_mode & 0o077 == 0, filename + " is private to the user")
 
+    local_key = DATA / "state.key"
+    if os.environ.get("RIG_GAMESCOPE"):
+        check(local_key.stat().st_mode & 0o777 == 0o600 and local_key.stat().st_size == 32,
+              "without Secret Service the session key is private to the user")
+    else:
+        check(not local_key.exists(), "an unlocked desktop keyring needs no key file")
+
     # --- Persistence across restart ------------------------------------------
     first_log = APP_LOG.read_text(errors="replace") if APP_LOG.exists() else ""
     try:
@@ -726,6 +734,14 @@ def main() -> int:
         pass
     stop_app()
     time.sleep(0.8)
+    if not os.environ.get("RIG_GAMESCOPE"):
+        protected = (DATA / "state.enc").read_bytes()
+        start_app(None, DBUS_SESSION_BUS_ADDRESS=NO_BUS)
+        wait_log("server-setup:ready")
+        wait_log("Using a temporary session")
+        stop_app()
+        check((DATA / "state.enc").read_bytes() == protected and not local_key.exists(),
+              "a missing keyring leaves the saved session intact")
     start_app(None)  # no server-url env: must restore from saved session
     try:
         wait_log("[rig] shell:entered:Home", 15)
@@ -877,7 +893,8 @@ def main() -> int:
 
 if __name__ == "__main__":
     STATE.mkdir(parents=True, exist_ok=True)
-    with private_keyring() as address:
+    # Gaming Mode can lack a Secret Service. Exercise that path on both launches.
+    with (nullcontext(NO_BUS) if os.environ.get("RIG_GAMESCOPE") else private_keyring()) as address:
         os.environ["DBUS_SESSION_BUS_ADDRESS"] = address
         try:
             result = main()

@@ -50,9 +50,12 @@ Added desktop platform actuals/sources:
   registry/token slots, preserving the account-scoped key layout and JSON state.
   Each atomic write to `state.enc` uses AES-256-GCM with a fresh nonce.
   libsecret retrieves the key from the login keyring before Compose starts.
-  An older `state.properties` migrates on a successful unlock. If the keyring
-  or snapshot is unavailable the app uses an in-memory session and leaves
-  existing files untouched. An unmigrated legacy file is still plaintext.
+  Without Secret Service a new store uses a random `state.key` (0600)
+  next to `state.enc`. This relies on Linux file permissions. Subsequent
+  launches use the same key even when the keyring becomes available.
+  If an existing snapshot can't be unlocked, sign-in is temporary; the app
+  never generates a substitute key for it. The older `state.properties`
+  migrates on a successful unlock. An unmigrated legacy file is still plaintext.
 - `Dispatchers.desktop.kt`, `WallClock.desktop.kt`,
   `LanguagePresentation.desktop.kt` — JVM/Swing dispatchers, clock and locale
   canonicalization.

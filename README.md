@@ -71,11 +71,17 @@ A to accept, or Esc or B to cancel. Y also accepts the text.
 For a TV, set `SILO_FULLSCREEN=1`. A bare domain uses HTTPS. Type
 `http://` explicitly for an HTTP server. At first connection, an HTTP server
 requires explicit approval for that host and port. Use HTTPS whenever
-possible. The app encrypts preferences with a key stored in Secret Service
-and migrates the former `state.properties` on first successful unlock. When
-secure storage is unavailable, the login screen warns that your session
-will end when you exit. Unlock your keyring and restart to recover saved
-sessions. The app leaves any existing state file untouched in that mode.
+possible. Sciopticon encrypts the saved server, profile and session tokens
+in `state.enc`. On a new installation it tries the desktop keyring first.
+If Secret Service is unavailable, as can happen in Gaming Mode, Sciopticon
+saves a random key in `state.key` in the same data directory. Both files
+are private to your Linux account. Anyone with both files can read the
+session, so keep them private and together when moving your data.
+
+If a saved session can't be unlocked, Sciopticon leaves it intact and
+warns that new sign-ins are temporary. Unlock your keyring or restore the
+original `state.key` and reopen the app. A sign-in that was only held in
+memory by an earlier release needs to be entered once more.
 
 To quit without signing in, press B to return to **Connect to Silo** or
 **Accounts and servers**, then choose **Exit Sciopticon**. At the initial server
@@ -182,7 +188,7 @@ python3 rig/test_install.py
 
 The output is `linuxTvApp/build/distributions/sciopticon-<version>-linux-x64.tar.gz`, its SHA-256 and `latest.json`. CI builds and tests the bundle on `main`. Pushing a new `vX.Y.Z` tag matching `VERSION` publishes these files and the installer together. The minimum glibc version depends on the JDK and native libraries in the build environment.
 
-The JAR in `linuxTvApp/build/compose/jars/` and the Debian package in `linuxTvApp/build/compose/binaries/main/deb/` use the host's mpv or VLC. For development, install `libsecret-1-0`, SDL2, mpv and `libvlc5` with `vlc-plugin-base` and `vlc-plugin-video-output`. Windowed and non-composited playback require VLC. The desktop keyring must provide an unlocked Secret Service to remember sessions.
+The JAR in `linuxTvApp/build/compose/jars/` and the Debian package in `linuxTvApp/build/compose/binaries/main/deb/` use the host's mpv or VLC. For development, install `libsecret-1-0`, SDL2, mpv and `libvlc5` with `vlc-plugin-base` and `vlc-plugin-video-output`. Windowed and non-composited playback require VLC. An unlocked Secret Service lets the app store a new session key in the desktop keyring.
 
 See the [port notes](https://zxq.co/howl/sciopticon/src/branch/main/docs/linux-port.md) and [headless rig](https://zxq.co/howl/sciopticon/src/branch/main/rig/README.md) for architecture, coverage and limitations.
 
