@@ -63,6 +63,7 @@ import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.linux.ui.TvPillButton
+import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.CastMember
 import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.EpisodeRange
@@ -206,6 +207,17 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
     val isSeries = item?.type == "series"
     val target = if (choseEpisode) episodes.getOrNull(episodeIndex) else episodes.playTarget()
     val resume = (if (isSeries) target?.userData else item?.userData).resumeSeconds()
+    val hasOptions = isSeries || item?.type == "movie" || item?.type == "episode"
+    var titleOptions by remember { mutableStateOf(false) }
+    var similar by remember(contentId) { mutableStateOf(emptyList<BrowseItem>()) }
+    LaunchedEffect(hasOptions) {
+        if (!hasOptions) return@LaunchedEffect
+        val owner = appState.recommendations.captureSimilarAuthority() ?: return@LaunchedEffect
+        appState.recommendations.loadSimilarCards(contentId, owner, { appState.route == route }) { cards ->
+            similar = cards.filter { it.contentId != contentId && it.type in listOf("movie", "series") }
+            appState.trace("similar-loaded:count=${similar.size}")
+        }
+    }
     var groups by remember(contentId) { mutableStateOf(emptyList<ShelfLink>()) }
     LaunchedEffect(item?.contentId) {
         if (item?.type !in listOf("movie", "series")) return@LaunchedEffect
@@ -309,8 +321,9 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
             })
         }
         if (partyItem != null) add(DetailAction("Watch Party") { appState.navigate(AppRoute.Party(partyItem)) })
-        if (related.isNotEmpty()) add(DetailAction("More") {
-            appState.navigate(AppRoute.Links(item?.title ?: "Crew and collections", cards = related))
+        if (hasOptions || related.isNotEmpty()) add(DetailAction("More") {
+            if (hasOptions) titleOptions = true
+            else appState.navigate(AppRoute.Links(item?.title ?: "Crew and collections", cards = related))
         })
     }
     val playCount = if (startOver) 2 else 1
@@ -349,11 +362,17 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
     }
 
     var options by remember { mutableStateOf<EpisodeListItem?>(null) }
+    if (titleOptions && item != null) {
+        TitleOptions(appState, item, libraryId, seasons.getOrNull(seasonIndex), related, similar,
+            onChanged = { titleOptions = false; reload++ }, onBack = { titleOptions = false })
+        return
+    }
     val selected = options
     if (selected != null) {
-        EpisodeOptions(appState, selected, onSaved = { updated ->
+        EpisodeOptions(appState, selected, libraryId, onSaved = { updated ->
             episodes = episodes.map { if (it.contentId == updated.contentId) updated else it }
             options = null
+            reload++
         }, onBack = { options = null })
         return
     }
@@ -365,6 +384,10 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
         }
         if (item == null) {
             if (action == TvAction.Select && error != null) reload++
+            return@RegisterTvInput
+        }
+        if (action == TvAction.Options && hasOptions && zone != DetailZone.Episodes) {
+            titleOptions = true
             return@RegisterTvInput
         }
         when (zone) {
@@ -475,6 +498,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
 private fun EpisodeOptions(
     appState: SiloAppState,
     episode: EpisodeListItem,
+    libraryId: Int?,
     onSaved: (EpisodeListItem) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -533,6 +557,11 @@ private fun EpisodeOptions(
     }
 
     val code = "S${episode.seasonNumber} · E${episode.episodeNumber}"
+    var versions by remember { mutableStateOf(false) }
+    if (versions) {
+        Versions(appState, episode.contentId, libraryId) { versions = false }
+        return
+    }
     TvOptionList(
         title = episode.title?.takeIf { it.isNotBlank() }?.let { "$code   $it" } ?: code,
         items = listOf(
@@ -542,6 +571,7 @@ private fun EpisodeOptions(
                 false -> "Add episode to Favorites"
                 null -> if (error == null) "Checking Favorites…" else "Retry Favorites"
             }, ::toggleFavorite),
+            TvOption("Play a version") { versions = true },
             TvOption("Back", onBack),
         ),
         onBack = onBack,
@@ -620,6 +650,7 @@ private fun DetailHero(
                     when {
                         zone == DetailZone.Episodes && episodeIndex in episodes.indices -> "{Options} Episode options      {Back} Back"
                         zone == DetailZone.Cast && cast.getOrNull(castIndex)?.personId?.toLongOrNull() != null -> "{Select} View titles      {Back} Back"
+                        item.type in listOf("movie", "series", "episode") -> "{Options} Title options      {Back} Back"
                         else -> "{Back} Back"
                     },
                     color = TvColors.SecondaryText,
@@ -664,12 +695,20 @@ private fun DetailHero(
                         modifier = Modifier.width(780.dp),
                     )
                 }
-                Spacer(Modifier.height(42.dp))
-                Row(
+                val actionRow = rememberLazyListState()
+                LaunchedEffect(actionIndex) {
+                    if (actionIndex == 0) actionRow.scrollToItem(0)
+                    else if (actionRow.layoutInfo.visibleItemsInfo.none {
+                        it.index == actionIndex && it.offset >= 0 && it.offset + it.size <= actionRow.layoutInfo.viewportEndOffset
+                    }) actionRow.animateScrollToItem(actionIndex - 1)
+                }
+                LazyRow(
+                    state = actionRow,
+                    contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 42.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    actions.forEachIndexed { index, action ->
+                    itemsIndexed(actions) { index, action ->
                         val focused = zone == DetailZone.Actions && actionIndex == index
                         Box {
                             TvActionButton(
@@ -729,7 +768,7 @@ private fun DetailHero(
                             itemsIndexed(seasons, key = { _, season -> season.seasonNumber }) { index, season ->
                                 val label = if (season.isSpecialsForDisplay()) "Specials" else (season.title?.takeIf { it.isNotBlank() } ?: "Season " + season.seasonNumber)
                                 TvPillButton(
-                                    label = label,
+                                    label = if (season.userData?.played == true) "$label  ·  Watched" else label,
                                     focused = zone == DetailZone.Seasons && seasonIndex == index,
                                     selected = season.seasonNumber == selectedSeasonNumber,
                                     onClick = { onSelectSeason(index) },
@@ -809,6 +848,7 @@ private fun CastRow(members: List<CastMember>, index: Int, focused: Boolean, onS
 }
 
 private fun metaLine(item: ItemDetail): String = buildList {
+    if (item.userData?.played == true && item.type in listOf("movie", "series", "episode")) add("Watched")
     item.audiobook?.authorNames?.let { add(it) }
     item.audiobook?.narratorNames?.let { add("Narrated by $it") }
     if (item.year > 0) add(item.year.toString())

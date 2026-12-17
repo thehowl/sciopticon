@@ -90,6 +90,7 @@ sealed interface AppRoute {
         class Collection(val id: String, title: String, library: Int?, val personal: Boolean) : Shelf(title, library)
         class BoxSet(val id: String, title: String, val library: String) : Shelf(title, library.toIntOrNull())
         class Person(val id: Long, name: String) : Shelf(name, null)
+        class Similar(title: String, val items: List<BrowseItem>) : Shelf("More like $title", null)
     }
     data object Starting : AppRoute
     data object ServerSetup : AppRoute

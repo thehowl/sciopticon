@@ -74,6 +74,7 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     LaunchedEffect(page, attempt, needsPage, cursor) {
         if (!needsPage || (!loading && cursor == null)) return@LaunchedEffect
         val result = when (page) {
+            is Shelf.Similar -> ApiResult.Success(CatalogResponse(items = page.items, total = page.items.size))
             is Shelf.Section -> {
                 val owner = app.sectionRepository.captureHomeAuthority()
                 if (owner == null) ApiResult.Error(401, "signed_out", "Please sign in again.")

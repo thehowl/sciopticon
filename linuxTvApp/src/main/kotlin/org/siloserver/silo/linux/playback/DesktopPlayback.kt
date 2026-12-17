@@ -234,7 +234,8 @@ suspend fun startDesktopPlayback(
     } else null
     val selected = audio?.track?.fileId ?: preferred
     val version = watchDetail.versions.firstOrNull { it.fileId == selected }
-        ?: watchDetail.versions.first()
+        ?: if (route.fileId == null) watchDetail.versions.first()
+        else return DesktopPlaybackResult.Failed("This version is no longer available. Choose another version.")
     if (route.party != null && (version.fileId != route.party.fileId || audio != null)) {
         return DesktopPlaybackResult.Failed("The party's video file is unavailable.")
     }
@@ -248,7 +249,7 @@ suspend fun startDesktopPlayback(
         qualityPreference = if (audio != null) QUALITY_ORIGINAL_V3 else "auto",
         subtitleFidelityPreference = SubtitleFidelityPreference.PRESERVE,
         startPosition = resolutionStart,
-        allowAlternateVersions = if (route.party != null) false else null,
+        allowAlternateVersions = if (route.fileId != null) false else null,
         watchPartyPreparation = route.party?.preparation,
         progressPersistence = if (audio != null) ProgressPersistenceV3.CLIENT else ProgressPersistenceV3.SERVER,
         clientFeatures = playbackClientFeaturesV3(context, pausedTimeout = true),
@@ -315,7 +316,7 @@ private suspend fun DesktopPlaybackSession.resolvePlan(
     position: Double,
 ): DesktopPlaybackResult {
     if (request.allowAlternateVersions == false && plan.effectiveMediaFileId?.let { it != request.fileId } == true) {
-        return DesktopPlaybackResult.Failed("The party requires the same video file for everyone.")
+        return DesktopPlaybackResult.Failed("The server couldn't play the selected version.")
     }
     if (validation is PlaybackV3Validation.ReplanRequired) {
         return replan(app, position, failure = validation.reason)

@@ -1,0 +1,140 @@
+package org.siloserver.silo.linux.screens
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import org.siloserver.silo.linux.app.AppRoute
+import org.siloserver.silo.linux.app.ShelfLink
+import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.app.displayError
+import org.siloserver.silo.linux.playback.resumeSeconds
+import org.siloserver.silo.linux.ui.TvOption
+import org.siloserver.silo.linux.ui.TvOptionList
+import org.siloserver.silo.model.catalog.BrowseItem
+import org.siloserver.silo.model.catalog.ItemDetail
+import org.siloserver.silo.model.catalog.Season
+import org.siloserver.silo.model.catalog.isSpecialsForDisplay
+import org.siloserver.silo.model.catalog.normalizedEditionKey
+import org.siloserver.silo.model.catalog.playbackEditions
+import org.siloserver.silo.network.ApiResult
+
+private data class WatchedChange(val id: String, val name: String, val watched: Boolean) {
+    val label = "Mark $name " + if (watched) "watched" else "unwatched"
+}
+
+@Composable
+internal fun TitleOptions(
+    app: SiloAppState,
+    item: ItemDetail,
+    libraryId: Int?,
+    season: Season?,
+    related: List<ShelfLink>,
+    similar: List<BrowseItem>,
+    onChanged: () -> Unit,
+    onBack: () -> Unit,
+) {
+    var confirm by remember { mutableStateOf<WatchedChange?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var versions by remember { mutableStateOf(false) }
+    if (versions) {
+        Versions(app, item.contentId, libraryId) { versions = false }
+        return
+    }
+
+    val change = confirm
+    if (change != null) {
+        fun cancel() {
+            confirm = null
+            error = null
+        }
+        fun save() {
+            if (saving) return
+            saving = true
+            val intent = app.mediaActions.beginWatched(change.id, change.watched)
+            app.scope.launch {
+                val result = app.mediaActions.performPersonalWrite(intent)
+                saving = false
+                if (!app.mediaActions.isCurrent(intent)) return@launch onBack()
+                if (result is ApiResult.Success) {
+                    app.trace("watched-updated:${change.name}:${change.watched}")
+                    onChanged()
+                } else error = result.displayError("Couldn't update watched status.")
+            }
+        }
+        TvOptionList("${change.label}?", listOf(TvOption("Cancel", ::cancel), TvOption(change.label, ::save)),
+            ::cancel, if (item.type == "series") "Every episode in this selection will change. This clears resume points."
+            else "This clears the resume point for ${item.title}.", error, saving)
+        return
+    }
+
+    val actions = buildList {
+        fun watched(id: String, name: String, played: Boolean?) {
+            val choice = WatchedChange(id, name, played != true)
+            add(TvOption(choice.label) { confirm = choice })
+        }
+        watched(item.contentId, item.type, item.userData?.played)
+        if (season != null) {
+            val name = if (season.isSpecialsForDisplay()) "specials" else "season ${season.seasonNumber}"
+            watched(season.contentId, name, season.userData?.played)
+        }
+        if (item.type != "series") add(TvOption("Play a version") { versions = true })
+        if (related.isNotEmpty()) add(TvOption("Crew and collections") {
+            app.navigate(AppRoute.Links(item.title, cards = related))
+        })
+        if (similar.isNotEmpty()) add(TvOption("More like this") {
+            app.navigate(AppRoute.Shelf.Similar(item.title, similar))
+        })
+        add(TvOption("Back", onBack))
+    }
+    LaunchedEffect(Unit) { app.trace("title-options:${item.type}:played=${item.userData?.played == true}") }
+    TvOptionList(item.title, actions, onBack)
+}
+
+@Composable
+internal fun Versions(app: SiloAppState, id: String, libraryId: Int?, onBack: () -> Unit) {
+    var options by remember { mutableStateOf(emptyList<TvOption>()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableStateOf(0) }
+    LaunchedEffect(attempt) {
+        error = null
+        val owner = app.catalogRepository.captureWatchAuthority()
+        val result = owner?.let { app.catalogRepository.getWatchDetail(id, it, libraryId) }
+        if (result !is ApiResult.Success) {
+            error = result?.displayError("Couldn't load versions.") ?: "Please sign in again."
+            return@LaunchedEffect
+        }
+        val detail = result.data
+        val progress = detail.userData
+        val editions = playbackEditions(detail.versions, detail.playbackVariants)
+        val lastEdition = editions.firstOrNull { progress?.lastFileId in it.fileIds }?.id
+            ?: normalizedEditionKey(progress?.lastEditionKey)
+        options = editions.flatMap { edition ->
+            val resume = if (lastEdition == edition.id) progress.resumeSeconds() else 0.0
+            edition.versions.mapIndexed { index, file ->
+                val label = buildList {
+                    add(edition.label + if (edition.versions.size > 1) " ${index + 1}" else "")
+                    file.resolution?.let { add(it) }
+                    if (file.hdr) add("HDR")
+                    file.codecVideo?.let { add(it.uppercase()) }
+                    file.codecAudio?.let { add(it.uppercase()) }
+                    if (file.duration > 0) add(formatPlayerTime((file.duration * 1000).toLong()))
+                    if (resume > 0) add("Resume ${formatPlayerTime((resume * 1000).toLong())}")
+                }
+                TvOption(label.joinToString("   ·   ")) {
+                    app.trace("version-selected:${file.fileId}")
+                    app.openPlayer(id, libraryId, file.fileId, resume, detail.title)
+                }
+            }
+        }
+        if (options.isEmpty()) error = "No playable versions found."
+        app.trace("versions-loaded:count=${options.size}")
+    }
+    val choices = if (error == null) options else listOf(TvOption("Try again") { attempt++ })
+    TvOptionList("Play a version", choices, onBack,
+        if (choices.isEmpty()) "Looking for versions…" else "{Select} Play     {Back} Cancel", error)
+}

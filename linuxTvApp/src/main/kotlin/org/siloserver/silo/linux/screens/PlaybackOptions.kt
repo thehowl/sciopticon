@@ -156,7 +156,7 @@ internal fun PlaybackOptions(
                 add(Choice("Later (+100 ms)") { onDelay((subtitleDelayMs + 100).coerceAtMost(60000)) })
                 add(Choice("Reset delay") { onDelay(0) })
             }
-            if (session.request.allowAlternateVersions != false) {
+            if (remote != null) {
                 add(Choice("Find and manage subtitles") { tools = true })
             }
         }
@@ -181,7 +181,7 @@ internal fun PlaybackOptions(
             }
             if (chapters.isNotEmpty()) add(Choice("Chapters", detail = chapters.size.toString()) { open("Chapters", currentChapter) })
             add(Choice("Media info") { open("Media info") })
-            if (session.episode != null && session.request.allowAlternateVersions != false) {
+            if (session.episode != null && remote != null) {
                 add(Choice("Play next automatically: " + if (autoplay) "On" else "Off") { onAutoplay(!autoplay) })
             }
             add(Choice("Return to video", choose = onDismiss))
