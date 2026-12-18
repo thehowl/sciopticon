@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,6 +48,8 @@ import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.platform.NearbyServer
 import org.siloserver.silo.linux.platform.ServerDiscovery
 import org.siloserver.silo.linux.ui.LoadingView
+import org.siloserver.silo.linux.ui.MediaGlyph
+import org.siloserver.silo.linux.ui.MediaIcon
 import org.siloserver.silo.linux.ui.SciopticonLogo
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
@@ -59,6 +62,7 @@ import org.siloserver.silo.linux.ui.TvPillButton
 import org.siloserver.silo.linux.ui.TvPillShape
 import org.siloserver.silo.model.auth.SignInOptions
 import org.siloserver.silo.model.profile.CreateProfileRequest
+import org.siloserver.silo.model.profile.Profile
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.apiv2.ApiV2Probe
 import org.siloserver.silo.network.apiv2.ApiV2ProbeResult
@@ -719,6 +723,73 @@ fun LoginScreen(appState: SiloAppState, serverUrl: String) {
 }
 
 @Composable
+private fun ProfileTile(
+    appState: SiloAppState,
+    profile: Profile,
+    isFocused: Boolean,
+    onOverflow: (Boolean) -> Unit,
+) {
+    val focusedScale by androidx.compose.animation.core.animateFloatAsState(
+        if (isFocused) 1.06f else 1f, label = "profileScale",
+    )
+    Column(
+        modifier = Modifier
+            .width(172.dp)
+            .padding(vertical = 6.dp)
+            .graphicsLayer {
+                scaleX = focusedScale
+                scaleY = focusedScale
+                transformOrigin = TransformOrigin(0.5f, 0.5f)
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier.size(116.dp).background(TvColors.SurfaceElevated, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            ProfilePicture(
+                appState, profile.name, profile.avatar, profile.avatarUrl, 42.sp,
+                Modifier.fillMaxSize().border(
+                    if (isFocused) 4.dp else 2.dp,
+                    if (isFocused) Color.White else TvColors.Outline,
+                    CircleShape,
+                ).padding(5.dp),
+            )
+            if (profile.hasPin) {
+                Box(
+                    Modifier.align(Alignment.BottomEnd).size(34.dp)
+                        .background(TvColors.SurfaceElevated, CircleShape)
+                        .border(2.dp, Color.Black, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MediaIcon(MediaGlyph.Lock, TvColors.OnSurface, Modifier.size(20.dp), "PIN required", fill = 0f)
+                }
+            }
+            if (profile.isChild) {
+                Text(
+                    "Kids", style = MaterialTheme.typography.labelMedium, color = TvColors.FocusedContent,
+                    modifier = Modifier.align(Alignment.TopEnd).background(TvColors.FocusedContainer, TvPillShape)
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            profile.name,
+            color = if (isFocused) Color.White else TvColors.OnSurface,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 2,
+            textAlign = TextAlign.Center,
+            onTextLayout = { onOverflow(it.hasVisualOverflow) },
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (profile.isPrimary) {
+            Text("Primary", color = TvColors.TertiaryText, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
 fun ProfilesScreen(appState: SiloAppState) {
     val profiles = appState.profiles
     val loading = appState.profilesLoading
@@ -726,7 +797,9 @@ fun ProfilesScreen(appState: SiloAppState) {
     var focused by remember { mutableStateOf(0) }
     var actionError by remember { mutableStateOf<String?>(null) }
     var selecting by remember { mutableStateOf(false) }
-    val columns = if (profiles.size >= 4) 4 else profiles.size.coerceAtLeast(1)
+    val columns = profiles.size.coerceIn(1, 5)
+    var lastViewer by remember { mutableIntStateOf(0) }
+    val clippedNames = remember(profiles) { mutableStateMapOf<String, Boolean>() }
     val totalItems = profiles.size + 3 // Manage (or Add/Retry), Accounts and Sign out
     val pinProfile = appState.pendingPinProfile
     val scope = rememberCoroutineScope()
@@ -769,15 +842,27 @@ fun ProfilesScreen(appState: SiloAppState) {
 
     RegisterTvInput { action ->
         if (pinProfile != null || selecting) return@RegisterTvInput
+        if (focused in profiles.indices) lastViewer = focused
+        val previous = focused
         when (action) {
             TvAction.Left -> focused = (focused - 1).coerceAtLeast(0)
             TvAction.Right -> focused = (focused + 1).coerceAtMost(totalItems - 1)
-            TvAction.Up -> focused = (focused - columns).coerceAtLeast(0)
-            TvAction.Down -> focused = (focused + columns).coerceAtMost(totalItems - 1)
+            TvAction.Up -> when {
+                profiles.isEmpty() -> focused = (focused - 1).coerceAtLeast(0)
+                focused >= profiles.size -> focused = lastViewer.coerceAtMost(profiles.lastIndex)
+                focused >= columns -> focused -= columns
+            }
+            TvAction.Down -> when {
+                profiles.isEmpty() -> focused = (focused + 1).coerceAtMost(totalItems - 1)
+                focused / columns < profiles.lastIndex / columns ->
+                    focused = (focused + columns).coerceAtMost(profiles.lastIndex)
+                focused in profiles.indices -> focused = profiles.size
+            }
             TvAction.Select -> activate(focused)
             TvAction.Back -> if (!appState.back()) appState.navigate(AppRoute.Accounts)
             else -> Unit
         }
+        if (focused != previous) actionError = null
     }
 
     Box(Modifier.fillMaxSize().background(TvColors.Background).padding(horizontal = 56.dp, vertical = 40.dp)) {
@@ -816,75 +901,39 @@ fun ProfilesScreen(appState: SiloAppState) {
                 modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.82f),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                val selected = profiles.getOrNull(focused)
                 Text("Who's watching?", color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall)
                 Spacer(Modifier.height(10.dp))
+                val description = when {
+                    selecting -> "Loading profile…"
+                    selected != null && clippedNames[selected.id] == true -> selected.name
+                    else -> "Choose a profile to continue"
+                }
                 Text(
-                    "Choose a profile to continue",
-                    color = TvColors.SecondaryText,
+                    actionError ?: description,
+                    textAlign = TextAlign.Center,
+                    color = if (actionError == null) TvColors.SecondaryText else TvColors.Error,
                     style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(34.dp))
-                profiles.chunked(columns).forEachIndexed { rowIndex, rowProfiles ->
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(30.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        rowProfiles.forEachIndexed { colIndex, profile ->
-                            val index = rowIndex * columns + colIndex
-                            val isFocused = focused == index && pinProfile == null
-                            val focusedScale by androidx.compose.animation.core.animateFloatAsState(
-                                if (isFocused) 1.06f else 1f, label = "profileScale",
+                Spacer(Modifier.height(if (profiles.size > columns) 14.dp else 34.dp))
+                // Keep two complete rows and the account actions on screen at 720p.
+                val rows = profiles.chunked(columns)
+                val firstRow = (focused.coerceAtMost(profiles.lastIndex) / columns - 1).coerceAtLeast(0)
+                val endRow = minOf(firstRow + 2, rows.size)
+                for (row in firstRow until endRow) {
+                    if (row > firstRow) Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        rows[row].forEachIndexed { column, profile ->
+                            ProfileTile(
+                                appState, profile, focused == row * columns + column && pinProfile == null,
+                                onOverflow = { clippedNames[profile.id] = it },
                             )
-                            Column(
-                                modifier = Modifier
-                                    .width(150.dp)
-                                    .padding(vertical = 6.dp)
-                                    .graphicsLayer {
-                                        scaleX = focusedScale
-                                        scaleY = focusedScale
-                                        transformOrigin = TransformOrigin(0.5f, 0.5f)
-                                    },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(116.dp)
-                                        .clip(CircleShape)
-                                        .background(TvColors.SurfaceElevated)
-                                        .border(
-                                            if (isFocused) 4.dp else 2.dp,
-                                            if (isFocused) Color.White else TvColors.Outline,
-                                            CircleShape,
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    ProfilePicture(appState, profile.name, profile.avatar, profile.avatarUrl, 42.sp,
-                                        Modifier.fillMaxSize().padding(5.dp))
-                                }
-                                Spacer(Modifier.height(12.dp))
-                                Text(
-                                    profile.name,
-                                    color = if (isFocused) Color.White else TvColors.OnSurface,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (profile.isPrimary) {
-                                    Text("Primary", color = TvColors.TertiaryText, style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
                         }
                     }
                 }
-                Spacer(Modifier.height(24.dp))
-                if (actionError != null) {
-                    Text(actionError!!, color = TvColors.Error, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(10.dp))
-                }
-                if (selecting) {
-                    Text("Loading profile…", color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(10.dp))
-                }
+                Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     listOf("Manage profiles", "Accounts", "Sign out").forEachIndexed { index, label ->
                         val i = profiles.size + index
@@ -892,8 +941,11 @@ fun ProfilesScreen(appState: SiloAppState) {
                     }
                 }
                 Spacer(Modifier.height(16.dp))
+                val range = if (rows.size > 2) {
+                    "   ·   ${firstRow * columns + 1}–${minOf(endRow * columns, profiles.size)} of ${profiles.size}"
+                } else ""
                 PromptText(
-                    "{Move} Move  ·  {Select} Select",
+                    "{Move} Move  ·  {Select} Select$range",
                     color = TvColors.TertiaryText,
                     style = MaterialTheme.typography.bodySmall,
                 )

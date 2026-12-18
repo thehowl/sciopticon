@@ -215,6 +215,10 @@ hours away. The timer starts when Sciopticon exits normally. If the app
 stops unexpectedly, a timed setting asks on the next launch. Opening the
 Steam overlay or keyboard keeps the current session active.
 
+On **Who’s watching?**, a lock marks a profile that needs a PIN. Child
+profiles have a **Kids** badge. If a name runs past two lines, focus the
+profile to see its full name above the pictures.
+
 With one profile and room for another, the profile menu opens **Add profile**
 directly. After saving, choose who’s watching. With multiple profiles,
 **Switch profile** opens the picker. You can always reach **Manage profiles**
