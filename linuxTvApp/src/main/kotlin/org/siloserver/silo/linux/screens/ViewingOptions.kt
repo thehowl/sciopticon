@@ -67,31 +67,24 @@ internal fun TapIntervalPicker(app: SiloAppState, key: String, onBack: () -> Uni
         focus = remember(key) { mutableIntStateOf(times.indexOf(selected)) })
 }
 
+private enum class PlaybackReset { Confirm, Saving, Done }
+
 @Composable
 internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
     val settings = app.viewing
     val focus = remember { mutableIntStateOf(0) }
     var picker by remember { mutableStateOf<String?>(null) }
-    var confirmingReset by remember { mutableStateOf(false) }
-    var resetRequested by remember { mutableStateOf(false) }
+    var reset by remember { mutableStateOf<PlaybackReset?>(null) }
     val key = picker
     LaunchedEffect(Unit) { app.trace("viewing-options") }
-    LaunchedEffect(resetRequested, settings.busy) {
-        if (resetRequested && !settings.busy) {
-            delay(4_000)
-            resetRequested = false
-        }
-    }
-    if (confirmingReset) {
+    if (reset == PlaybackReset.Confirm) {
         TvOptionList("Reset playback on this device?", listOf(
-            TvOption("Cancel") { confirmingReset = false },
+            TvOption("Cancel") { reset = null },
             TvOption("Reset playback") {
                 settings.resetPlayback()
-                resetRequested = true
-                confirmingReset = false
-                focus.intValue = 0
+                reset = PlaybackReset.Saving
             },
-        ), { confirmingReset = false },
+        ), { reset = null },
             "Restore playback defaults for this profile here. Subtitles, theme music and other devices stay as they are.")
         return
     }
@@ -186,6 +179,7 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
     }
 
     fun enabled(on: Boolean) = if (on) "On" else "Off"
+    val resetOption = TvOption("Reset playback for this device…") { reset = PlaybackReset.Confirm }
     val options = buildList {
         fun toggle(key: String, label: String, current: Boolean) {
             if (settings.supports(key)) add(TvOption("$label    ·    ${enabled(current)}") {
@@ -232,14 +226,22 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         if (settings.supports(Keys.BufferingQualityMode)) add(TvOption("Lower quality when buffering    ·    ${settings.bufferingMode.label()}") {
             picker = Keys.BufferingQualityMode
         })
-        if (settings.playbackOverrides.isNotEmpty()) {
-            add(TvOption("Reset playback for this device…") { confirmingReset = true })
-        }
+        if (settings.playbackOverrides.isNotEmpty()) add(resetOption)
         add(TvOption("Refresh from server", settings::refresh))
         add(TvOption("Back", onBack))
     }
+    LaunchedEffect(reset, settings.busy) {
+        if (reset == PlaybackReset.Saving && !settings.busy) {
+            // A partial reset can remove several rows above the retry action.
+            focus.intValue = options.indexOf(resetOption).coerceAtLeast(0)
+            reset = if (settings.error == null) PlaybackReset.Done else null
+        } else if (reset == PlaybackReset.Done) {
+            if (!settings.busy) delay(4_000)
+            reset = null
+        }
+    }
     TvOptionList("Playback and spoilers", options, onBack,
-        if (resetRequested && settings.error == null && settings.playbackOverrides.isEmpty()) "Playback reset for this profile on this device."
+        if (reset == PlaybackReset.Done) "Playback reset for this profile on this device."
         else "Skip intervals and spoiler settings follow your profile. Other playback changes apply to this device.",
         error = settings.error, busy = settings.busy, focus = focus)
 }
