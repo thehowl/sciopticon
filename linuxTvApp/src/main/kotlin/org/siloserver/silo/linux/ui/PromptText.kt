@@ -56,6 +56,11 @@ internal fun PromptText(
                 append(text.substring(start, match.range.first))
                 appendInlineContent(name, name)
                 start = match.range.last + 1
+                // Keep a button and its action on the same line when a hint wraps.
+                if (text.getOrNull(start) == ' ' && text.getOrNull(start + 1)?.isLetter() == true) {
+                    append('\u00a0')
+                    start++
+                }
                 val size = if (svg == null) 1.32.em else 1.72.em
                 content[name] = InlineTextContent(Placeholder(size, size, PlaceholderVerticalAlign.TextCenter)) {
                     val painter = if (svg != null) {

@@ -85,7 +85,8 @@ fun nativePlaybackAvailable(): Boolean = runCatching {
  * libmpv and AWT both replace the process-wide X11 error handler. The IPC
  * socket is private and the only media URL mpv receives is the local relay.
  */
-class MpvVideoEngine(window: Window, private val style: SubtitleAppearance) : VideoEngine {
+class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : VideoEngine {
+    private var controlsVisible = true
     override val name = "mpv"
     private val windowId = Native.getWindowID(window)
     private val dir = Files.createTempDirectory("silo-video-")
@@ -138,7 +139,7 @@ class MpvVideoEngine(window: Window, private val style: SubtitleAppearance) : Vi
             builder.command().add("--vo=x11")
         }
         if (startPaused) builder.command().add("--pause")
-        if (!audioOnly) style.mpvOptions().forEach { (key, value) -> builder.command().add("--$key=$value") }
+        if (!audioOnly) style.mpvOptions(controlsVisible).forEach { (key, value) -> builder.command().add("--$key=$value") }
         if (mute) builder.command().add("--ao=null")
         builder.environment().remove("WAYLAND_DISPLAY")
         builder.environment()["XDG_SESSION_TYPE"] = "x11"
@@ -246,8 +247,15 @@ class MpvVideoEngine(window: Window, private val style: SubtitleAppearance) : Vi
         return command("sub-add", url, "select")
     }
 
+    fun positionSubtitles(visible: Boolean) {
+        if (controlsVisible == visible) return
+        controlsVisible = visible
+        command("set", "sub-pos", style.position.mpvPosition(visible))
+    }
+
     fun applySubtitleStyle(appearance: SubtitleAppearance) {
-        appearance.mpvOptions().forEach { (key, value) -> command("set", key, value) }
+        style = appearance
+        appearance.mpvOptions(controlsVisible).forEach { (key, value) -> command("set", key, value) }
     }
 
     override fun setSubtitleDelay(ms: Long) { command("set_property", "sub-delay", ms / 1000.0) }

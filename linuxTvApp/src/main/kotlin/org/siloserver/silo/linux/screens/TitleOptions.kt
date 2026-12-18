@@ -201,7 +201,7 @@ internal fun Versions(app: SiloAppState, id: String, libraryId: Int?, onBack: ()
     val hint = when {
         error != null -> "{Select} Retry     {Back} Cancel"
         choices.isEmpty() -> "Looking for versions…"
-        else -> "{Select} Play     {Options} Audio and subtitles     {Back} Cancel"
+        else -> "{Select} Play     {Back} Cancel\n{Options} Audio and subtitles"
     }
     TvOptionList("Play a version", choices, onBack, hint, error, focus = focus,
         onOptions = { if (it in options.indices) configuring = true })

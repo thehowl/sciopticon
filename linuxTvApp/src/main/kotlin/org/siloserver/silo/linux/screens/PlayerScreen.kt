@@ -700,6 +700,10 @@ private fun PlayerAttempt(
         LaunchedEffect(Unit) { keepScreenAwake() }
     }
 
+    LaunchedEffect(controlsVisible || options) {
+        (engine as? MpvVideoEngine)?.positionSubtitles(controlsVisible || options)
+    }
+
     LaunchedEffect(isPlaying, controlsTick, loading, showNext, options, gesture) {
         if (isPlaying && !loading && !showNext && !options && gesture == null && activeSession?.audio == null) {
             delay(4_200)

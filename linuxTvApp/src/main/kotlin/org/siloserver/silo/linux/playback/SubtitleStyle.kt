@@ -28,8 +28,14 @@ private val SubtitleAppearance.family: String
 private val SubtitleAppearance.outlined: Boolean
     get() = textOutline || backgroundStyle == SubtitleBackgroundStylePreset.Outline
 
+internal fun SubtitlePositionPreset.mpvPosition(controlsVisible: Boolean) = when (this) {
+    SubtitlePositionPreset.Top -> "100"
+    SubtitlePositionPreset.LowerThird -> "77"
+    SubtitlePositionPreset.Bottom -> if (controlsVisible) "77" else "100"
+}
+
 // Include neutral values too: leaving Top or Shadow must undo the previous setting.
-internal fun SubtitleAppearance.mpvOptions() = mapOf(
+internal fun SubtitleAppearance.mpvOptions(controlsVisible: Boolean) = mapOf(
     "sub-font" to family,
     "sub-font-size" to listOf(26, 32, 38, 48, 58)[fontSize.ordinal].toString(),
     "sub-color" to fontColor.argb(textOpacity),
@@ -39,7 +45,7 @@ internal fun SubtitleAppearance.mpvOptions() = mapOf(
     "sub-border-style" to if (backgroundStyle == SubtitleBackgroundStylePreset.Box) "opaque-box" else "outline-and-shadow",
     "sub-shadow-offset" to if (backgroundStyle == SubtitleBackgroundStylePreset.Shadow) "2" else "0",
     "sub-align-y" to if (position == SubtitlePositionPreset.Top) "top" else "bottom",
-    "sub-pos" to if (position == SubtitlePositionPreset.LowerThird) "77" else "100",
+    "sub-pos" to position.mpvPosition(controlsVisible),
 )
 
 internal fun SubtitleAppearance.vlcOptions(): List<String> = buildList {
