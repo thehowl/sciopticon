@@ -30,7 +30,13 @@ def media(root):
 def add_tracks(movies):
     for path in movies.rglob("*.mp4"):
         captions = path.with_suffix(".en.srt")
-        captions.write_text("1\n00:00:00,000 --> 00:01:17,000\nTest captions\n")
+        # A long cue can mask several seconds of drift between playlist and packet time.
+        def stamp(t):
+            return f"00:{t // 60:02}:{t % 60:02},000"
+
+        captions.write_text("".join(
+            f"{i + 1}\n{stamp(i * 3)} --> {stamp(i * 3 + 3)}\nTest captions {i + 1}\n\n" for i in range(28)
+        ))
         # The catalog puts the embedded track first. Playback addresses the external one first.
         out = movies.parent / "remux.mp4"
         subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-i", captions,

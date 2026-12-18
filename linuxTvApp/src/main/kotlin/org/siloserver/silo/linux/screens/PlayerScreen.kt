@@ -653,12 +653,14 @@ private fun PlayerAttempt(
                             val artifact = requireNotNull(subtitle.artifact)
                             val source = session.absoluteUrl(artifact.url).toHttpUrl()
                             val shift = artifact.timingOriginSeconds - timeline.timelineOffsetSeconds
-                            // VLC can discard WebVTT cues before applying a negative subtitle delay.
-                            // Ask Silo for the player's timeline, as its Cast receiver does.
-                            val shifted = video is DesktopVideoEngine && shift != 0.0 && source.encodedPath.endsWith(".vtt")
+                            // VLC reads WebVTT against playlist time but draws it against
+                            // the original packet timestamps retained by Silo's HLS remux.
+                            // Give the demuxer local cues and restore the origin at display.
+                            val vlcHls = video is DesktopVideoEngine && session.hls && source.encodedPath.endsWith(".vtt")
+                            val shifted = vlcHls && shift != 0.0
                             val url = if (shifted) source.newBuilder()
                                 .setQueryParameter("timestamp_offset", shift.toString()).build() else source
-                            subtitleOrigin = if (shifted) 0L else (shift * 1000).toLong()
+                            subtitleOrigin = if (vlcHls) offsetMs else (shift * 1000).toLong()
                             appState.trace("subtitle-artifact:format=${artifact.format}:shifted=$shifted")
                             if (!video.addSubtitle(relay.subtitleUrl(url.toString()), subtitleOrigin + subtitleDelayMs())) {
                                 appState.trace("subtitle-mount-failed")
