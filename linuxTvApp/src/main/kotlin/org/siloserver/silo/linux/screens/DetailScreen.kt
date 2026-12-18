@@ -104,6 +104,7 @@ private class DetailAction(
     val icon: MediaGlyph? = null,
     val filled: Boolean = true,
     val tooltip: String? = null,
+    val progress: Float? = null,
     val select: () -> Unit,
 )
 
@@ -292,7 +293,8 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     val card = cards.getOrNull(episodeIndex)
     val currentEpisode = (card as? EpisodeRailEntry.Episode)?.episode
     val target = currentEpisode?.takeIf { choseEpisode } ?: episodes.playTarget()
-    val resume = (if (isSeries) target?.userData else item?.userData).resumeSeconds()
+    val playData = if (isSeries) target?.userData else item?.userData
+    val resume = playData.resumeSeconds()
     val isBook = item != null && isAudiobookItemType(item.type)
     val hasOptions = isSeries || isBook || item?.type == "movie" || item?.type == "episode"
     var titleOptions by remember { mutableStateOf(route.returnBookList != null) }
@@ -382,6 +384,8 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         else -> "Play$episodeLabel"
     }
     val startOver = !retry && resume > 0
+    val resumeFraction = playData?.durationSeconds?.takeIf { startOver && it.isFinite() && it > 0 }
+        ?.let { (resume / it).toFloat() }
     var ratingOpen by remember { mutableStateOf(false) }
     var finish by remember { mutableStateOf<WatchedChange?>(null) }
     val pending = finish
@@ -398,7 +402,8 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         return
     }
     val actions = buildList {
-        add(DetailAction(playLabel, MediaGlyph.Play.takeUnless { retry || isSeries && target == null }) {
+        add(DetailAction(playLabel, MediaGlyph.Play.takeUnless { retry || isSeries && target == null },
+            progress = resumeFraction) {
             if (retry) reload++ else play(target, resume)
         })
         if (startOver) add(DetailAction("Start Over") { play(target, 0.0) })
@@ -946,6 +951,7 @@ private fun DetailHero(
                             TvActionButton(
                                 label = action.label,
                                 focused = focused,
+                                progress = action.progress,
                                 icon = if (action.icon == null) null else { tint ->
                                     if (action.icon == MediaGlyph.Star) {
                                         RatingStars(item.userRating, focused)

@@ -35,6 +35,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -145,6 +147,7 @@ fun TvActionButton(
     primary: Boolean = false,
     enabled: Boolean = true,
     icon: (@Composable (Color) -> Unit)? = null,
+    progress: Float? = null,
     onClick: () -> Unit,
 ) {
     val scale by animateFloatAsState(if (focused) 1.04f else 1f, label = "actionScale")
@@ -163,6 +166,12 @@ fun TvActionButton(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(TvPillShape)
             .background(background)
+            .then(if (progress == null) Modifier else Modifier.drawBehind {
+                val shade = if (focused) Color.Black.copy(alpha = .23f) else Color.White.copy(alpha = .20f)
+                val width = size.width * progress
+                val left = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+                drawRect(shade, topLeft = Offset(left, 0f), size = size.copy(width = width))
+            })
             .border(
                 width = if (focused) 2.dp else 1.dp,
                 color = if (focused) Color.White else TvColors.Outline,
