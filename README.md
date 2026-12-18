@@ -297,6 +297,10 @@ tracks with their own styling may keep their original appearance.
 **Description language** sets the catalog language for this profile across
 devices. **Use library language** restores the library default.
 
+Under **Library preferences**, choose the audio and subtitle languages,
+subtitle mode and forced subtitles for each video library. **Inherit**
+clears just that preference. Silo applies your choices across devices.
+
 During video playback, **Audio → Audio timing** moves sound earlier or
 later in 50 ms steps, up to five seconds in either direction. Your profile
 keeps this adjustment on this device. Choose **Reset** to clear it.

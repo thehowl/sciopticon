@@ -6,19 +6,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.ViewingSettings
+import org.siloserver.silo.linux.app.ShellTab
+import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.settings.PlaybackSettingsKeys as Keys
+import org.siloserver.silo.model.settings.LibraryPlaybackPref
 import org.siloserver.silo.model.settings.SettingKeys
 import org.siloserver.silo.model.settings.LanguageOptions as Languages
 import org.siloserver.silo.model.settings.SubtitleAppearance
 import org.siloserver.silo.model.settings.SubtitleBackgroundStylePreset
 import org.siloserver.silo.model.settings.SubtitleFontSizePreset
 import org.siloserver.silo.model.settings.SubtitlePositionPreset
+import org.siloserver.silo.network.ApiResult
 import java.util.Locale
 
 private const val subtitleLanguage = SettingKeys.PLAYBACK_SUBTITLE_LANGUAGE
@@ -33,6 +39,10 @@ internal fun language(tag: String?) = tag?.takeIf { it.isNotBlank() }?.let {
 
 private val modes = mapOf("auto" to "Auto", "always" to "Always on", "off" to "Off")
 
+private fun ViewingSettings.tags(key: String, current: String?) =
+    Languages.namedOptions(key, current, suggestions(key)).map { it.first }
+        .sortedBy { if (Languages.isOriginalLanguage(it)) "" else language(it) }
+
 @Composable
 internal fun LanguageOptions(app: SiloAppState, onBack: () -> Unit) {
     val settings = app.viewing
@@ -40,6 +50,10 @@ internal fun LanguageOptions(app: SiloAppState, onBack: () -> Unit) {
     var picker by remember { mutableStateOf<String?>(null) }
     val key = picker
     LaunchedEffect(Unit) { app.trace("language-options") }
+    if (key == "libraries") {
+        LibraryLanguages(app) { picker = null }
+        return
+    }
     if (key == Keys.SubtitleAppearance) {
         SubtitleOptions(settings) { picker = null }
         return
@@ -55,8 +69,7 @@ internal fun LanguageOptions(app: SiloAppState, onBack: () -> Unit) {
             else if (settings.overridden(key)) choose("Use profile setting", null)
             if (key == subtitleMode) modes.forEach { (id, name) -> choose(name, JsonPrimitive(id)) }
             else {
-                val tags = Languages.namedOptions(key, settings.value(key), settings.suggestions(key)).map { it.first }
-                tags.sortedBy { if (Languages.isOriginalLanguage(it)) "" else language(it) }.forEach {
+                settings.tags(key, settings.value(key)).forEach {
                     val current = if (it == settings.value(key)) "    ·    Selected" else ""
                     choose(language(it) + current, JsonPrimitive(it))
                 }
@@ -87,12 +100,15 @@ internal fun LanguageOptions(app: SiloAppState, onBack: () -> Unit) {
             val label = settings.value(descriptions)?.let(::language) ?: "Library language"
             add(TvOption("Description language    ·    $label") { picker = descriptions })
         }
+        if (app.librariesFor(ShellTab.Movies).isNotEmpty() || app.librariesFor(ShellTab.Shows).isNotEmpty()) {
+            add(TvOption("Library preferences") { picker = "libraries" })
+        }
         if (settings.overridden(forced)) add(TvOption("Use profile setting for forced subtitles") { settings.save(forced, null) })
         add(TvOption("Refresh from server", settings::refresh))
         add(TvOption("Back", onBack))
     }
     TvOptionList("Languages and subtitles", options, onBack,
-        "Playback changes apply to this device. Description language follows this profile.",
+        "Playback changes apply to this device. Description language and library preferences follow your profile.",
         error = settings.error, busy = settings.busy, focus = focus)
 }
 
@@ -100,6 +116,108 @@ private val colors = linkedMapOf(
     "#ffffff" to "White", "#ffff00" to "Yellow", "#00ffff" to "Cyan", "#00ff00" to "Green",
     "#ff00ff" to "Magenta", "#ff0000" to "Red", "#0000ff" to "Blue", "#000000" to "Black",
 )
+
+@Composable
+private fun LibraryLanguages(app: SiloAppState, onBack: () -> Unit) {
+    val libraries = (app.librariesFor(ShellTab.Movies) + app.librariesFor(ShellTab.Shows)).distinctBy { it.id }
+    val focus = remember { mutableIntStateOf(0) }
+    val field = remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    var libraryId by remember { mutableStateOf<Int?>(null) }
+    var picker by remember { mutableStateOf<String?>(null) }
+    var values by remember { mutableStateOf<Map<Int, LibraryPlaybackPref>?>(null) }
+    var busy by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    suspend fun refresh() {
+        busy = true
+        error = null
+        when (val result = app.libraryPlayback.list()) {
+            is ApiResult.Success -> {
+                values = result.data
+                app.trace("library-preferences:count=${result.data.size}")
+            }
+            else -> {
+                values = null
+                libraryId = null
+                error = result.displayError("Couldn’t load library preferences.")
+            }
+        }
+        busy = false
+    }
+    LaunchedEffect(Unit) { refresh() }
+    val library = libraries.find { it.id == libraryId }
+    if (library == null) {
+        val options = if (values == null) listOf(TvOption("Retry") { scope.launch { refresh() } })
+        else libraries.map { item ->
+            TvOption(item.name + if (values?.containsKey(item.id) == true) "    ·    Customized" else "") {
+                libraryId = item.id
+                field.intValue = 0
+            }
+        }
+        TvOptionList("Library preferences", options, onBack, "Choose a video library to customize for this profile.",
+            error, busy, "Loading…", focus)
+        return
+    }
+    val pref = values?.get(library.id) ?: LibraryPlaybackPref(libraryId = library.id)
+    fun save(next: LibraryPlaybackPref) {
+        picker = null
+        busy = true
+        error = null
+        scope.launch {
+            val result = with(next) {
+                if (audioLanguage == null && subtitleLanguage == null && subtitleMode == null && showForcedSubtitles == null)
+                    app.libraryPlayback.delete(library.id)
+                else app.libraryPlayback.set(library.id, audioLanguage, subtitleLanguage, subtitleMode, showForcedSubtitles)
+            }
+            if (result is ApiResult.Success) refresh() else {
+                error = result.displayError("Couldn’t save this library preference.")
+                busy = false
+            }
+        }
+    }
+    val labels = mapOf(Keys.AudioLanguage to "Audio language", subtitleLanguage to "Subtitle language",
+        subtitleMode to "Subtitles", forced to "Forced subtitles")
+    fun value(key: String) = when (key) {
+        Keys.AudioLanguage -> pref.audioLanguage
+        subtitleLanguage -> pref.subtitleLanguage
+        subtitleMode -> pref.subtitleMode
+        else -> pref.showForcedSubtitles?.toString()
+    }
+    fun label(key: String, raw: String?) = when {
+        raw == null -> "Inherit"
+        key == subtitleMode -> modes[raw] ?: raw
+        key == forced -> if (raw.toBoolean()) "On" else "Off"
+        else -> language(raw)
+    }
+    val key = picker
+    if (key != null) {
+        val current = value(key)
+        val choices = listOf(null) + when (key) {
+            subtitleMode -> modes.keys.toList()
+            forced -> listOf("true", "false")
+            else -> app.viewing.tags(key, current)
+        }
+        val options = choices.map { raw ->
+            TvOption(label(key, raw) + if (raw == current) "    ·    Selected" else "") {
+                save(when (key) {
+                    Keys.AudioLanguage -> pref.copy(audioLanguage = raw)
+                    subtitleLanguage -> pref.copy(subtitleLanguage = raw)
+                    subtitleMode -> pref.copy(subtitleMode = raw)
+                    else -> pref.copy(showForcedSubtitles = raw?.toBooleanStrictOrNull())
+                })
+            }
+        }
+        TvOptionList(labels.getValue(key), options, { picker = null }, "For ${library.name} on this profile.",
+            focus = remember(key) { mutableIntStateOf(choices.indexOf(current).coerceAtLeast(0)) })
+        return
+    }
+    val options = labels.map { (id, name) ->
+        TvOption("$name    ·    ${label(id, value(id))}") { picker = id }
+    }
+    TvOptionList(library.name, options, { libraryId = null; error = null },
+        "Choose Inherit to remove a preference and let the server use your defaults.",
+        error, busy, focus = field)
+}
 
 @Composable
 private fun SubtitleOptions(settings: ViewingSettings, onBack: () -> Unit) {

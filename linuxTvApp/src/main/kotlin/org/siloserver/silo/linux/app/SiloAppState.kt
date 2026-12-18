@@ -192,6 +192,7 @@ class SiloAppState(
     val preferences: org.siloserver.silo.network.DesktopPreferences = koin.get()
     internal val startup = ProfileStartup(preferences)
     internal val settings: SettingsRepository = koin.get()
+    internal val libraryPlayback: org.siloserver.silo.repository.LibraryPlaybackPrefsRepository = koin.get()
     internal val viewing = ViewingSettings(this, settings, koin.get())
     internal val homeLayouts: ProfileHomeLayoutRepository = koin.get()
     private val layoutChanges: HomeLayoutChanges = koin.get()
