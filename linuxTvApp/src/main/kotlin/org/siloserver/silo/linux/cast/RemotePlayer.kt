@@ -1,5 +1,6 @@
 package org.siloserver.silo.linux.cast
 
+import androidx.compose.runtime.MutableState
 import org.siloserver.silo.cast.SiloCastControlCommand as Command
 import org.siloserver.silo.cast.SiloCastPlaybackState
 import org.siloserver.silo.cast.SiloCastQualityOption
@@ -7,6 +8,7 @@ import org.siloserver.silo.cast.SiloCastTrack
 import org.siloserver.silo.linux.playback.TrackOption
 import org.siloserver.silo.linux.playback.VideoChoices
 import org.siloserver.silo.linux.playback.VideoEngine
+import org.siloserver.silo.linux.playback.VideoSizing
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
 import org.siloserver.silo.model.settings.PlaybackSpeedRange
 
@@ -17,6 +19,7 @@ internal class RemotePlayer(
     private val remote: VideoRemote,
     private val video: VideoEngine,
     private val choices: VideoChoices,
+    private val sizing: MutableState<VideoSizing>,
     private val onControl: () -> Unit,
     private val isPlaying: () -> Boolean,
     private val busy: () -> Boolean,
@@ -41,7 +44,7 @@ internal class RemotePlayer(
             selectedAudioTrackId = audioId?.toLong(), selectedSubtitleTrackId = subtitleId?.toLong(),
             qualityOptions = qualities.map { SiloCastQualityOption(it.id, it.name, it.bitrateLabel) },
             activeQualityId = activeQuality ?: quality, isQualitySwitching = changing(),
-            videoGravity = "fit", supportsVideoGravity = false, hdrEnabled = false, supportsHDRToggle = false,
+            videoGravity = sizing.value.wire, supportsVideoGravity = true, hdrEnabled = false, supportsHDRToggle = false,
             supportsSubtitleDelay = canDelay, subtitleSyncMs = delayMs().toInt(), supportsSubtitlePosition = false,
             playbackSpeed = remote.speed, volume = remote.volume, isMuted = remote.muted,
             hasNextEpisode = nextTitle() != null, nextEpisodeTitle = nextTitle(),
@@ -68,6 +71,9 @@ internal class RemotePlayer(
             Command.SetMuted -> {
                 remote.muted = command.enabled ?: return false
                 video.setVolume(if (remote.muted) 0.0 else remote.volume)
+            }
+            Command.SetVideoGravity -> {
+                sizing.value = VideoSizing.entries.find { it.wire == command.value } ?: return false
             }
             Command.SetPlaybackSpeed -> {
                 val rate = command.speed?.takeIf { it in PlaybackSpeedRange.MIN..PlaybackSpeedRange.MAX } ?: return false

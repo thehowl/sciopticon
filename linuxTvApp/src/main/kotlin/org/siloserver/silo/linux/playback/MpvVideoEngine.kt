@@ -99,6 +99,11 @@ class MpvVideoEngine(window: Window, private val style: SubtitleAppearance) : Vi
 
     private var audioOnly = false
     // The command-line "set" verb rejects numeric IPC arguments. Use typed properties.
+    fun setSizing(sizing: VideoSizing) {
+        command("set", "keepaspect", if (sizing == VideoSizing.Stretch) "no" else "yes")
+        command("set_property", "panscan", if (sizing == VideoSizing.Zoom) 1.0 else 0.0)
+    }
+
     override fun setRate(rate: Float) { command("set_property", "speed", rate) }
     override fun setVolume(volume: Double) { command("set_property", "volume", volume * 100) }
     override fun setLooping(loop: Boolean) { command("set", "loop-file", if (loop) "inf" else "no") }

@@ -98,6 +98,11 @@ def exercise():
         send("control", name="pause")
         send("control", name="seek", seconds=3.25)
         receive(matches=lambda s: not s["isPlaying"] and abs(s["currentTime"] - 3.25) < .6)
+        assert state["supportsVideoGravity"] and state["videoGravity"] == "fit"
+        for mode in ("fill", "stretch", "fit"):
+            send("control", name="set_video_gravity", value=mode)
+            receive(matches=lambda s: s["videoGravity"] == mode and not s["isPlaying"])
+        print("PASS approved phone changes video sizing without resuming playback")
         for name, args, expected in [
             ("set_volume", {"volume": .37}, {"volume": .37}),
             ("set_muted", {"enabled": True}, {"isMuted": True}),

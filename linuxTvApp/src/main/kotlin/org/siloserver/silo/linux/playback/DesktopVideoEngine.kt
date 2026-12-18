@@ -14,6 +14,8 @@ import uk.co.caprica.vlcj.player.embedded.videosurface.callback.RenderCallback
 import uk.co.caprica.vlcj.player.embedded.videosurface.callback.format.RV32BufferFormat
 import java.nio.ByteBuffer
 
+enum class VideoSizing(val wire: String) { Fit("fit"), Zoom("fill"), Stretch("stretch") }
+
 interface VideoEngine : AutoCloseable {
     val name: String
     val ready: Boolean

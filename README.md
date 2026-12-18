@@ -105,7 +105,7 @@ just made the request. Each connection needs your approval. SiloCast's
 shared TLS key cannot identify an individual phone.
 
 The phone can pause, resume, seek, change volume, mute, adjust speed,
-choose tracks and quality, adjust subtitle timing, play the next episode
+choose tracks, quality and video sizing, adjust subtitle timing, play the next episode
 or stop the video. Closing the phone remote leaves the video playing.
 Turn off Remote Control in playback options to disconnect and stop discovery.
 
@@ -298,6 +298,10 @@ that stream’s bitrate. Choose **Auto** to restore your saved bitrate limit.
 ask first or stay at the current quality. An automatic reduction offers
 **Restore quality** for 15 seconds. If you picked a specific quality,
 Sciopticon asks before lowering it. These controls apply to solo video.
+
+**Video sizing** starts on **Fit** for each title. Choose **Zoom** to
+crop the edges or **Stretch** to fill the display without cropping.
+The selection survives quality and track changes during playback.
 
 Open **Sleep timer** during solo playback to pause after 15, 30, 45, 60
 or 90 minutes. The timer continues across episodes, shuffled titles and

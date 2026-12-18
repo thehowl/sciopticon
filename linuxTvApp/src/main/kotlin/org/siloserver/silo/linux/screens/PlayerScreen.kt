@@ -27,6 +27,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,6 +80,7 @@ import org.siloserver.silo.watchtogether.RoomPlayerState
 import org.siloserver.silo.watchtogether.RoomTransportIntent
 import org.siloserver.silo.linux.playback.StreamProxy
 import org.siloserver.silo.linux.playback.VideoChoices
+import org.siloserver.silo.linux.playback.VideoSizing
 import org.siloserver.silo.linux.playback.absoluteUrl
 import org.siloserver.silo.linux.playback.nextEpisode
 import org.siloserver.silo.linux.playback.replan
@@ -133,6 +135,7 @@ internal fun PlayerScreen(
     val starts = remember { mutableIntStateOf(route.automaticStarts) }
     val scope = rememberCoroutineScope()
     val buffering = remember { DesktopBuffering(appState, scope) }
+    val sizing = remember { mutableStateOf(VideoSizing.Fit) }
     // Keep the last VLC frame on screen across a paused track/quality change.
     val frame = remember { Bitmap() }
     DisposableEffect(frame) { onDispose { frame.close() } }
@@ -140,7 +143,7 @@ internal fun PlayerScreen(
     // A replacement plan keeps its session; Replay starts a new one.
     key(attempt) {
         PlayerAttempt(
-            appState, request, replacement, paused, playerWindow.takeIf { useNative }, listening, starts, frame, remote, buffering,
+            appState, request, replacement, paused, playerWindow.takeIf { useNative }, listening, starts, frame, remote, buffering, sizing,
             fallback = { session ->
                 useNative = false
                 replacement = session
@@ -182,6 +185,7 @@ private fun PlayerAttempt(
     frame: Bitmap,
     remote: VideoRemote?,
     buffering: DesktopBuffering,
+    sizing: MutableState<VideoSizing>,
     fallback: (DesktopPlaybackSession) -> Unit,
     remount: (DesktopPlaybackSession, Boolean) -> Unit,
     restart: (AppRoute.Player, Boolean) -> Unit,
@@ -196,6 +200,9 @@ private fun PlayerAttempt(
     var activeSession by remember { mutableStateOf(replacement) }
     var proxy by remember { mutableStateOf<StreamProxy?>(null) }
     var loading by remember { mutableStateOf(true) }
+    LaunchedEffect(loading, sizing.value) {
+        if (!loading) (engine as? MpvVideoEngine)?.setSizing(sizing.value)
+    }
     var error by remember { mutableStateOf<String?>(null) }
     var stopped by remember { mutableStateOf(false) }
     var positionMs by remember { mutableStateOf(0L) }
@@ -772,7 +779,7 @@ private fun PlayerAttempt(
     ) {
         DisposableEffect(remote, session) {
             remote.player = RemotePlayer(
-                remote, engine, VideoChoices(session, engine),
+                remote, engine, VideoChoices(session, engine), sizing,
                 isPlaying = { isPlaying }, busy = { options || stopped || shuffling || gesture != null }, changing = { changing },
                 positionMs = { positionMs }, durationMs = { durationMs }, delayMs = { subtitleDelayMs },
                 nextTitle = { next?.title }, toggle = ::togglePlayback, onControl = ::viewerActive,
@@ -789,7 +796,7 @@ private fun PlayerAttempt(
         if (audio != null && !loading && !ended && !options) {
             AudioArtwork(audio, globalMs, listening)
         } else if (session != null && audio == null && engine is DesktopVideoEngine && error == null) {
-            VideoFrame(engine, frame, Modifier.fillMaxSize())
+            VideoFrame(engine, frame, sizing.value, Modifier.fillMaxSize())
         }
         if (route.party != null && (partyMenu || ended)) {
             PartyControls(appState, ended) { partyMenu = false }
@@ -825,6 +832,8 @@ private fun PlayerAttempt(
             } else if (options && engine != null && !ended) {
                 PlaybackOptions(
                     appState, session, engine, remote, listening, autoplay, positionMs, subtitleDelayMs,
+                    sizing = sizing.value,
+                    onSizing = { sizing.value = it },
                     onSeek = { seekBy(it - positionMs) },
                     onDelay = ::setDelay,
                     onRefresh = {
@@ -1013,7 +1022,7 @@ private fun PlaybackChoices(
 }
 
 @Composable
-private fun VideoFrame(engine: DesktopVideoEngine, frame: Bitmap, modifier: Modifier = Modifier) {
+private fun VideoFrame(engine: DesktopVideoEngine, frame: Bitmap, sizing: VideoSizing, modifier: Modifier = Modifier) {
     val imageBitmap: ImageBitmap = remember(frame) { frame.asComposeImageBitmap() }
     val version by engine.frameGeneration.collectAsState()
     Canvas(modifier.background(Color.Black)) {
@@ -1023,9 +1032,10 @@ private fun VideoFrame(engine: DesktopVideoEngine, frame: Bitmap, modifier: Modi
         if (sourceWidth <= 0 || sourceHeight <= 0) return@Canvas
         val width = size.width
         val height = size.height
-        val scale = min(width / sourceWidth.toFloat(), height / sourceHeight.toFloat())
-        val targetWidth = (sourceWidth * scale).roundToInt().coerceAtLeast(1)
-        val targetHeight = (sourceHeight * scale).roundToInt().coerceAtLeast(1)
+        val scale = if (sizing == VideoSizing.Zoom) maxOf(width / sourceWidth, height / sourceHeight)
+            else min(width / sourceWidth, height / sourceHeight)
+        val targetWidth = (if (sizing == VideoSizing.Stretch) width else sourceWidth * scale).roundToInt().coerceAtLeast(1)
+        val targetHeight = (if (sizing == VideoSizing.Stretch) height else sourceHeight * scale).roundToInt().coerceAtLeast(1)
         val left = ((width - targetWidth) / 2f).roundToInt()
         val top = ((height - targetHeight) / 2f).roundToInt()
         drawImage(

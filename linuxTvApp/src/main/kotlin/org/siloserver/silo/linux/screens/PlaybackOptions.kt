@@ -33,6 +33,7 @@ import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
 import org.siloserver.silo.linux.playback.VideoEngine
+import org.siloserver.silo.linux.playback.VideoSizing
 import org.siloserver.silo.linux.playback.VideoChoices
 import org.siloserver.silo.linux.playback.TrackOption
 import org.siloserver.silo.linux.cast.VideoRemote
@@ -60,6 +61,8 @@ internal fun PlaybackOptions(
     autoplay: Boolean,
     positionMs: Long,
     subtitleDelayMs: Long,
+    sizing: VideoSizing,
+    onSizing: (VideoSizing) -> Unit,
     onSeek: (Long) -> Unit,
     onDelay: (Long) -> Unit,
     onRefresh: () -> Unit,
@@ -123,6 +126,18 @@ internal fun PlaybackOptions(
             Choice(label, minutes == 0 && remaining == null) {
                 listening.sleepIn(minutes)
                 app.trace("sleep-timer:minutes=$minutes")
+                onDismiss()
+            }
+        }
+        "Video sizing" -> VideoSizing.entries.map { mode ->
+            val hint = when (mode) {
+                VideoSizing.Fit -> "Show the whole picture"
+                VideoSizing.Zoom -> "Crop to fill the screen"
+                VideoSizing.Stretch -> "Fill without cropping"
+            }
+            Choice(mode.name, mode == sizing, hint) {
+                onSizing(mode)
+                app.trace("video-sizing:$mode")
                 onDismiss()
             }
         }
@@ -225,6 +240,7 @@ internal fun PlaybackOptions(
                 val label = if (session.seriesId == null) "Movie track preferences" else "Series track preferences"
                 add(Choice(label) { savingTracks = true })
             }
+            add(Choice("Video sizing", detail = sizing.name) { open("Video sizing", sizing.ordinal) })
             if ((session.episode != null || (app.route as? AppRoute.Player)?.shuffle != null) && remote != null) {
                 val detail = when {
                     app.viewing.busy -> "Saving…"
