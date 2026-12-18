@@ -1,5 +1,7 @@
 package org.siloserver.silo.linux.screens
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -7,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.launch
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.ShelfLink
@@ -16,6 +19,7 @@ import org.siloserver.silo.linux.playback.VersionTracks
 import org.siloserver.silo.linux.playback.optionLabel
 import org.siloserver.silo.linux.playback.resumeSeconds
 import org.siloserver.silo.linux.playback.subtitleOptions
+import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.catalog.BrowseItem
@@ -28,11 +32,14 @@ import org.siloserver.silo.model.catalog.isSpecialsForDisplay
 import org.siloserver.silo.model.catalog.normalizedEditionKey
 import org.siloserver.silo.model.catalog.playbackEditions
 import org.siloserver.silo.model.playback.buildPlaybackSubtitleChoices
+import org.siloserver.silo.model.playback.formatPlaybackQualityBitrate
 import org.siloserver.silo.model.shuffle.ShuffleScopeKind
 import org.siloserver.silo.model.shuffle.canShuffleSeason
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.AuthScopeSnapshot
 import org.siloserver.silo.network.getOrNull
+import org.siloserver.silo.player.DolbyVisionDetection
+import java.util.Locale
 
 internal data class WatchedChange(val id: String, val name: String, val watched: Boolean) {
     val label = when {
@@ -157,7 +164,29 @@ internal fun TitleOptions(
         busyLabel = "Starting shuffle…", focus = focus)
 }
 
-private data class VersionOption(val label: String, val file: FileVersion, val resume: Double, val title: String)
+internal fun FileVersion.sizeLabel(): String? = when {
+    fileSize <= 0 -> null
+    fileSize < 1_000_000 -> "${(fileSize + 999) / 1000} kB"
+    fileSize < 1_000_000_000 -> String.format(Locale.ROOT, "%.1f MB", fileSize / 1e6)
+    else -> String.format(Locale.ROOT, "%.2f GB", fileSize / 1e9)
+}
+
+private data class VersionOption(val label: String, val file: FileVersion, val resume: Double, val title: String) {
+    val start = if (resume > 0) "Resume ${formatPlayerTime((resume * 1000).toLong())}" else "Play"
+    // Older servers can omit the preferred track. The default flag alone can't
+    // tell us what this profile will hear when the file has several tracks.
+    private val tracks = file.audioTracks.orEmpty()
+    private val index = file.effectiveAudioTrackIndex?.takeIf { it in tracks.indices } ?: 0.takeIf { tracks.size == 1 }
+    val automaticAudio = index?.let { tracks[it].optionLabel(it) }
+    private val codec = index?.let { tracks[it].codec } ?: file.codecAudio
+    private val summary = listOfNotNull(label, codec?.uppercase()).joinToString(" · ")
+    val row = listOfNotNull(summary, file.sizeLabel()).joinToString("    ·    ")
+    val description = listOfNotNull(
+        file.container?.trim()?.takeIf(String::isNotEmpty)?.uppercase(),
+        formatPlaybackQualityBitrate(file.bitrate / 1000),
+        if (file.duration > 0) formatPlayerTime((file.duration * 1000).toLong()) else null,
+    ).joinToString(" · ")
+}
 
 @Composable
 internal fun Versions(app: SiloAppState, id: String, libraryId: Int?, onBack: () -> Unit) {
@@ -187,14 +216,18 @@ internal fun Versions(app: SiloAppState, id: String, libraryId: Int?, onBack: ()
                 } else 0.0
                 val label = buildList {
                     add(edition.label + if (edition.versions.size > 1) " ${index + 1}" else "")
-                    file.resolution?.let { add(it) }
-                    if (file.hdr) add("HDR")
-                    file.codecVideo?.let { add(it.uppercase()) }
-                    file.codecAudio?.let { add(it.uppercase()) }
-                    if (file.duration > 0) add(formatPlayerTime((file.duration * 1000).toLong()))
-                    if (resume > 0) add("Resume ${formatPlayerTime((resume * 1000).toLong())}")
+                    val video = file.videoTracks.orEmpty()
+                    (file.resolution ?: video.firstOrNull()?.resolution)?.let { add(it) }
+                    (file.codecVideo ?: video.firstOrNull()?.codec)?.let { add(it.uppercase()) }
+                    when {
+                        DolbyVisionDetection.isDolbyVision(videoCodec = file.codecVideo) || video.any {
+                            !it.dolbyVision.isNullOrBlank() ||
+                                DolbyVisionDetection.isDolbyVision(it.dolbyVisionProfile, it.hdrFormat, it.codec)
+                        } -> add("Dolby Vision")
+                        file.hdr || video.any { it.hdr || !it.hdrFormat.isNullOrBlank() } -> add("HDR")
+                    }
                 }
-                VersionOption(label.joinToString("   ·   "), file, resume, detail.title)
+                VersionOption(label.joinToString(" · "), file, resume, detail.title)
             }
         }
         if (options.isEmpty()) error = "No playable versions found."
@@ -209,15 +242,26 @@ internal fun Versions(app: SiloAppState, id: String, libraryId: Int?, onBack: ()
         VersionTrackOptions(option, { configuring = false }) { play(option, it) }
         return
     }
-    val choices = if (error == null) options.map { TvOption(it.label) { play(it) } }
+    val choices = if (error == null) options.map { TvOption(it.row) { play(it) } }
         else listOf(TvOption("Try again") { attempt++ })
+    val current = options.getOrNull(focus.intValue)
     val hint = when {
         error != null -> "{Select} Retry     {Back} Cancel"
-        choices.isEmpty() -> "Looking for versions…"
-        else -> "{Select} Play     {Back} Cancel\n{Options} Audio and subtitles"
+        current == null -> "Looking for versions…"
+        else -> "{Select} ${current.start}     {Back} Cancel\n{Options} Audio and subtitles"
     }
     TvOptionList("Play a version", choices, onBack, hint, error, focus = focus,
-        onOptions = { if (it in options.indices) configuring = true })
+        onOptions = { if (it in options.indices) configuring = true }, preview = {
+            if (current == null) return@TvOptionList
+            if (current.description.isNotBlank()) {
+                Text(current.description, color = TvColors.OnSurface, style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            current.automaticAudio?.let {
+                Text("Automatic audio: $it", color = TvColors.SecondaryText,
+                    style = MaterialTheme.typography.bodyLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+        })
 }
 
 @Composable
@@ -234,11 +278,12 @@ private fun VersionTrackOptions(option: VersionOption, back: () -> Unit, play: (
     var selection by remember(file) { mutableStateOf(VersionTracks(file, null, null)) }
     var page by remember { mutableStateOf<String?>(null) }
     val focus = remember { mutableIntStateOf(0) }
+    val automatic = option.automaticAudio?.let { "Automatic: $it" } ?: "Automatic"
     val kind = page
     if (kind != null) {
         val sound = kind == "Audio"
         val current = if (sound) selection.audioIndex else selection.subtitleIndex
-        val choices = listOf(null to "Automatic") + if (sound) audio else subtitles
+        val choices = listOf(null to if (sound) automatic else "Automatic") + if (sound) audio else subtitles
         val active = choices.indexOfFirst { it.first == current }
         TvOptionList(kind, choices.map { (index, label) ->
             TvOption(if (index == current) "$label    ·    Selected" else label) {
@@ -248,11 +293,10 @@ private fun VersionTrackOptions(option: VersionOption, back: () -> Unit, play: (
         }, { page = null }, focus = remember { mutableIntStateOf(active) })
         return
     }
-    val start = if (option.resume > 0) "Resume ${formatPlayerTime((option.resume * 1000).toLong())}" else "Play"
     TvOptionList("Audio and subtitles", buildList {
-        add(TvOption(start) { play(selection) })
+        add(TvOption(option.start) { play(selection) })
         if (audio.size > 1) {
-            val label = audio.firstOrNull { it.first == selection.audioIndex }?.second ?: "Automatic"
+            val label = audio.firstOrNull { it.first == selection.audioIndex }?.second ?: automatic
             add(TvOption("Audio    ·    $label") { page = "Audio" })
         }
         val label = subtitles.firstOrNull { it.first == selection.subtitleIndex }?.second ?: "Automatic"

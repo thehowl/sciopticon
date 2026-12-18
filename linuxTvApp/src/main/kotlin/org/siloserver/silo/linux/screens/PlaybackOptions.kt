@@ -242,8 +242,7 @@ internal fun PlaybackOptions(
                 row("Average bitrate", if (rate < 1_000_000) String.format(Locale.ROOT, "%.0f kb/s", rate / 1000)
                     else String.format(Locale.ROOT, "%.1f Mb/s", rate / 1e6))
             }
-            if (file.fileSize > 0) row("File size", if (file.fileSize < 1_000_000_000) "${file.fileSize / 1_000_000} MB"
-                else String.format(Locale.ROOT, "%.2f GB", file.fileSize / 1e9))
+            row("File size", file.sizeLabel())
             if (file.audioTracks.isNullOrEmpty()) row("Audio", file.codecAudio?.uppercase())
             file.audioTracks.orEmpty().forEachIndexed { i, track ->
                 row("Audio ${i + 1}", listOfNotNull(track.language?.takeUnless { it == "und" }, track.codec?.uppercase(),
