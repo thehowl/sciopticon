@@ -258,7 +258,8 @@ Added desktop platform actuals/sources:
     options requires confirmation. Reopening the sleep timer shows the time
     remaining, even while playback is paused.
     When a description is available, **Listening → About this book** shows
-    the full text and credits without leaving the player.
+    the full text and credits without leaving the player. Both **About** views
+    use the whole book’s duration and show its format and series position when known.
     Speed presets stay open for fine adjustment in 0.05× steps. Saving a
     default applies it to this viewer’s audiobooks on this device. Tap intervals
     follow the profile independently for audiobooks and video. On older servers

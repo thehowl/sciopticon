@@ -1213,12 +1213,16 @@ private fun CastRow(members: List<CastMember>, index: Int, focused: Boolean, onS
 
 private fun metaLine(item: ItemDetail, showAdvisoryAge: Boolean): String = buildList {
     if (item.userData?.played == true && item.type in listOf("movie", "series", "episode")) add("Watched")
-    item.audiobook?.series?.let { series ->
-        val index = AudiobookDetailFormatting.seriesIndex(item.contentId, item.title, series.entries.map { it.contentId to it.seriesIndex })
-        if (series.name.isNotBlank()) add(series.name + index?.let { " · Book $it" }.orEmpty())
+    item.bookSeriesLine()?.let { add(it) }
+    item.audiobook?.let { book ->
+        fun people(names: List<String>): String? {
+            val summary = AudiobookDetailFormatting.peopleSummary(names) ?: return null
+            return if (summary.remaining == 0) AudiobookDetailFormatting.naturalJoin(summary.shown)
+            else "${summary.shown.joinToString()} & ${summary.remaining} more"
+        }
+        people(book.authors.map { it.name })?.let { add(it) }
+        people(book.narrators.map { it.name })?.let { add("Narrated by $it") }
     }
-    item.audiobook?.authorNames?.let { add(it) }
-    item.audiobook?.narratorNames?.let { add("Narrated by $it") }
     if (item.year > 0) add(item.year.toString())
     item.contentRating?.takeIf { it.isNotBlank() }?.let { add(it) }
     if (showAdvisoryAge) item.advisoryAgeBadgeLabel()?.let { add(it) }

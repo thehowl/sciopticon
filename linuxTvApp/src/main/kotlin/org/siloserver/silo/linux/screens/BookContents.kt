@@ -31,12 +31,27 @@ import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.catalog.BrowseItem
+import org.siloserver.silo.model.catalog.FileVersion
 import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.ebook.MediaRelatedItem
 import org.siloserver.silo.model.playback.formatPlaybackQualityBitrate
 import kotlin.math.roundToInt
 
 internal fun ItemDetail.bookTitle() = AudiobookDetailFormatting.cleanTitle(title, audiobook?.series?.name)
+
+internal fun ItemDetail.bookSeriesLine(): String? {
+    val series = audiobook?.series ?: return null
+    val name = series.name.trim().ifEmpty { return null }
+    val index = AudiobookDetailFormatting.seriesIndex(contentId, title, series.entries.map { it.contentId to it.seriesIndex })
+        ?: return name
+    val total = AudiobookDetailFormatting.volume(title).total?.takeIf { it > 1 && it >= index }
+    return "$name · Book $index" + total?.let { " of $it" }.orEmpty()
+}
+
+internal fun FileVersion.bookFormat() = listOfNotNull(
+    codecAudio?.trim()?.takeIf { it.isNotEmpty() }?.uppercase(),
+    container?.trim()?.takeIf { it.isNotEmpty() }?.uppercase(),
+).distinct().joinToString(" · ").ifBlank { null }
 
 internal class BookProgress(item: ItemDetail) {
     private val duration = item.audiobook?.totalDurationSeconds?.toDouble()?.takeIf { it > 0 }
@@ -194,10 +209,9 @@ internal fun BookContents(
             val file = partFiles[part.fileId]
             val details = listOfNotNull(
                 "Duration ${formatPlayerTime((part.durationSeconds * 1000).toLong())}",
-                file?.codecAudio?.trim()?.takeIf { it.isNotEmpty() }?.uppercase(),
-                file?.container?.trim()?.takeIf { it.isNotEmpty() }?.uppercase(),
+                file?.bookFormat(),
                 file?.bitrate?.let { formatPlaybackQualityBitrate(it / 1000) },
-            ).distinct().joinToString("  ·  ")
+            ).joinToString("  ·  ")
             "$details\n{Select} Play part     {Back} Back"
         }
         title == "More like this" && books == null && similar == null -> "Looking for similar books…"

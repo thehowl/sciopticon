@@ -12,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -24,6 +25,7 @@ import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.model.catalog.ItemDetail
+import org.siloserver.silo.model.catalog.isAudiobookItemType
 import org.siloserver.silo.model.catalog.titleRatings
 import org.siloserver.silo.model.settings.EpisodeSpoilers
 
@@ -32,6 +34,7 @@ internal fun TitleInformation(item: ItemDetail, onBack: () -> Unit) {
     val unwatched = item.type == "episode" && EpisodeSpoilers.isUnwatched(item.userData)
     val hide = LocalSpoilers.current.hidesOverview(unwatched)
     val showAdvisoryAge = LocalShowAdvisoryAge.current
+    val progress = remember(item) { if (isAudiobookItemType(item.type)) BookProgress(item) else null }
     val facts = buildList {
         fun fact(label: String, text: String?) {
             if (!text.isNullOrBlank()) add(label to text)
@@ -41,12 +44,19 @@ internal fun TitleInformation(item: ItemDetail, onBack: () -> Unit) {
         }.map { it.name }.distinct().joinToString()
         fact("Original title", item.originalTitle?.takeUnless { it == item.title })
         fact("Released", item.releaseDate ?: item.firstAirDate ?: item.year.takeIf { it > 0 }?.toString())
-        fact("Duration", item.audiobook?.totalDurationSeconds?.takeIf { it > 0 }?.let { formatPlayerTime(it * 1000L) }
-            ?: item.runtime.takeIf { it > 0 }?.let(::formatRuntime))
+        if (progress != null) {
+            fact("Duration", progress.total?.let { formatPlayerTime((it * 1000).toLong()) })
+            val tracks = progress.timeline?.tracks.orEmpty()
+            val first = tracks.firstOrNull()?.fileId
+            val file = item.versions.firstOrNull { it.fileId == first } ?: item.versions.firstOrNull()
+            fact("Format", listOfNotNull(file?.bookFormat(), tracks.size.takeIf { it > 1 }?.let { "$it parts" }).joinToString(" · "))
+        } else {
+            fact("Duration", item.runtime.takeIf { it > 0 }?.let(::formatRuntime))
+        }
         item.audiobook?.let { book ->
             fact("By", book.authorNames)
             fact("Narrated by", book.narratorNames)
-            fact("Series", book.series?.name)
+            fact("Series", item.bookSeriesLine())
             fact("Publisher", book.publisher)
         }
         fact("Directed by", credits("Director"))
