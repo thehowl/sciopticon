@@ -60,6 +60,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.jetbrains.skia.Bitmap
 import org.siloserver.silo.domain.player.BufferingQualityNotice
 import org.siloserver.silo.domain.player.BufferingQualityPill
@@ -227,6 +228,7 @@ private fun PlayerAttempt(
     // time for the HUD and the next tap until the decoder starts moving again.
     var pausedSeek by remember { mutableStateOf(false) }
     fun subtitleDelayMs() = subtitleDelay.value ?: appState.viewing.subtitleDelayMs
+    var subtitleOrigin by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
     var ended by remember { mutableStateOf(false) }
@@ -570,9 +572,18 @@ private fun PlayerAttempt(
                     when {
                         subtitle.artifact != null -> {
                             val artifact = requireNotNull(subtitle.artifact)
-                            val url = relay.subtitleUrl(session.absoluteUrl(artifact.url))
-                            val delay = (artifact.timingOriginSeconds * 1000).toLong() - offsetMs
-                            if (!video.addSubtitle(url, delay + subtitleDelayMs())) appState.trace("subtitle-mount-failed")
+                            val source = session.absoluteUrl(artifact.url).toHttpUrl()
+                            val shift = artifact.timingOriginSeconds - timeline.timelineOffsetSeconds
+                            // VLC can discard WebVTT cues before applying a negative subtitle delay.
+                            // Ask Silo for the player's timeline, as its Cast receiver does.
+                            val shifted = video is DesktopVideoEngine && shift != 0.0 && source.encodedPath.endsWith(".vtt")
+                            val url = if (shifted) source.newBuilder()
+                                .setQueryParameter("timestamp_offset", shift.toString()).build() else source
+                            subtitleOrigin = if (shifted) 0L else (shift * 1000).toLong()
+                            appState.trace("subtitle-artifact:format=${artifact.format}:shifted=$shifted")
+                            if (!video.addSubtitle(relay.subtitleUrl(url.toString()), subtitleOrigin + subtitleDelayMs())) {
+                                appState.trace("subtitle-mount-failed")
+                            }
                         }
                         subtitle.embedded != null || subtitle.hlsRendition != null -> {
                             val index = session.plan.selectedTracks.subtitle?.index ?: 0
@@ -839,11 +850,8 @@ private fun PlayerAttempt(
     }
     fun setDelay(delta: Long) {
         if (session == null || engine == null) return
-        val origin = session.plan.subtitle.artifact?.let {
-            (it.timingOriginSeconds * 1000).toLong() - (session.timeline.timelineOffsetSeconds * 1000).toLong()
-        } ?: 0L
         subtitleDelay.value = delta
-        engine.setSubtitleDelay(origin + delta)
+        engine.setSubtitleDelay(subtitleOrigin + delta)
         appState.trace("subtitle-delay:ms=$delta")
     }
     if (remote != null && remote.enabled && session != null && session.audio == null &&

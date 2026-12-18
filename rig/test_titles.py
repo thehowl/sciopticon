@@ -132,38 +132,56 @@ def exercise(root, base, password, headers, movie, series):
     assert api(base, "collections", headers=headers)["items"][0]["item_count"] == 1
     print("PASS create a collection, remove and add the movie from title options")
 
-    mark = len(read_log())
-    drive.tap("Y", .45)
-    actions("Down Select")
-    wait_log("versions-loaded:count=2", after=mark)
-    rig.shot("versions")
-    actions("Down")
-    drive.tap("Y", .4)
-    actions("Down Select Down Down Select Down Select")
-    rig.shot("version-subtitles")
-    actions("Down Down Select")
-    rig.shot("version-tracks")
-    actions("Up Up Select")
-    log = wait_log("player-started:session=", 20, after=mark)
-    assert "selected-tracks:audio=1:subtitle=0" in log[mark:]
-    assert "subtitle-mount-failed" not in log[mark:]
-    version = re.search(r"version-selected:(\d+)", read_log()[mark:])[1]
-    actions("Back")
-    wait_log("back:Detail", after=mark)
-    wait_log("acknowledged=true", after=mark)
+    def play_second(configure):
+        mark = len(read_log())
+        drive.tap("Y", .45)
+        actions("Down Select")
+        wait_log("versions-loaded:count=2", after=mark)
+        rig.shot("versions")
+        actions("Down")
+        if configure:
+            drive.tap("Y", .4)
+            actions("Down Select Down Down Select Down Select")
+            rig.shot("version-subtitles")
+            actions("Down Down Select")
+            rig.shot("version-tracks")
+            actions("Up Up")
+        actions("Select")
+        log = wait_log("player-started:session=", 20, after=mark)[mark:]
+        expected = "audio=1:subtitle=0" if configure else "audio=0:subtitle=null"
+        assert "selected-tracks:" + expected in log and "subtitle-mount-failed" not in log
+        return log, mark
+
+    def stop_version(mark):
+        actions("Back")
+        wait_log("back:Detail", after=mark)
+        wait_log("acknowledged=true", after=mark)
+        wait_log("detail-actions:", after=mark)
+        wait_screen(.5)
+
+    log, mark = play_second(True)
+    version = re.search(r"version-selected:(\d+)", log)[1]
+    stop_version(mark)
     assert str(detail()["user_data"]["last_file_id"]) == version
     print("PASS explicit second version plays and is recorded on the server")
-    wait_screen(.5)
-    mark = len(read_log())
-    drive.tap("Y", .45)
-    actions("Down Select")
-    wait_log("versions-loaded:count=2", after=mark)
-    actions("Down Select")
-    log = wait_log("player-started:session=", 20, after=mark)
-    assert "selected-tracks:audio=0:subtitle=null" in log[mark:]
-    actions("Back")
-    wait_log("acknowledged=true", after=mark)
+
+    log, mark = play_second(False)
     print("PASS French audio and external subtitles apply only to the configured play")
+    drive.tap("RB", .5)
+    wait_log("player-seek:position_ms=", after=mark)
+    stop_version(mark)
+
+    # Changing audio now creates an HLS timeline that starts partway through the film.
+    log, mark = play_second(True)
+    assert ":hls=true:" in log and int(re.search(r":start_ms=(\d+)", log)[1]) >= 8000
+    wait_log("hud-hidden", 12, after=mark)
+    wait_screen(.6)
+    frame = rig.shot("resumed-captions")
+    white = rig.run(["convert", str(frame), "-gravity", "South", "-crop", "18%x28%+0+0",
+                     "-colorspace", "Gray", "-threshold", "75%", "-format", "%[fx:mean]", "info:"])
+    assert float(white.stdout) > .001, "External subtitle wasn't visible after resuming HLS"
+    print("PASS external captions visible after resuming on the HLS timeline")
+    stop_version(mark)
 
     actions("Back")
     drive.tap("RB", .6)
