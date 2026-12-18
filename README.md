@@ -52,12 +52,14 @@ shoulder controls switch tabs, including Search. The options shortcut
 changes with the selection: title actions on Home, episode actions in
 a season, filters in a library and People in Search.
 
-During playback, select once to reveal hidden controls. The play/pause
-shortcut works even with controls hidden. Opening playback options pauses
+During playback, select once to reveal hidden controls. The controller
+icons on the seek and play/pause controls show their shortcuts. Play/pause
+also works with controls hidden. Opening playback options pauses
 solo video until you close them. With the menu open, use the shoulder
 prompts below the timeline to switch between **Audio**, **Subtitles** and
 **Playback**. With the menu closed, those controls seek again.
 Move down to open **Up Next** and down again to browse **On deck**.
+Move up to retrace those steps to the video. A paused video stays paused.
 The contextual shortcut skips a marked segment when one is available.
 
 Taps jump 10 seconds by default. In **Settings → Playback and spoilers**,
@@ -442,8 +444,9 @@ keeps it playing while you browse that title. Leaving the page fades it
 out. Starting playback stops it immediately.
 
 **Settings → Languages and subtitles** sets the preferred languages, when to
-show subtitles and how text subtitles look. A preference saved for a
-specific series or library takes priority. Open **Subtitles → Subtitle
+show subtitles and how text subtitles look. Plain captions default to
+a black background at 75% opacity unless you have a saved style. Preferences for
+a series or library take priority. Open **Subtitles → Subtitle
 appearance** during a video to try a style on a sample. The bundled
 player applies it when you leave the editor. VLC applies it on the next start.
 Choose **Original language** to follow each title's audio language. If the
