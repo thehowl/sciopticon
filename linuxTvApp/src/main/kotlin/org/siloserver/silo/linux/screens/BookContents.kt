@@ -61,9 +61,7 @@ internal fun BookContents(
     val options = buildList {
         if (title == "Chapters") {
             timeline?.chapters?.forEach { chapter ->
-                val name = chapter.title?.takeUnless { it.isBlank() || it.toIntOrNull() == chapter.index + 1 }
-                    ?: "Chapter ${chapter.index + 1}"
-                add(TvOption("$name    ·    ${formatPlayerTime((chapter.startSeconds * 1000).toLong())}") { play(chapter.startSeconds) })
+                add(TvOption("${chapter.displayTitle}    ·    ${formatPlayerTime((chapter.startSeconds * 1000).toLong())}") { play(chapter.startSeconds) })
             }
         } else if (title == "Parts") {
             timeline?.tracks?.forEach { part ->

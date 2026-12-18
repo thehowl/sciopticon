@@ -633,6 +633,13 @@ def audiobook():
     log = wait_log("player-started:", after=mark)
     assert 500 < int(re.search(r"start_ms=(\d+)", log[mark:])[1]) < 10000
     print("PASS audiobook chapters, narration speed, bookmark and whole-book resume")
+    mark = len(read_log())
+    actions("Up Select")
+    rig.shot("current-chapter")
+    actions("Select")
+    wait_log("player-seek:position_ms=0", after=mark)
+    assert "audio-ready:" not in read_log()[mark:]
+    print("PASS Chapters starts on the resumed chapter and restarts it in the same part")
     actions("Back")
 
 

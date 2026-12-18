@@ -1400,6 +1400,10 @@ internal fun PlayerTimeline(session: DesktopPlaybackSession, positionMs: Long, d
     val video = session.audio == null && duration > 0
     val elapsed = formatPlayerTime(positionMs)
     val total = if (duration > 0) formatPlayerTime(duration) else "--:--"
+    val chapterStarts = remember(session) {
+        session.audio?.timeline?.chapters?.drop(1)?.map { it.startSeconds }
+            ?: session.version.chapters.orEmpty().map { it.startSeconds }
+    }
     // Keep distinct occurrences so a scene between two credit sequences stays visible.
     val bands = remember(session.markers) {
         MarkerKind.entries.flatMap { kind ->
@@ -1453,8 +1457,10 @@ internal fun PlayerTimeline(session: DesktopPlaybackSession, positionMs: Long, d
                     val to = (range.end * 1000 / duration).toFloat().coerceIn(0f, 1f)
                     if (to > from) drawLine(color, at(from), at(to), 6.dp.toPx())
                 }
-                session.version.chapters.orEmpty().forEach { chapter ->
-                    val fraction = (chapter.startSeconds * 1000 / duration).toFloat()
+            }
+            if (duration > 0) {
+                chapterStarts.forEach { seconds ->
+                    val fraction = (seconds * 1000 / duration).toFloat()
                     if (fraction > 0 && fraction < 1) {
                         val x = at(fraction).x
                         drawLine(TvColors.Scrim, Offset(x, center.y - 3.dp.toPx()),

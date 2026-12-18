@@ -32,6 +32,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.siloserver.silo.audiobook.AudioPlaybackChapter
+import org.siloserver.silo.audiobook.audiobookChapterLabel
+import org.siloserver.silo.common.i18n.UiText
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.playback.AudioPart
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
@@ -91,11 +94,13 @@ internal class ListeningState(private val app: SiloAppState) {
     }
 }
 
-private fun AudioPart.chapterName(ms: Long): String {
-    val index = chapterIndex(ms)
-    val chapter = timeline.chapters.getOrNull(index) ?: return "Part ${track.index + 1} of ${timeline.tracks.size}"
-    return chapter.title?.takeIf { it.isNotBlank() } ?: "Chapter ${index + 1}"
-}
+private val AudioPlaybackChapter.name: String?
+    get() = (audiobookChapterLabel(index, title.orEmpty()) as? UiText.Raw)?.text
+
+internal val AudioPlaybackChapter.displayTitle get() = name ?: "Chapter ${index + 1}"
+
+private fun AudioPart.chapterName(ms: Long): String =
+    timeline.chapters.getOrNull(chapterIndex(ms))?.displayTitle ?: "Part ${track.index + 1} of ${timeline.tracks.size}"
 
 @Composable
 internal fun BookCover(url: String?, modifier: Modifier = Modifier, size: Dp = 312.dp, previewUrl: String? = null) {
@@ -137,8 +142,7 @@ internal fun AudioArtwork(session: DesktopPlaybackSession, detail: ItemDetail?, 
             if (credits.isNotEmpty()) Text(credits, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyLarge,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (chapter != null) {
-                val name = chapter.title?.takeUnless { it.isBlank() || it.toIntOrNull() == index + 1 }
-                Text("Chapter ${index + 1} of ${chapters.size}" + name?.let { "    ·    $it" }.orEmpty(),
+                Text("Chapter ${index + 1} of ${chapters.size}" + chapter.name?.let { "    ·    $it" }.orEmpty(),
                     Modifier.padding(top = 12.dp), color = accent, style = MaterialTheme.typography.titleLarge,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val start = chapter.startSeconds
@@ -199,6 +203,7 @@ internal fun AudioOptions(
         dismiss()
         seek((seconds * 1000).toLong())
     }
+    val currentChapter = audio.chapterIndex(globalMs)
     val options = buildList {
         val current = selected
         when {
@@ -206,10 +211,10 @@ internal fun AudioOptions(
                 add(TvOption("Go to ${formatPlayerTime((current.positionSeconds * 1000).toLong())}") { jump(current.positionSeconds) })
                 add(TvOption("Remove bookmark") { save(marks - current); selected = null })
             }
-            page == "Chapters" -> audio.timeline.chapters.forEachIndexed { index, chapter ->
+            page == "Chapters" -> audio.timeline.chapters.forEach { chapter ->
                 val time = formatPlayerTime((chapter.startSeconds * 1000).toLong())
-                val name = chapter.title?.takeIf { it.isNotBlank() } ?: "Chapter ${index + 1}"
-                add(TvOption("$time    $name") { jump(chapter.startSeconds) })
+                val status = if (chapter.index == currentChapter) "Current  ·  $time" else time
+                add(TvOption("${chapter.displayTitle}    ·    $status") { jump(chapter.startSeconds) })
             }
             page == "Speed" -> {
                 add(TvOption("Use ${listening.rate}×", dismiss))
@@ -268,7 +273,11 @@ internal fun AudioOptions(
         androidx.compose.runtime.key(page, selected) {
             val focus = if (page == "Listening") menuFocus else remember {
                 val saved = app.viewing.timerMinutes
-                mutableIntStateOf(if (page == "Sleep timer" && listening.sleepAt == null) sleepMinutes(saved).indexOf(saved) else 0)
+                mutableIntStateOf(when {
+                    page == "Chapters" -> currentChapter.coerceAtLeast(0)
+                    page == "Sleep timer" && listening.sleepAt == null -> sleepMinutes(saved).indexOf(saved)
+                    else -> 0
+                })
             }
             val speed = page == "Speed"
             val hint = if (speed) "{Left} Slower    {Right} Faster    ·    0.05× steps\nThe default applies to audiobooks on this device."
