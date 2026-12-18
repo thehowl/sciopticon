@@ -326,8 +326,11 @@ even when your settings normally turn them on.
 **Trailers and extras** plays bonus videos stored on your server. For
 YouTube trailers, scan the QR code to watch on another device.
 
-Use **My collections** in title options to create a collection, add a title
-or remove it. In **For You**, open collections from the list header.
+Choose **My collections** in title options or from a movie or series
+card on Home, in Discover or in a library section. You can create a
+collection, add a title or remove it. If Silo can't confirm a change,
+check membership before trying again.
+In **For You**, open collections from the list header.
 If you have groups, use the prompts beside **All collections** to switch
 between them. Sciopticon keeps the same collection selected when the
 server changes its position. The options shortcut lets you rename or

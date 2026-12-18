@@ -73,7 +73,20 @@ val networkModule = module {
     }
     single { CatalogApi(get(), get(), get(), get()) }
     single { PersonalDataApi(get(), get(), get()) }
-    single { CollectionApi(get(), get(), get()) }
+    single {
+        CollectionApi(
+            get(), get(), get(),
+            // A lost create response must be reconciled against the list before another POST.
+            nonReplayingClient = createSiloClient(
+                tokenManager = get(),
+                deviceMetadataProvider = getOrNull(),
+                diagnosticsObserver = getOrNull(),
+                cleartextOriginConsent = getOrNull(),
+                accessChangeSignals = get(),
+                retryOnConnectionFailure = false,
+            ),
+        )
+    }
     single { ProfileApi(get(), get(), get()) }
     single { LibrarySectionItemsV2Api(get(), get(), get()) }
     single { HomeSectionsV2Api(get(), get(), get()) }

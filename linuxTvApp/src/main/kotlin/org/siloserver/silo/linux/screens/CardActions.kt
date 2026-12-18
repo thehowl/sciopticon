@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -81,6 +82,8 @@ internal fun CardActions(
     val memberships = media.memberships
     val owner = remember(id) { memberships.generation.value }
     val state = userState ?: MediaItemUserState()
+    val focus = remember(id) { mutableIntStateOf(0) }
+    var collections by remember(id) { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<TvOption?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -126,13 +129,16 @@ internal fun CardActions(
         })
         if (dismiss != null) add(TvOption(dismiss.label) { confirm = dismiss })
         interest?.let { add(it) }
+        if (type == "movie" || type == "series") add(TvOption("My collections") { collections = true })
         add(TvOption("Back", close))
     }
     LaunchedEffect(id) { app.trace("card-actions:$type") }
     Box(Modifier.fillMaxSize().background(TvColors.Background)) {
         val pending = confirm
-        if (pending == null) {
-            TvOptionList(title, actions, close, error = error, busy = busy)
+        if (collections) {
+            TitleCollections(app, id, title, onChanged = close) { collections = false }
+        } else if (pending == null) {
+            TvOptionList(title, actions, close, error = error, busy = busy, focus = focus)
         } else {
             val cancel = { confirm = null; error = null }
             TvOptionList(title, listOf(TvOption("Cancel", cancel), pending), cancel,

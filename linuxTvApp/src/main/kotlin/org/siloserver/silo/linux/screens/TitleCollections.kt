@@ -17,6 +17,7 @@ import org.siloserver.silo.model.personal.Collection
 import org.siloserver.silo.model.personal.UpdateCollectionRequest
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.api.CollectionEditor
+import org.siloserver.silo.repository.CollectionRepository
 
 private fun Collection.editableBy(app: SiloAppState) =
     collectionType == "manual" && app.activeProfile?.id?.let { it == (creatorProfileId ?: profileId) } == true
@@ -95,38 +96,54 @@ internal fun TitleCollections(
 ) {
     val scope = rememberCoroutineScope()
     val repo = app.collectionRepository
+    var session by remember { mutableStateOf<CollectionRepository.Picker?>(null) }
     var choices by remember { mutableStateOf<List<Collection>?>(null) }
-    var contains by remember { mutableStateOf(emptySet<String>()) }
+    var unconfirmed by remember { mutableStateOf(emptySet<String>()) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var retry by remember { mutableStateOf(0) }
 
+    suspend fun refresh() {
+        val picker = session ?: repo.picker(contentId)
+        if (picker == null) {
+            error = "Choose a profile to edit collections."
+            return
+        }
+        session = picker
+        val result = picker.load()
+        if (result !is ApiResult.Success) {
+            choices = null
+            error = if (result is ApiResult.Error && result.code == 403) "This profile can't edit collections."
+                else "Couldn't open your collections. Try again."
+            return
+        }
+        choices = result.data
+        unconfirmed = result.data.filter { it.contains == null && it.id in unconfirmed }.mapTo(mutableSetOf()) { it.id }
+        app.trace("collection-options:count=${result.data.size}:included=${result.data.count { it.contains == true }}")
+    }
+
     LaunchedEffect(retry) {
         error = null
-        val list = repo.listCollections()
-        if (list !is ApiResult.Success) {
-            error = list.displayError()
-            return@LaunchedEffect
-        }
-        val membership = app.catalogRepository.getItemCollections(contentId)
-        if (membership !is ApiResult.Success) {
-            error = membership.displayError()
-            return@LaunchedEffect
-        }
-        contains = membership.data.cards.filter { it.isUserCollection }.map { it.id }.toSet()
-        choices = list.data.collections.filter { it.editableBy(app) }
-        app.trace("collection-options:count=${choices?.size}:included=${contains.size}")
+        refresh()
     }
 
     suspend fun toggle(collection: Collection) {
-        val remove = collection.id in contains
-        val result = if (remove) repo.removeItem(collection.id, contentId) else repo.addItem(collection.id, contentId)
-        if (result is ApiResult.Success) {
-            contains = if (remove) contains - collection.id else contains + collection.id
-            app.trace("collection-membership:${!remove}")
-            onChanged()
-        } else error = result.displayError("Couldn't update this collection.")
+        val add = collection.contains != true
+        val result = session?.setMembership(collection, add) ?: return
+        if (result !is ApiResult.Success) {
+            // A lost response can mean the change already happened. Reconcile before another edit.
+            unconfirmed += collection.id
+            refresh()
+            val rows = choices ?: return
+            if (rows.none { it.id == collection.id && it.contains == add }) {
+                error = if (collection.id in unconfirmed) "Check membership before trying again."
+                    else "Couldn't confirm this change. Check the collection and try again."
+                return
+            }
+        }
+        app.trace("collection-membership:$add")
+        onChanged()
     }
     fun save(operation: suspend () -> Unit) {
         if (saving) return
@@ -141,8 +158,17 @@ internal fun TitleCollections(
     val options = buildList {
         if (list != null) {
             list.forEach { collection ->
-                val action = if (collection.id in contains) "Remove from" else "Add to"
-                add(TvOption("$action ${collection.name}") { save { toggle(collection) } })
+                if (collection.id in unconfirmed) {
+                    add(TvOption("Check membership · ${collection.name}") {
+                        save {
+                            refresh()
+                            if (choices != null && collection.id in unconfirmed) error = "Silo couldn't confirm membership yet."
+                        }
+                    })
+                } else {
+                    val action = if (collection.contains == true) "Remove from" else "Add to"
+                    add(TvOption("$action ${collection.name}") { save { toggle(collection) } })
+                }
             }
             add(TvOption("Create a collection and add this title") { creating = true })
         } else if (error != null) add(TvOption("Try again") { retry++ })
@@ -154,12 +180,13 @@ internal fun TitleCollections(
         creating = false
         if (value.isBlank()) error = "Enter a collection name."
         else save {
-            val result = repo.createCollection(value.trim(), "manual")
+            val result = session?.create(value.trim()) ?: return@save
             if (result is ApiResult.Success) {
-                // Keep the new collection available to retry if only adding the title fails.
-                choices = choices.orEmpty() + result.data
-                toggle(result.data)
-            } else error = result.displayError("Couldn't create this collection.")
+                toggle(result.data.copy(contains = false))
+            } else {
+                error = "Couldn't confirm creation. Check your collections before trying again."
+                refresh()
+            }
         }
     }, onCancel = { creating = false })
 }
