@@ -13,8 +13,9 @@ import org.siloserver.silo.linux.app.ShelfLink
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.playback.VersionTracks
+import org.siloserver.silo.linux.playback.optionLabel
 import org.siloserver.silo.linux.playback.resumeSeconds
-import org.siloserver.silo.linux.playback.subtitleCodecLabel
+import org.siloserver.silo.linux.playback.subtitleOptions
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.catalog.BrowseItem
@@ -215,17 +216,7 @@ private fun VersionTrackOptions(option: VersionOption, back: () -> Unit, play: (
     val subtitles = remember(file) {
         // Combined indexes count external tracks first, including entries with duplicate stream indexes.
         val tracks = buildPlaybackSubtitleChoices(file.subtitleTracks.orEmpty(), emptyList()).filterNot { it.unplayable }
-        val externals = tracks.filter { it.source == "external" }.groupingBy { it.language }.eachCount()
-        listOf(-1 to "Off") + tracks.map { track ->
-            val external = track.source == "external"
-            val title = track.label?.takeUnless {
-                external && externals[track.language] == 1 && track.codec != null && it.endsWith(".${track.codec}", ignoreCase = true)
-            }
-            val label = listOfNotNull(track.language?.let(::language), title, subtitleCodecLabel(track.codec),
-                "External".takeIf { external }, "Forced".takeIf { track.forced == true },
-                "SDH".takeIf { track.hearingImpaired == true }).distinct().joinToString(" · ")
-            track.index to label.ifBlank { "Track ${track.index + 1}" }
-        }
+        listOf(-1 to "Off") + tracks.subtitleOptions().map { it.id to it.label }
     }
     var selection by remember(file) { mutableStateOf(VersionTracks(file, null, null)) }
     var page by remember { mutableStateOf<String?>(null) }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -113,6 +114,10 @@ internal fun PlaybackOptions(
     var index by remember { mutableStateOf(0) }
     var parentIndex by remember { mutableStateOf(0) }
     val media = remember { VideoChoices(session, engine) }
+    val audioId = media.audioId
+    val subtitleId = media.subtitleId
+    val activeAudio = media.audio.find { it.id == audioId }?.title ?: "Off"
+    val activeSubtitle = media.subtitles.find { it.id == subtitleId }
     val tracks = media.tracks
     val quality = media.quality
     val qualities = media.qualities
@@ -216,6 +221,10 @@ internal fun PlaybackOptions(
             val decoder = engine.decoder().takeUnless { it.equals(engine.name, ignoreCase = true) }
             row("Player", listOfNotNull(engine.name, decoder).joinToString(" · "))
             row("Delivery", session.deliveryLabel())
+            if ((session.plan.effectiveMediaFileId ?: file.fileId) != file.fileId) row("Source", "Alternate version")
+            row("Audio track", activeAudio)
+            row("Subtitles", activeSubtitle?.label ?: "Off")
+            chapters.getOrNull(currentChapter)?.let { row("Chapter", it.title.ifBlank { "Chapter ${currentChapter + 1}" }) }
             stats?.let { sample ->
                 val size = if ((sample.width ?: 0) > 0 && (sample.height ?: 0) > 0) "${sample.width} × ${sample.height}" else null
                 row("Playing video", listOfNotNull(size, sample.videoCodec?.uppercase()).joinToString(" · "))
@@ -242,13 +251,13 @@ internal fun PlaybackOptions(
                     track.channelLayout ?: track.channels?.let { "$it ch" }, "Default".takeIf { track.isDefault }).joinToString(" · "))
             }
             media.subtitles.forEachIndexed { i, track ->
-                row("Subtitle ${i + 1}", listOfNotNull(track.title, track.detail?.takeIf { it.isNotBlank() }).joinToString(" · "))
+                row("Subtitle ${i + 1}", track.label)
             }
         }
         "Audio" -> buildList {
-            add(Choice("Off", media.audioId == null) { choose(media.selectAudio(null)) })
+            add(Choice("Off", audioId == null) { choose(media.selectAudio(null)) })
             media.audio.forEach { track ->
-                add(Choice(track.title, track.id == media.audioId) { choose(media.selectAudio(track)) })
+                add(Choice(track.title, track.id == audioId) { choose(media.selectAudio(track)) })
             }
             if (media.audio.isNotEmpty()) {
                 val ms = app.viewing.audioDelayMs
@@ -261,9 +270,9 @@ internal fun PlaybackOptions(
             }
         }
         "Subtitles" -> buildList {
-            add(Choice("Off", media.subtitleId == null) { selectSubtitle(null) })
+            add(Choice("Off", subtitleId == null) { selectSubtitle(null) })
             media.subtitles.forEach { track ->
-                add(Choice(track.title, track.id == media.subtitleId, track.detail) { selectSubtitle(track) })
+                add(Choice(track.title, track.id == subtitleId, track.detail) { selectSubtitle(track) })
             }
             if (media.canDelay) {
                 add(Choice("Earlier (−100 ms)") { onDelay((subtitleDelayMs - 100).coerceIn(-10000, 10000)) })
@@ -282,8 +291,8 @@ internal fun PlaybackOptions(
             Choice(label, option.id == media.activeQuality) { onChange(option.id, tracks) }
         }
         else -> buildList {
-            add(Choice("Audio") { open("Audio") })
-            add(Choice("Subtitles") { open("Subtitles") })
+            add(Choice("Audio", detail = activeAudio) { open("Audio") })
+            add(Choice("Subtitles", detail = activeSubtitle?.title ?: "Off") { open("Subtitles") })
             if (qualities.isNotEmpty()) {
                 val current = qualities.indexOfFirst { it.id == media.activeQuality }
                 add(Choice("Quality", detail = qualities.getOrNull(current)?.name ?: quality) { open("Quality", current) })
@@ -384,8 +393,8 @@ internal fun PlaybackOptions(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (page != "Playback" && page != "Media info") {
-                            Text(if (choice.selected) "✓" else "", modifier = Modifier.width(18.dp),
-                                style = MaterialTheme.typography.labelLarge, color = color)
+                            if (choice.selected) MediaIcon(MediaGlyph.Check, color, Modifier.size(18.dp), "Selected")
+                            else Spacer(Modifier.width(18.dp))
                         }
                     }
                 }

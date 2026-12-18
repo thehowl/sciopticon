@@ -1,14 +1,18 @@
 package org.siloserver.silo.linux.playback
 
+import org.siloserver.silo.common.ui.LanguageNames
+import org.siloserver.silo.model.catalog.AudioTrack
+import org.siloserver.silo.model.playback.PlaybackDelivery
 import org.siloserver.silo.model.playback.PlaybackTrackIdentityV3
 import org.siloserver.silo.model.playback.PlaybackQualityOption
+import org.siloserver.silo.model.playback.PlayerSubtitleInfo
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
 import org.siloserver.silo.model.playback.activePlaybackQualityId
 import org.siloserver.silo.model.playback.isUnplayableSubtitle
 import org.siloserver.silo.model.playback.playbackQualityMenu
 import org.siloserver.silo.model.playback.reportedQuality
 
-internal fun subtitleCodecLabel(codec: String?): String? = when (codec) {
+private fun subtitleCodecLabel(codec: String?): String? = when (codec) {
     "mov_text" -> "MP4 text"
     "hdmv_pgs_subtitle" -> "PGS"
     "dvd_subtitle" -> "VobSub"
@@ -20,7 +24,38 @@ internal data class TrackOption(
     val title: String,
     val detail: String? = null,
     val source: PlaybackTrackIdentityV3? = null,
-)
+) {
+    val label get() = listOfNotNull(title, detail?.takeIf(String::isNotBlank)).joinToString(" · ")
+}
+
+private fun trackLanguage(code: String?): String? =
+    code?.takeUnless { it.isBlank() || it == "und" }?.let(LanguageNames::displayName)
+
+internal fun AudioTrack.optionLabel(index: Int): String {
+    val format = codec?.uppercase()
+    val name = title?.takeUnless { format != null && it.startsWith("$format (", ignoreCase = true) }
+    return listOfNotNull(trackLanguage(language), name, channelLayout ?: channels?.let { "$it ch" }, format)
+        .filter(String::isNotBlank).distinct().joinToString(" · ").ifBlank { "Track ${index + 1}" }
+}
+
+internal fun List<PlayerSubtitleInfo>.subtitleOptions(): List<TrackOption> {
+    val externals = filter { it.source == "external" }.groupingBy { it.language }.eachCount()
+    return map { track ->
+        val language = trackLanguage(track.language)
+        val codec = subtitleCodecLabel(track.codec)
+        val external = track.source == "external"
+        // Keep filenames when they distinguish multiple sidecars in the same language.
+        val name = track.label?.takeUnless {
+            it.isBlank() || it.equals(track.codec, true) || it.equals(track.language, true) ||
+                external && language != null && externals[track.language] == 1 && track.codec != null &&
+                it.endsWith(".${track.codec}", ignoreCase = true)
+        }
+        val title = listOfNotNull(language, name).distinct().joinToString(" · ").ifBlank { "Track ${track.index + 1}" }
+        val detail = listOfNotNull(codec, "External".takeIf { external }, "Downloaded".takeIf { track.source == "downloaded" },
+            "Forced".takeIf { track.forced == true }, "SDH".takeIf { track.hearingImpaired == true }).joinToString(" · ")
+        TrackOption(track.index, title, detail, track.serverTrackId?.let { PlaybackTrackIdentityV3(it, track.index) })
+    }
+}
 
 /** A room can suggest one lower resolution on the same file, without changing its bitrate ceiling. */
 internal fun DesktopPlaybackSession.lowerPartyQuality(): PlaybackQualityOption? {
@@ -42,28 +77,31 @@ internal class VideoChoices(val session: DesktopPlaybackSession, private val eng
         activePlaybackQualityId(qualities, quality, effectiveRecipe, source, reportedQuality)
     }
     val decodedAudio = engine.audioTracks()
-    private val sourceAudio = session.version.audioTracks.orEmpty()
+    private val sourceAudio = session.version.audioTracks.orEmpty().takeIf {
+        (session.plan.effectiveMediaFileId ?: session.version.fileId) == session.version.fileId
+    }.orEmpty()
     private val replanAudio = sourceAudio.size > decodedAudio.size && sourceAudio.size > 1
 
     val audio = if (replanAudio) {
         val file = session.plan.effectiveMediaFileId ?: session.version.fileId
         sourceAudio.mapIndexed { i, track ->
-            val label = listOfNotNull(track.title, track.language, track.codec, track.channelLayout).joinToString(" · ")
-            TrackOption(i, label.ifBlank { "Track ${i + 1}" }, source = PlaybackTrackIdentityV3("file:$file:audio:$i", i))
+            TrackOption(i, track.optionLabel(i), source = PlaybackTrackIdentityV3("file:$file:audio:$i", i))
         }
-    } else decodedAudio.map { TrackOption(it.id, it.label) }
+    } else decodedAudio.mapIndexed { i, track ->
+        val original = session.delivery == PlaybackDelivery.ORIGINAL_HTTP && sourceAudio.size == decodedAudio.size
+        TrackOption(track.id, if (original) sourceAudio[i].optionLabel(i) else track.label)
+    }
 
-    val inventory = session.plan.subtitle.inventory.filterNot { it.isUnplayableSubtitle() }
+    val inventory = session.plan.subtitle.inventory.filterNot { it.isUnplayableSubtitle() }.map { row ->
+        PlayerSubtitleInfo(
+            index = row.combinedIndex, language = row.language, codec = row.codec, label = row.label,
+            source = row.source, forced = row.forced, hearingImpaired = row.hearingImpaired,
+            url = row.url.orEmpty(), serverTrackId = row.trackId,
+        )
+    }
     val subtitles = if (inventory.isEmpty()) {
         engine.subtitleTracks().map { TrackOption(it.id, it.label) }
-    } else inventory.map { item ->
-        val title = item.label?.takeIf { it.isNotBlank() } ?: item.language?.takeIf { it.isNotBlank() }
-            ?: "Track ${item.combinedIndex + 1}"
-        val codec = subtitleCodecLabel(item.codec)
-        val detail = listOfNotNull(item.language, codec, "Forced".takeIf { item.forced })
-            .filter { it.isNotBlank() && it != title }.joinToString(" · ")
-        TrackOption(item.combinedIndex, title, detail, PlaybackTrackIdentityV3(item.trackId, item.combinedIndex))
-    }
+    } else inventory.subtitleOptions()
 
     val audioId: Int? get() = engine.audioTrack().takeIf { it >= 0 }?.let { if (replanAudio) tracks.audio?.index else it }
     val subtitleId: Int? get() = if (inventory.isEmpty()) engine.subtitleTrack().takeIf { it >= 0 } else tracks.subtitle?.index

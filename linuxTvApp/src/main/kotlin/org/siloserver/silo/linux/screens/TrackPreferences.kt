@@ -12,21 +12,13 @@ import kotlinx.coroutines.launch
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.playback.VideoChoices
+import org.siloserver.silo.linux.playback.optionLabel
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
-import org.siloserver.silo.model.catalog.AudioTrack
-import org.siloserver.silo.model.playback.PlayerSubtitleInfo
 import org.siloserver.silo.model.playback.SeriesAudioChoice
 import org.siloserver.silo.model.playback.SeriesSubtitleChoice
 import org.siloserver.silo.model.playback.seriesTrackChoiceKey
 import org.siloserver.silo.network.ApiResult
-
-internal fun AudioTrack.optionLabel(index: Int): String {
-    val format = codec?.uppercase()
-    val name = title?.takeUnless { format != null && it.startsWith("$format (", ignoreCase = true) }
-    return listOfNotNull(language?.let(::language), name, channelLayout, format)
-        .distinct().joinToString(" · ").ifBlank { "Track ${index + 1}" }
-}
 
 /** Separate explicit profile writes from temporary decoder, phone and Watch Party choices. */
 @Composable
@@ -82,12 +74,7 @@ internal fun TrackPreferences(app: SiloAppState, media: VideoChoices, onBack: ()
             }
             option("Off", SeriesSubtitleChoice.Off)
             media.inventory.forEachIndexed { i, row ->
-                val item = media.subtitles[i]
-                val label = listOfNotNull(item.title, item.detail?.takeIf { it.isNotBlank() }).joinToString(" · ")
-                option(label, SeriesSubtitleChoice.of(PlayerSubtitleInfo(
-                    index = row.combinedIndex, language = row.language, codec = row.codec, label = row.label,
-                    source = row.source, forced = row.forced, hearingImpaired = row.hearingImpaired, url = row.url.orEmpty(),
-                )))
+                option(media.subtitles[i].label, SeriesSubtitleChoice.of(row))
             }
         }
     }
