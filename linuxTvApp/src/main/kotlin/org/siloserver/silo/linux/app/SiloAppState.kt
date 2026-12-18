@@ -291,6 +291,7 @@ fun UiText.toDisplayString(): String = when (this) {
         SharedString.BoxSetPlay -> "Play ${args.first()}"
         SharedString.HomeEditorLoadFailed -> "Couldn't load the Home layout."
         SharedString.HomeEditorSaveFailed -> "Couldn't save the Home layout. Check the rows and try again."
+        SharedString.SettingSaveFailed -> "Couldn’t save this change. Check the rows and try again."
         SharedString.RecommendationsLoadFailed -> "Couldn't load recommendations. Check your connection."
         else -> key.name.replace(Regex("([a-z])([A-Z])"), "$1 $2")
     }

@@ -104,7 +104,7 @@ fun SettingsScreen(appState: SiloAppState, useMpv: Boolean) {
         },
         SettingsRow("Display and startup", "Adjust poster size, badges and title art. Choose which profile opens at startup.",
             "Appearance") { general = true },
-        SettingsRow("Home rows", "Choose which rows appear on Home and change their order for this profile.") { home = true },
+        SettingsRow("Home and library rows", "Show, hide and reorder rows on Home and in each library for this profile.") { home = true },
         SettingsRow("Controller guide", "See shortcuts for browsing and playing with your current controller.", "Help and information") { guide = true },
         SettingsRow("System information", "Check the app version, display, controller and video player.") { diagnostics = true },
         SettingsRow("Sign out…", "Remove this account’s saved login from this device. Other accounts stay signed in.", "Account") { appState.signOut() },

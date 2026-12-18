@@ -265,6 +265,10 @@ Added desktop platform actuals/sources:
     follow the profile independently for audiobooks and video. On older servers
     without these settings, **Listening** saves audiobook intervals for
     the current profile on this device. Both directions default to ten seconds.
+  - **Settings → Home and library rows** lets the viewer hide, show and reorder
+    rows separately for Home and each visible library. Changes save to the
+    profile on the server. Next Up can be combined with Continue Watching
+    or shown separately on Home when the server supports it.
   - Settings groups related actions and explains the current choice next
     to the server, profile and app version. While browsing in the
     foreground, the shared inbox updates the unread badge over Silo events.

@@ -683,7 +683,7 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
                 ) {
                     Text("Home is empty", color = TvColors.OnSurface, style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        if (state.hasHiddenRows) "Show hidden rows in Settings → Home rows."
+                        if (state.hasHiddenRows) "Show hidden rows in Settings → Home and library rows."
                         else "Nothing is on your Home rows yet. Watch something or pick a library above.",
                         color = TvColors.SecondaryText,
                         style = MaterialTheme.typography.bodyLarge,
