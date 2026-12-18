@@ -21,6 +21,8 @@ class CheckDirect {
     static final String TAG = "\"video\"";
     final ConcurrentLinkedQueue<String> requests = new ConcurrentLinkedQueue<>();
     final CountDownLatch readers = new CountDownLatch(3);
+    final CountDownLatch release = new CountDownLatch(1);
+    final CountDownLatch disconnected = new CountDownLatch(3);
     final AtomicBoolean invalid = new AtomicBoolean();
     final String mode;
 
@@ -54,6 +56,19 @@ class CheckDirect {
             int reported = second && mode.equals("wrong-offset") ? start + 1 : start;
             if (range != null) response.set("Content-Range", "bytes " + reported + "-" + (end - 1) + "/" + VIDEO.length);
             exchange.sendResponseHeaders(range == null ? 200 : 206, end - start);
+            if (mode.equals("cancel") && start >= CHUNK) {
+                readers.countDown();
+                try {
+                    if (!release.await(6, TimeUnit.SECONDS)) throw new IOException("proxy still open");
+                    exchange.getResponseBody().write(VIDEO, start, end - start);
+                    invalid.set(true);
+                } catch (IOException closed) {
+                    disconnected.countDown();
+                } catch (InterruptedException interrupted) {
+                    throw new IOException(interrupted);
+                }
+                return;
+            }
             if (mode.equals("short") && start == 0) {
                 exchange.getResponseBody().write(VIDEO, 0, 123456);
                 return;
@@ -82,6 +97,15 @@ class CheckDirect {
             }
             boolean partial = start != 0 || end != VIDEO.length;
             assert conn.getResponseCode() == (partial ? 206 : 200) && conn.getContentLength() == end - start;
+            if (mode.equals("cancel")) {
+                assert readers.await(5, TimeUnit.SECONDS);
+                proxy.close();
+                release.countDown();
+                assert disconnected.await(5, TimeUnit.SECONDS) && !invalid.get();
+                conn.disconnect();
+                System.out.println("PASS Direct Play cancel");
+                return;
+            }
             if (partial) assert ("bytes " + start + "-" + (end - 1) + "/" + VIDEO.length).equals(conn.getHeaderField("Content-Range"));
             if (mode.equals("changed")) end = CHUNK;
             try (var in = conn.getInputStream()) {
@@ -110,7 +134,7 @@ class CheckDirect {
     public static void main(String[] args) throws Exception {
         if (!CheckDirect.class.desiredAssertionStatus()) throw new IllegalStateException("Use -ea");
         new Random(42).nextBytes(VIDEO);
-        for (String mode : new String[]{"parallel", "short", "error", "wrong-offset", "untagged", "changed", "local", "bounded", "hls"}) {
+        for (String mode : new String[]{"parallel", "short", "error", "wrong-offset", "untagged", "changed", "local", "bounded", "hls", "cancel"}) {
             new CheckDirect(mode).check();
         }
     }
