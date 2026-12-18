@@ -129,7 +129,9 @@ Added desktop platform actuals/sources:
     the library, shelf and search grids change both layout and focus movement.
     Poster and episode badges use Silo's overlay registry and the Android
     layout rules. A profile can override the server's layout and visibility
-    separately. Watched checks, remaining counts and progress stay visible.
+    separately. Watched checks and remaining counts stay visible. Posters,
+    audiobook covers and episode stills show progress on a dark inset track
+    that stays clear of the focus border and corner badges.
   - With one viewer, the profile menu offers Add profile unless the account
     is at its limit. With multiple viewers, it offers Switch profile. Add
     checks the household again before asking for the primary PIN.

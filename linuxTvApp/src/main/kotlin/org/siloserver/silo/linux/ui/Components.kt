@@ -7,12 +7,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.CircularProgressIndicator
@@ -225,6 +228,23 @@ private fun MissingArtwork(label: String, mark: MediaGlyph? = null) {
     }
 }
 
+// Inset the bar so the focus border can't cover it on bright artwork.
+@Composable
+private fun BoxScope.WatchProgressBar(fraction: Float?) {
+    val fill = fraction?.takeIf { it > 0f }?.coerceAtMost(1f) ?: return
+    Box(
+        Modifier.align(Alignment.BottomCenter)
+            .padding(start = 9.dp, end = 9.dp, bottom = 7.dp)
+            .fillMaxWidth().height(6.dp)
+            .progressSemantics(fill)
+            .background(Color.Black.copy(alpha = .55f), TvPillShape)
+            .border(1.dp, Color.Black.copy(alpha = .35f), TvPillShape)
+            .padding(1.dp),
+    ) {
+        Spacer(Modifier.fillMaxWidth(fill).fillMaxHeight().background(Color(0xFFEDEDED), TvPillShape))
+    }
+}
+
 @Composable
 fun PosterCard(
     title: String,
@@ -309,22 +329,7 @@ fun PosterCard(
                     } else MediaIcon(MediaGlyph.Check, Color.White, Modifier.size(diameter * .66f), "Watched")
                 }
             }
-            if (progress != null && progress > 0f) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .background(Color.White.copy(alpha = 0.30f)),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progress.coerceIn(0f, 1f))
-                            .height(5.dp)
-                            .background(Color.White),
-                    )
-                }
-            }
+            WatchProgressBar(progress)
         }
         Spacer(Modifier.height(7.dp))
         Text(
@@ -404,22 +409,7 @@ fun BackdropCard(
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
-            if (progress != null && progress > 0f) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .background(Color.White.copy(alpha = 0.30f)),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progress.coerceIn(0f, 1f))
-                            .height(5.dp)
-                            .background(Color.White),
-                    )
-                }
-            }
+            WatchProgressBar(progress)
         }
         Spacer(Modifier.height(7.dp))
         Text(

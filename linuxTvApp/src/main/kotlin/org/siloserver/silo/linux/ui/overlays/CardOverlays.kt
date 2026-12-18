@@ -237,15 +237,14 @@ private fun overlayInsets(
     hasProgressBar: Boolean,
 ): OverlayInsets {
     val edge = (EDGE_INSET * unit).roundToInt()
-    val lift = if (hasProgressBar) edge else 0
+    // Clear the fixed bar (7.dp inset, 6.dp height and a gap) even on compact cards.
+    fun aboveProgress(bottom: Int): Int =
+        if (hasProgressBar) maxOf(bottom + edge, with(density) { 14.dp.roundToPx() }) else bottom
     if (variant == CardOverlayVariant.Poster) {
-        // The bar keeps its size on small posters, so the badges clear it by
-        // a fixed distance rather than one (scaled) edge step.
-        val barClearance = with(density) { 10.dp.roundToPx() }
         return OverlayInsets(
             side = edge,
             top = edge,
-            bottom = if (hasProgressBar) maxOf(edge + lift, barClearance) else edge,
+            bottom = aboveProgress(edge),
             topRight = ((EDGE_INSET + WATCH_STATUS_RESERVE) * unit).roundToInt(),
             edge = edge,
             edgeGap = (EDGE_GAP * unit).roundToInt(),
@@ -264,7 +263,7 @@ private fun overlayInsets(
     return OverlayInsets(
         side = side,
         top = side,
-        bottom = bottom + lift,
+        bottom = aboveProgress(bottom),
         topRight = side,
         edge = side,
         edgeGap = (EDGE_GAP * unit).roundToInt(),
