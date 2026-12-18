@@ -138,7 +138,7 @@ class MpvVideoEngine(window: Window, private val style: SubtitleAppearance) : Vi
             builder.command().add("--vo=x11")
         }
         if (startPaused) builder.command().add("--pause")
-        if (!audioOnly) builder.command().addAll(style.mpvOptions())
+        if (!audioOnly) style.mpvOptions().forEach { (key, value) -> builder.command().add("--$key=$value") }
         if (mute) builder.command().add("--ao=null")
         builder.environment().remove("WAYLAND_DISPLAY")
         builder.environment()["XDG_SESSION_TYPE"] = "x11"
@@ -236,6 +236,10 @@ class MpvVideoEngine(window: Window, private val style: SubtitleAppearance) : Vi
     override fun addSubtitle(url: String, delayMs: Long): Boolean {
         setSubtitleDelay(delayMs)
         return command("sub-add", url, "select")
+    }
+
+    fun applySubtitleStyle(appearance: SubtitleAppearance) {
+        appearance.mpvOptions().forEach { (key, value) -> command("set", key, value) }
     }
 
     override fun setSubtitleDelay(ms: Long) { command("set_property", "sub-delay", ms / 1000.0) }

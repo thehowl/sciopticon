@@ -343,8 +343,10 @@ keeps it playing while you browse that title. Leaving the page fades it
 out. Starting playback stops it immediately.
 
 **Settings → Languages and subtitles** sets the preferred languages, when to
-show subtitles and how text subtitles look. Changes apply when playback
-starts. A preference saved for a specific series or library takes priority.
+show subtitles and how text subtitles look. A preference saved for a
+specific series or library takes priority. Open **Subtitles → Subtitle
+appearance** during a video to try a style on a sample. The bundled
+player applies it when you leave the editor. VLC applies it on the next start.
 Choose **Original language** to follow each title's audio language. If the
 language is unknown or unavailable, playback uses the file's default track.
 **Brightness** dims the text, outline and background together, independently

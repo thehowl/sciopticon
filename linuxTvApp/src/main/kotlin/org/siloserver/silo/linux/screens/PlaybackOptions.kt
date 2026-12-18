@@ -32,6 +32,8 @@ import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
+import org.siloserver.silo.linux.playback.MpvVideoEngine
+import org.siloserver.silo.linux.playback.atBrightness
 import org.siloserver.silo.linux.playback.VideoEngine
 import org.siloserver.silo.linux.playback.VideoSizing
 import org.siloserver.silo.linux.playback.VideoChoices
@@ -42,6 +44,7 @@ import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvPanelShape
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
+import org.siloserver.silo.model.settings.PlaybackSettingsKeys
 import java.util.Locale
 
 private data class Choice(
@@ -107,6 +110,15 @@ internal fun PlaybackOptions(
         choose(selection)
     }
     var tools by remember { mutableStateOf(false) }
+    var appearance by remember { mutableStateOf(false) }
+    if (appearance) {
+        val settings = app.viewing
+        SubtitleOptions(settings, deferred = engine !is MpvVideoEngine) {
+            if (engine is MpvVideoEngine) engine.applySubtitleStyle(settings.appearance.atBrightness(settings.brightness.sdr))
+            appearance = false
+        }
+        return
+    }
     var savingTracks by remember { mutableStateOf(false) }
     if (savingTracks) {
         TrackPreferences(app, media) { savingTracks = false }
@@ -214,6 +226,9 @@ internal fun PlaybackOptions(
             }
             if (remote != null) {
                 add(Choice("Find and manage subtitles") { tools = true })
+            }
+            if (app.viewing.supports(PlaybackSettingsKeys.SubtitleAppearance)) {
+                add(Choice("Subtitle appearance") { appearance = true })
             }
         }
         "Quality" -> qualities.map { option ->

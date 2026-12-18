@@ -28,24 +28,19 @@ private val SubtitleAppearance.family: String
 private val SubtitleAppearance.outlined: Boolean
     get() = textOutline || backgroundStyle == SubtitleBackgroundStylePreset.Outline
 
-internal fun SubtitleAppearance.mpvOptions(): List<String> = buildList {
-    add("--sub-font=$family")
-    add("--sub-font-size=${listOf(26, 32, 38, 48, 58)[fontSize.ordinal]}")
-    add("--sub-color=${fontColor.argb(textOpacity)}")
-    add("--sub-outline-color=${textOutlineColor.argb(100)}")
-    add("--sub-outline-size=${if (outlined) 2 else 0}")
-    add("--sub-back-color=${backgroundColor.argb(backgroundOpacity)}")
-    when (backgroundStyle) {
-        SubtitleBackgroundStylePreset.Box -> add("--sub-border-style=opaque-box")
-        SubtitleBackgroundStylePreset.Shadow -> add("--sub-shadow-offset=2")
-        else -> Unit
-    }
-    when (position) {
-        SubtitlePositionPreset.Top -> add("--sub-align-y=top")
-        SubtitlePositionPreset.LowerThird -> add("--sub-pos=77")
-        SubtitlePositionPreset.Bottom -> Unit
-    }
-}
+// Include neutral values too: leaving Top or Shadow must undo the previous setting.
+internal fun SubtitleAppearance.mpvOptions() = mapOf(
+    "sub-font" to family,
+    "sub-font-size" to listOf(26, 32, 38, 48, 58)[fontSize.ordinal].toString(),
+    "sub-color" to fontColor.argb(textOpacity),
+    "sub-outline-color" to textOutlineColor.argb(100),
+    "sub-outline-size" to if (outlined) "2" else "0",
+    "sub-back-color" to backgroundColor.argb(backgroundOpacity),
+    "sub-border-style" to if (backgroundStyle == SubtitleBackgroundStylePreset.Box) "opaque-box" else "outline-and-shadow",
+    "sub-shadow-offset" to if (backgroundStyle == SubtitleBackgroundStylePreset.Shadow) "2" else "0",
+    "sub-align-y" to if (position == SubtitlePositionPreset.Top) "top" else "bottom",
+    "sub-pos" to if (position == SubtitlePositionPreset.LowerThird) "77" else "100",
+)
 
 internal fun SubtitleAppearance.vlcOptions(): List<String> = buildList {
     add("--freetype-font=$family")

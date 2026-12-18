@@ -224,7 +224,7 @@ private fun LibraryLanguages(app: SiloAppState, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SubtitleOptions(settings: ViewingSettings, onBack: () -> Unit) {
+internal fun SubtitleOptions(settings: ViewingSettings, deferred: Boolean = false, onBack: () -> Unit) {
     val focus = remember { mutableIntStateOf(0) }
     var picker by remember { mutableStateOf<Pair<String, List<TvOption>>?>(null) }
     val page = picker
@@ -284,6 +284,8 @@ private fun SubtitleOptions(settings: ViewingSettings, onBack: () -> Unit) {
         add(TvOption("Back", onBack))
     }
     TvOptionList("Subtitle appearance", options, onBack,
-        "Applies to text subtitles on this device. Position requires mpv. Styled and image subtitles may keep their own layout.",
-        error = settings.error, busy = settings.busy, focus = focus)
+        if (deferred) "VLC applies these changes the next time a video starts. Position requires mpv."
+        else "Changes apply to text subtitles on this device. Styled and image subtitles may keep their own layout.",
+        error = settings.error, busy = settings.busy, focus = focus,
+        preview = { SubtitleSample(style, settings.brightness.sdr) })
 }

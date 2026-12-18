@@ -66,6 +66,27 @@ def exercise(root, base, password):
     assert float(yellow.stdout) > .004, "Dim yellow subtitle not visible"
     assert "subtitle-mount-failed" not in read_log()
     print("PASS external subtitles, saved size and yellow text at 40% brightness after restart")
+
+    # Clear the device brightness override during playback.
+    mark = len(read_log())
+    actions("Up Down Select")
+    wait_log("playback-menu:Subtitles:items=7", after=mark)
+    actions("Down " * 6 + "Select")
+    wait_screen(.45)
+    rig.shot("player-appearance")
+    change("Down " * 11 + "Select")
+    wait_screen(.45)
+    rig.shot("full-brightness")
+    actions("Back Back Back")
+    wait_log("hud-hidden", 10, after=mark)
+    wait_screen(.55)
+    frame = rig.shot("restored-subtitle")
+    assert "player-started:" not in read_log()[mark:]
+    bright = rig.run(["convert", str(frame), "-gravity", "South", "-crop", "30%x25%+0+0",
+                      "-fx", "r>.85&&g>.85&&b<.05?1:0", "-format", "%[fx:mean]", "info:"])
+    native = "video-engine:mpv:" in read_log()
+    assert (float(bright.stdout) > .004) == native, "Only mpv should change brightness mid-session"
+    print("PASS edited subtitles in player, kept session, verified decoder-specific brightness")
     if os.environ.get("SILO_RIG_REMOTE") == "1":
         change_subtitles()
 

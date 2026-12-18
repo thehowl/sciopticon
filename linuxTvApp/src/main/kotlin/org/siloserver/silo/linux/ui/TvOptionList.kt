@@ -43,6 +43,7 @@ internal fun TvOptionList(
     busyLabel: String = "Saving…",
     focus: MutableIntState = remember { mutableIntStateOf(0) },
     adjust: ((Int) -> Unit)? = null,
+    preview: (@Composable () -> Unit)? = null,
 ) {
     var position by focus
     val focused = position.coerceIn(0, items.lastIndex.coerceAtLeast(0))
@@ -61,7 +62,7 @@ internal fun TvOptionList(
             else -> Unit
         }
     }
-    OptionPanel(title, if (busy) busyLabel else hint, error, items.map { it.label }, focused, ::activate)
+    OptionPanel(title, if (busy) busyLabel else hint, error, items.map { it.label }, focused, ::activate, preview)
 }
 
 @Composable
@@ -72,6 +73,7 @@ internal fun OptionPanel(
     labels: List<String>,
     focused: Int,
     activate: (Int) -> Unit,
+    preview: (@Composable () -> Unit)? = null,
 ) {
     val scroll = rememberLazyListState()
     LaunchedEffect(focused, labels.size) {
@@ -90,6 +92,7 @@ internal fun OptionPanel(
         Column(Modifier.weight(.37f), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Text(title, color = TvColors.OnSurface, style = MaterialTheme.typography.displayMedium,
                 maxLines = 4, overflow = TextOverflow.Ellipsis)
+            preview?.invoke()
             PromptText(hint, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyLarge,
                 maxLines = 7, overflow = TextOverflow.Ellipsis)
             error?.let { Text(it, color = TvColors.Error, maxLines = 5, overflow = TextOverflow.Ellipsis) }

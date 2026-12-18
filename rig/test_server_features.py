@@ -331,7 +331,7 @@ def subtitles():
     drive.tap("X", .45)
     wait_log("video-state:PAUSED", after=mark)
     actions("Up Down Select")
-    wait_log("playback-menu:Subtitles:items=3", after=mark)
+    wait_log("playback-menu:Subtitles:items=4", after=mark)
     changed = len(read_log())
     actions("Down Select")
     wait_log("player-started:", 20, after=changed)
@@ -343,7 +343,7 @@ def subtitles():
     width, height = map(int, rig.run(["identify", "-format", "%w %h", str(frame)]).stdout.split())
     assert rig.is_video_color(rig.pixel(frame, int(width * .23), int(height * .45))), "Lost the paused video frame"
     actions("Up Down Select")
-    wait_log("playback-menu:Subtitles:items=6", after=changed)
+    wait_log("playback-menu:Subtitles:items=7", after=changed)
     assert "subtitle-mount-failed" not in read_log()[mark:]
     actions("Down Down Select")
     wait_log("subtitle-delay:ms=-100", after=mark)
