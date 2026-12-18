@@ -112,11 +112,15 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     val canShuffle = shuffleId != null && shuffle.supports(kind)
     val bookIndexes = if (audio && collection == null)
         listOf("Authors" to "author", "Book series" to "series", "Narrators" to "narrator") else emptyList()
+    val kinds = if (library == null && collection == null) app.searchKinds else emptyList()
+    val mediaRow = if (kinds.size > 1) 3 else -1
+    val applyRow = if (mediaRow >= 0) 4 else 3
     val labels = buildList {
         add("Sort    ·    ${filter.sort.label}")
         val count = filter.facets.activeFacetCount
         add("Filter titles    ·    " + if (count > 0) "$count active" else "All titles")
         add("Match    ·    " + if (filter.facets.matchAll) "All filters" else "Any filter")
+        if (mediaRow >= 0) add("Media type    ·    ${filter.kind.label}")
         add("Show results")
         add("Reset filters")
         bookIndexes.forEach { add(it.first) }
@@ -133,6 +137,7 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
                 filter.copy(sort = choices[(choices.indexOf(filter.sort) + delta).mod(choices.size)])
             }
             2 -> filter.copy(facets = filter.facets.copy(matchAll = !filter.facets.matchAll))
+            mediaRow -> filter.copy(kind = kinds[(kinds.indexOf(filter.kind) + delta).mod(kinds.size)])
             else -> filter
         }
     }
@@ -152,10 +157,10 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         route.focus = i
         when (i) {
             0 -> sorting = true
-            2 -> step(i, 1)
+            2, mediaRow -> step(i, 1)
             1 -> editing = true
-            3 -> finish()
-            4 -> finish(LibraryFilter())
+            applyRow -> finish()
+            applyRow + 1 -> finish(LibraryFilter())
             else -> {
                 if (i == 5 + bookIndexes.size && canShuffle) {
                     save(filter)
@@ -197,7 +202,7 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         }
     }
     val hint = if (shuffle.starting) "Starting shuffle…" else
-        "{Left}{Right} Change sort or match\n{Select} Choose\n{Back} Apply and go back"
+        "{Left}{Right} Change value\n{Select} Choose\n{Back} Apply and go back"
     OptionPanel(route.title, hint, shuffle.error ?: error, labels, selected, ::select)
 }
 

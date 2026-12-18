@@ -229,8 +229,8 @@ to browse all the books in a group. Your filters stay in place when you
 return to the library.
 
 **For You → Watchlist** and **Favorites** have separate sort and filter
-settings. Open **Sort and filter** from either list. Resetting one list
-leaves the other as it was.
+settings. Open **Sort and filter** from either list to narrow it to movies,
+shows or audiobooks. Resetting one list leaves the other as it was.
 
 With the search field focused, move left or right to search all titles,
 movies, shows or audiobooks. **People** uses the same filter on servers

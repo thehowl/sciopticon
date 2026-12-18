@@ -919,12 +919,18 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
             else -> null
         }
     }
-    val filter = remember(options) { options?.let { appState.libraryFilter(it.filterId) } ?: LibraryFilter() }
+    val filter = remember(options, appState.libraries, appState.viewing.showAudio) {
+        options?.let { appState.libraryFilter(it.filterId) } ?: LibraryFilter()
+    }
     val alphabetical = library != null && filter.sort.field == "title"
     val prefix = appState.browsePrefix[tab].takeIf { alphabetical }
     val selectedLetter = alphabet.indexOf(prefix).coerceAtLeast(0)
     var letter by remember(tab, section, filter) { mutableStateOf<Int?>(null) }
-    val type = if (library?.type == "mixed") (if (tab == ShellTab.Movies) "movie" else "series") else null
+    val type = when {
+        personal -> filter.kind.mediaType
+        library?.type == "mixed" -> if (tab == ShellTab.Movies) "movie" else "series"
+        else -> null
+    }
     val title = if (personal) sections[section] else tab.name
     val discovery = if (source == "discover") remember { RecommendationsViewModel(appState.recommendations) } else null
     DisposableEffect(discovery) { onDispose { discovery?.viewModelScope?.cancel() } }
@@ -1003,7 +1009,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                 items = result.data.items.filterNot { isEbookLikeLibraryType(it.type) }
                 continuation = result.data.continuation
                 if (items.isNotEmpty() && continuation == null && historyCursor == null) setFocus(focusNow().coerceIn(0, items.lastIndex))
-                appState.trace("library-loaded:$title:count=${items.size}:sort=${filter.sort.name}:prefix=${prefix ?: "all"}")
+                appState.trace("library-loaded:$title:count=${items.size}:sort=${filter.sort.name}:prefix=${prefix ?: "all"}:type=${type ?: "all"}")
             }
             else -> error = result.displayError("Couldn't load $title.")
         }
@@ -1136,7 +1142,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
         }
         val hint = if (header || empty) "{PlayPause} Collections" else "{PlayPause} Play"
         if (options != null) {
-            val info = (listOf(filter.sort.label) + filter.facets.selections.map { (facet, values) ->
+            val info = (listOfNotNull(filter.kind.label.takeIf { filter.kind.mediaType != null }, filter.sort.label) + filter.facets.selections.map { (facet, values) ->
                 "${facet.label}: " + values.joinToString { facetLabel(facet, it) }
             }).joinToString("  ·  ")
             val label = if (personal) "$hint    ·    {Options} Sort and filter" else "{Options} Filters and sections"
@@ -1156,7 +1162,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
             empty -> when {
                 error != null -> EmptyView(MediaGlyph.Stack, "Couldn’t load $title", "$error    ·    {Select} Retry")
                 prefix != null -> EmptyView(MediaGlyph.Stack, "No titles under $prefix", "{Up} Choose another letter or All")
-                filter.facets.hasActiveFilters ->
+                filter.facets.hasActiveFilters || filter.kind.mediaType != null ->
                     EmptyView(MediaGlyph.Stack, "No matching titles", "{Options} Change or reset filters")
                 source == "discover" -> EmptyView(MediaGlyph.Compass, "No recommendations yet",
                     "Watch or rate a few titles to get suggestions for this profile.")

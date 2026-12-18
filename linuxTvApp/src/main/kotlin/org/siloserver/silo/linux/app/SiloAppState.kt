@@ -79,6 +79,7 @@ enum class SearchKind(val label: String, val mediaType: String?) {
 data class LibraryFilter(
     val sort: LibrarySort = LibrarySort.Default,
     val facets: CatalogFilterState = CatalogFilterState(),
+    val kind: SearchKind = SearchKind.All,
 )
 
 data class ShelfLink(val page: AppRoute.Shelf, val poster: String?, val caption: String?)
@@ -374,9 +375,11 @@ class SiloAppState(
             }
             CatalogFilterState(selections = old)
         }
+        val type = preferences.getString("$key:type")
         return LibraryFilter(
             LibrarySort.restore(sort),
             facets,
+            searchKinds.firstOrNull { it.mediaType == type } ?: SearchKind.All,
         )
     }
 
@@ -386,6 +389,7 @@ class SiloAppState(
         preferences.edit()
             .putString("$key:sort", filter.sort.takeUnless { it == LibrarySort.Default }?.name)
             .putString("$key:filters", Json.encodeToString(CatalogFilterState.serializer(), filter.facets))
+            .putString("$key:type", filter.kind.mediaType)
             .putString("$key:genre", null)
             .putString("$key:rating", null)
             .apply()
