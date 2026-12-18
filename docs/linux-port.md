@@ -270,6 +270,9 @@ Added desktop platform actuals/sources:
     videos arrive, the first playable addition receives focus.
   - Scrollable season and episode shelves with progress bars, text fallbacks
     for missing artwork and focus restored to the last episode played.
+    While browsing episodes, the preview shows the selected episode’s title
+    and description, subject to spoiler settings. Moving up restores the series
+    information. Missing and upcoming episodes show availability and air dates.
     The episode rail spans the selected season and its immediate neighbors.
     For air-date series, dates replace numeric labels where available;
     ordering stays numeric.

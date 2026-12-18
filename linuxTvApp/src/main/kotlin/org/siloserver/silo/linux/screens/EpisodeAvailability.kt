@@ -26,6 +26,7 @@ import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.EpisodeRailEntry
 import org.siloserver.silo.model.catalog.EpisodeRange
 import org.siloserver.silo.model.catalog.GapImage
+import org.siloserver.silo.model.catalog.MissingRun
 import org.siloserver.silo.model.catalog.Season
 import org.siloserver.silo.viewmodel.EpisodeGapsController
 import org.siloserver.silo.viewmodel.GapRequestState
@@ -78,6 +79,15 @@ private fun EpisodeGap.airing(): String {
     return if (kind == EpisodeGapKind.Upcoming) "Airs $label" else "Aired $label"
 }
 
+internal fun EpisodeGap.availability(labels: String?): String {
+    val status = if (kind == EpisodeGapKind.Upcoming) "Upcoming" else "Missing"
+    return if (EpisodeLabel.englishAirDate(labels, episode.airDate) == null) "$status   ·   ${airing()}" else status
+}
+
+private fun MissingRun.label() = "S$seasonNumber E${first.episodeNumber}–E${last.episodeNumber}"
+
+internal fun MissingRun.preview() = label() to "${gaps.size} missing episodes"
+
 @Composable
 internal fun UnavailableCard(
     entry: EpisodeRailEntry, season: Season, poster: String?, labels: String?, focused: Boolean, open: () -> Unit,
@@ -102,7 +112,7 @@ internal fun UnavailableCard(
         else -> return
     }
     val label = if (entry is EpisodeRailEntry.Stack) "Show ${run.gaps.size} missing episodes" else "Collapse missing episodes"
-    BackdropCard("S${entry.seasonNumber} E${run.first.episodeNumber}–E${run.last.episodeNumber}", null, focused,
+    BackdropCard(run.label(), null, focused,
         width = 246.dp, fallbackLabel = label, onClick = open)
 }
 

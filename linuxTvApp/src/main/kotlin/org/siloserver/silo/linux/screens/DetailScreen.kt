@@ -675,6 +675,40 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     }
 }
 
+private fun EpisodeListItem.heading(labels: String?): String =
+    listOfNotNull(label(labels), title?.trim()?.takeIf { it.isNotEmpty() }).joinToString("   ")
+
+private fun EpisodeListItem.description() =
+    overview?.trim()?.takeIf { it.isNotEmpty() }?.markTranslation(machineTranslatedFields)
+
+@Composable
+private fun EpisodePreview(entry: EpisodeRailEntry, labels: String?) {
+    val spoilers = LocalSpoilers.current
+    val (heading, description) = when (entry) {
+        is EpisodeRailEntry.Episode -> {
+            val episode = entry.episode
+            val hidden = spoilers.hidesOverview(EpisodeSpoilers.isUnwatched(episode.userData))
+            val text = if (hidden) "Description hidden until you start this episode."
+                else episode.description() ?: "No episode description available."
+            episode.heading(labels) to text
+        }
+        is EpisodeRailEntry.Gap -> {
+            val gap = entry.gap
+            // Unavailable episodes are always unwatched, even if a stale mark comes back.
+            val text = if (spoilers.hidesOverview(true)) null else gap.episode.description()
+            gap.episode.heading(labels) to listOfNotNull(gap.availability(labels), text).joinToString("   ·   ")
+        }
+        is EpisodeRailEntry.Stack -> entry.run.preview()
+        is EpisodeRailEntry.Fold -> entry.run.preview()
+    }
+    Text(heading, color = TvColors.OnSurface, style = MaterialTheme.typography.titleMedium,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(840.dp))
+    Spacer(Modifier.height(6.dp))
+    // Reserve both lines so a longer description doesn't move the episode row.
+    Text(description.replace('\n', ' '), color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium,
+        minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(800.dp))
+}
+
 @Composable
 private fun EpisodeOptions(
     appState: SiloAppState,
@@ -738,11 +772,10 @@ private fun EpisodeOptions(
         }
     }
 
-    val code = episode.label(labels)
-    val title = episode.title?.takeIf { it.isNotBlank() }?.let { "$code   $it" } ?: code
+    val title = episode.heading(labels)
     val focus = remember { mutableIntStateOf(0) }
     val hide = LocalSpoilers.current.hidesOverview(EpisodeSpoilers.isUnwatched(episode.userData))
-    val description = episode.overview?.takeUnless { hide || it.isBlank() }?.markTranslation(episode.machineTranslatedFields)
+    val description = if (hide) null else episode.description()
     val parts = EpisodeRange.partTabs(episode, hide, 0)?.parts
     var information by remember { mutableStateOf(false) }
     if (information) {
@@ -888,17 +921,23 @@ private fun DetailHero(
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
+            val previewEntry = if (zone == DetailZone.Episodes) cards.getOrNull(episodeIndex) else null
             val scroll = rememberScrollState()
-            LaunchedEffect(zone, scroll.maxValue) {
-                scroll.animateScrollTo(if (zone == DetailZone.Episodes || zone == DetailZone.Seasons) scroll.maxValue else 0)
+            if (previewEntry == null) {
+                LaunchedEffect(zone, scroll.maxValue) {
+                    scroll.animateScrollTo(if (zone == DetailZone.Episodes || zone == DetailZone.Seasons) scroll.maxValue else 0)
+                }
             }
             Column(
-                Modifier.fillMaxWidth().weight(1f).padding(end = if (book) 368.dp else 0.dp).verticalScroll(scroll),
+                Modifier.fillMaxWidth().weight(1f).padding(end = if (book) 368.dp else 0.dp)
+                    .then(if (previewEntry == null) Modifier.verticalScroll(scroll) else Modifier),
                 verticalArrangement = Arrangement.Center,
             ) {
                 Spacer(Modifier.height(16.dp))
                 val title = (if (book) item.bookTitle() else item.title).ifBlank { titleHint ?: "" }
-                Box(Modifier.height(if (showTitleArt && !item.logoUrl.isNullOrBlank()) 148.dp else 80.dp),
+                // Fit the series logo in the space left above the preview and rail, even with cast at 720p.
+                val titleBox = if (previewEntry == null) Modifier else Modifier.weight(1f, fill = false)
+                Box(titleBox.height(if (showTitleArt && !item.logoUrl.isNullOrBlank()) 148.dp else 80.dp),
                     contentAlignment = Alignment.CenterStart) {
                     if (artwork != null) {
                         Image(artwork, contentDescription = title, modifier = Modifier.width(640.dp).fillMaxHeight(),
@@ -913,33 +952,37 @@ private fun DetailHero(
                     )
                 }
                 Spacer(Modifier.height(10.dp))
-                val meta = metaLine(item, LocalShowAdvisoryAge.current)
-                if (meta.isNotBlank()) {
-                    Text(
-                        text = meta,
-                        color = TvColors.SecondaryText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.width(840.dp),
-                    )
-                }
-                val overview = item.overview?.takeUnless { spoilers.hidesOverview(unwatched) }?.trim().orEmpty()
-                if (overview.isNotEmpty()) {
-                    val focused = zone == DetailZone.Overview
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = overview.replace('\n', ' ').markTranslation(item.machineTranslatedFields),
-                        color = if (focused) TvColors.FocusedContent else TvColors.OnSurface.copy(alpha = 0.88f),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { onOverflow(it.hasVisualOverflow) },
-                        modifier = Modifier.width(800.dp).clip(TvCardShape)
-                            .background(if (focused) TvColors.FocusedContainer else Color.Transparent)
-                            .clickable(enabled = truncated, onClick = onRead)
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
+                if (previewEntry != null) {
+                    EpisodePreview(previewEntry, item.episodeLabels)
+                } else {
+                    val meta = metaLine(item, LocalShowAdvisoryAge.current)
+                    if (meta.isNotBlank()) {
+                        Text(
+                            text = meta,
+                            color = TvColors.SecondaryText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.width(840.dp),
+                        )
+                    }
+                    val overview = item.overview?.takeUnless { spoilers.hidesOverview(unwatched) }?.trim().orEmpty()
+                    if (overview.isNotEmpty()) {
+                        val focused = zone == DetailZone.Overview
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = overview.replace('\n', ' ').markTranslation(item.machineTranslatedFields),
+                            color = if (focused) TvColors.FocusedContent else TvColors.OnSurface.copy(alpha = 0.88f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            onTextLayout = { onOverflow(it.hasVisualOverflow) },
+                            modifier = Modifier.width(800.dp).clip(TvCardShape)
+                                .background(if (focused) TvColors.FocusedContainer else Color.Transparent)
+                                .clickable(enabled = truncated, onClick = onRead)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
                 }
                 val actionRow = rememberLazyListState()
                 LaunchedEffect(actionIndex) {
@@ -950,7 +993,8 @@ private fun DetailHero(
                 }
                 LazyRow(
                     state = actionRow,
-                    contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 42.dp, bottom = 4.dp),
+                    contentPadding = PaddingValues(start = 6.dp, end = 6.dp,
+                        top = if (previewEntry == null) 42.dp else 14.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
