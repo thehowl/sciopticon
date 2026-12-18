@@ -386,6 +386,7 @@ class SiloAppState(
     val browseFocus = mutableStateMapOf<ShellTab, Int>()
     val browseReturn = mutableMapOf<ShellTab, String>()
     val browsePrefix = mutableStateMapOf<ShellTab, String>()
+    val browseJump = mutableStateMapOf<ShellTab, String>()
     val browseSection = mutableStateMapOf<ShellTab, Int>()
     internal var discoverFocus by mutableStateOf<SectionFocus?>(null)
 
@@ -437,6 +438,7 @@ class SiloAppState(
         if (!changed) return
         browseFocus[selectedTab] = 0
         browsePrefix.remove(selectedTab)
+        browseJump.remove(selectedTab)
     }
 
     var searchQuery by mutableStateOf("")
@@ -916,6 +918,7 @@ class SiloAppState(
         browseFocus.clear()
         browseReturn.clear()
         browsePrefix.clear()
+        browseJump.clear()
         browseSection.clear()
         discoverFocus = null
         searchGeneration++

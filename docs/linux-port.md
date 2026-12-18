@@ -159,6 +159,10 @@ Added desktop platform actuals/sources:
     filters for video and audiobooks, with multiple selections, all/any
     matching, title initials and saved sort and filter choices for each profile
     and library. Viewers can keep changes for the current session only.
+    Alphabetical grids also offer a jump within the full list when Silo
+    returns a letter index. The index follows the same scope, order and
+    filters. Position reads use the catalog window cursor; adjacent pages
+    continue forward as usual. Prefix filtering also works on older servers.
     Mixed libraries keep Movies and Shows separate in sections and collections.
     Section pages use the shared `SectionBrowseViewModel` to follow the original
     order and skip pages with no matching titles. Collection filters leave

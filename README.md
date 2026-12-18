@@ -308,7 +308,12 @@ Open library options to sort titles, filter the library or browse sections
 and collections. Choose **Sort** for the fields available in this library.
 Choose the same field again to reverse it. When sorting a library by title,
 move up from the first row to choose an initial, **#** for other characters,
-or **All**. Date added in Watchlist and
+or **All**. Selecting an initial filters the list. On servers with a letter
+index, empty groups are dimmed. Use **Jump** to move to the first title
+under an initial and keep browsing across letters. After a jump, go back
+to return to the initials.
+
+Date added in Watchlist and
 Favorites means when you saved the title. **Filter titles** includes watch status, decade and the
 categories available for this library, such as genre, rating, language
 or narrator. Pick several values in a category to include any of them.

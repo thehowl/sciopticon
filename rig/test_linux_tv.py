@@ -857,6 +857,17 @@ def main() -> int:
     drive.tap("B", .4)
     wait_log("library-loaded:Movies:count=2:sort=Title", after=offset)
     check(True, "Back applies changed movie filters")
+    index = wait_log("library-initials:Movies:", after=offset)
+    if "library-initials:Movies:available=true" in index[offset:]:
+        drive.action("Up")
+        for _ in range(7):  # Wrap from All to T.
+            drive.action("Left")
+        drive.tap("X", .35)
+        wait_log("library-jump:T:position=1", after=offset)
+        drive.tap("A", .5)
+        wait_log("detail-loaded:type=movie:title=Test Pattern", after=offset)
+        drive.tap("B", .4)
+        check(True, "Jump to T opens the second title in the full library")
     drive.tap("Y", .5)
     wait_log("library-options:sections=", after=offset)
     drive.action("Right")  # Title Z–A
