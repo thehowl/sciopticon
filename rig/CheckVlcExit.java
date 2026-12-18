@@ -23,7 +23,7 @@ class CheckVlcExit {
         for (int i = 0; i < 12; i++) {
             var engine = new DesktopVideoEngine(false, new SubtitleAppearance());
             try {
-                if (!engine.play(url, 0, false, false)) throw new AssertionError("VLC startup failed");
+                if (!engine.play(url, 0, false, false, false)) throw new AssertionError("VLC startup failed");
                 var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
                 // Leave both while opening the video surface and with a frame in flight.
                 while (i % 2 == 0 ? engine.state() != State.PLAYING : !engine.getReady()) {

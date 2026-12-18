@@ -91,11 +91,14 @@ import org.siloserver.silo.linux.playback.VideoSizing
 import org.siloserver.silo.linux.playback.atBrightness
 import org.siloserver.silo.linux.playback.absoluteUrl
 import org.siloserver.silo.linux.playback.listenForPlaybackCommands
+import org.siloserver.silo.linux.playback.localAudioSelection
 import org.siloserver.silo.linux.playback.lowerPartyQuality
+import org.siloserver.silo.linux.playback.mountAudio
 import org.siloserver.silo.linux.playback.nextEpisode
 import org.siloserver.silo.linux.playback.replan
 import org.siloserver.silo.linux.playback.serverEnd
 import org.siloserver.silo.linux.playback.startDesktopPlayback
+import org.siloserver.silo.linux.playback.withPlayingAudio
 import org.siloserver.silo.linux.playback.withServerEvent
 import org.siloserver.silo.linux.ui.BackdropCard
 import org.siloserver.silo.linux.ui.ControllerIcon
@@ -413,8 +416,9 @@ private fun PlayerAttempt(
         if (pick) recovery.onQualityPickSent()
         options = false
         changing = true
+        val selected = if (loading || engine == null) tracks else session.withPlayingAudio(tracks, engine)
         scope.launch {
-            val result = session.replan(appState, (seekMs ?: positionMs) / 1000.0, quality, tracks, failure, adjustment,
+            val result = session.replan(appState, (seekMs ?: positionMs) / 1000.0, quality, selected, failure, adjustment,
                 buffering.throughput(), roomOffer, reanchor = seekMs != null)
             if (stopped) return@launch
             when (result) {
@@ -599,8 +603,8 @@ private fun PlayerAttempt(
                 fallback(session)
             } else fail(message)
         }
-        if (!video.play(relay.streamUrl, timeline.playerStartSeconds, audioOnly = session.audio != null,
-                startPaused = startPaused || party != null)) {
+        if (!video.play(relay.streamUrl, timeline.playerStartSeconds, audioOnly = session.audio != null, hls = session.hls,
+                startPaused = startPaused || party != null || session.localAudioSelection)) {
             failedToStart("Couldn't open the stream.")
             return@LaunchedEffect
         }
@@ -647,6 +651,12 @@ private fun PlayerAttempt(
             }
             if (state == State.PLAYING || state == State.PAUSED) {
                 if (loading && video.ready) {
+                    if (session.localAudioSelection && !session.mountAudio(video)) {
+                        appState.trace("player-audio:selection-failed")
+                        replacePlan(session, session.request.qualityPreference, session.plan.selectedTracks,
+                            failure = "audio_track_selection_failed")
+                        return@LaunchedEffect
+                    }
                     appState.trace("video-engine:${video.name}:decoder=${video.decoder()}")
                     loading = false
                     if (session.audio == null) {
@@ -654,7 +664,9 @@ private fun PlayerAttempt(
                         remote?.restore(video)
                         remote?.available = true
                     }
-                    if (session.delivery == PlaybackDelivery.ORIGINAL_HTTP) {
+                    if (session.localAudioSelection) {
+                        appState.trace("player-audio:confirmed=${session.plan.selectedTracks.audio?.index}")
+                    } else if (session.delivery == PlaybackDelivery.ORIGINAL_HTTP) {
                         session.plan.selectedTracks.audio?.index?.let { index ->
                             video.audioTracks().getOrNull(index)?.let { video.selectAudio(it.id) }
                         }
@@ -693,6 +705,7 @@ private fun PlayerAttempt(
                         appState.trace("audio-ready:part=${audio.track.index + 1}:chapters=${audio.timeline.chapters.size}:offset_ms=${audio.offsetMs}")
                     }
                     if (startPaused || party != null) video.pause()
+                    else if (session.localAudioSelection) video.resume()
                     binding?.start()
                     appState.trace("player-plan:quality=${session.request.qualityPreference}:audio=${video.audioTracks().size}" +
                         ":subtitles=${subtitle.inventory.size}:qualities=${session.plan.availableQualities.size}" +

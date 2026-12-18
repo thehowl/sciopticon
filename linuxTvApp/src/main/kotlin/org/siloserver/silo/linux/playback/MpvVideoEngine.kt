@@ -111,7 +111,7 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
     override fun setAudioDelay(ms: Int) { command("set_property", "audio-delay", ms / 1000.0) }
     override fun audioDelayMs() = value("audio-delay")?.toDoubleOrNull()?.let { (it * 1000).roundToInt() }
 
-    override fun play(url: String, startSeconds: Double, audioOnly: Boolean, startPaused: Boolean): Boolean {
+    override fun play(url: String, startSeconds: Double, audioOnly: Boolean, startPaused: Boolean, hls: Boolean): Boolean {
         this.audioOnly = audioOnly
         val mute = System.getenv("SILO_MUTE_AUDIO") == "1"
         val hw = when {
@@ -129,8 +129,12 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
             "--no-input-default-bindings", "--input-vo-keyboard=no", "--sub-auto=no", "--audio-file-auto=no",
             "--osd-level=0", "--idle=once", "--input-ipc-server=$endpoint", "--wid=$windowId",
             "--x11-bypass-compositor=never",
-            "--hwdec=$hw", "--start=$startSeconds",
+            "--hwdec=$hw",
         )
+        // Silo exposes a growing playlist while it packages a video. FFmpeg
+        // otherwise treats the third-last segment as the origin of --start.
+        if (hls) builder.command().add("--demuxer-lavf-o=live_start_index=0")
+        if (startSeconds > 0) builder.command().add("--start=$startSeconds")
         if (audioOnly) {
             builder.command().add("--vid=no")
         } else if (directRendering) {

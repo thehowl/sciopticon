@@ -8,8 +8,8 @@ import test_linux_tv as rig
 from test_accounts import connect, fill
 from test_device_login import actions
 from test_linux_tv import drive, read_log, wait_log, wait_screen
-from test_server_features import server
-from test_titles import media, setup
+from test_server_features import api, server
+from test_titles import alternate_audio, media, setup
 
 
 def exercise(root, base, password):
@@ -111,15 +111,21 @@ def change_subtitles():
         assert track is not None
         send("control", name="pause")
         receive(matches=lambda s: not s["isPlaying"])
+        # Switch audio locally. Later server plans must keep the new language.
+        alternate, = [t["trackId"] for t in state["audioTracks"] if t["trackId"] != state["selectedAudioTrackId"]]
+        send("control", name="select_audio_track", trackId=alternate)
+        receive(matches=lambda s: s.get("selectedAudioTrackId") == alternate)
         for target in (None, track):
             mark = len(read_log())
             send("control", name="select_subtitle_track", trackId=target)
             wait_log("player-started:", 15, after=mark)
             updated = receive(matches=lambda s: s.get("selectedSubtitleTrackId") == target and not s["isLoading"])
             assert updated["sessionId"] == state["sessionId"] and not updated["isPlaying"]
+            assert updated["selectedAudioTrackId"] == alternate
+            assert "player-audio:confirmed=0" in read_log()[mark:]
         send("control", name="stop")
         wait_log("remote:stopped", after=mark)
-    print("PASS approved phone and paused session survive subtitle removal and selection")
+    print("PASS approved phone, paused session and switched audio survive subtitle removal and selection")
 
 
 if __name__ == "__main__":
@@ -132,8 +138,13 @@ if __name__ == "__main__":
         media(root / "media")
         for movie in (root / "media/movies").rglob("*.mp4"):
             movie.with_suffix(".en.srt").write_text("1\n00:00:00,000 --> 00:01:17,000\nHello Silo\n")
+        alternate_audio(root / "media/movies")
         with server(root / "media") as base:
             try:
-                exercise(root, base, setup(base)[0])
+                password, headers, _, _ = setup(base)
+                movies = next(lib["id"] for lib in api(base, "user/libraries", headers=headers)["items"]
+                              if lib["type"] == "movies")
+                api(base, f"library-playback-prefs/{movies}", dict(audio_language="eng"), headers, method="PATCH")
+                exercise(root, base, password)
             finally:
                 rig.stop_app()

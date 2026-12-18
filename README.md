@@ -71,6 +71,11 @@ It scales with the title length so you can cross a whole film in under
 start of a resumed HLS stream, Sciopticon asks Silo for earlier segments
 and keeps your selected version, audio and subtitles.
 
+For multi-language Matroska video, Sciopticon checks that the player
+selected the requested audio track before starting Direct Play. If Silo
+needs to package the video as HLS, playback starts at the beginning or
+your resume point, even while the server is adding segments.
+
 During playback Sciopticon asks Steam or the desktop to keep the screen
 awake, even with no controller input. Pausing, stopping or finishing playback
 releases the request. This leaves your system power settings unchanged.

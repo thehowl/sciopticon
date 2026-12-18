@@ -69,6 +69,7 @@ python3 rig/test_alerts.py    # realtime inbox, calendar, exact episode and retu
 python3 rig/test_playback_control.py  # live session commands, markers and pause expiry
 python3 rig/test_search.py    # featured translation, scoped people and request results
 python3 rig/test_titles.py    # watched status, grouped encodes, collections, shuffle
+python3 rig/test_remux.py     # start a growing HLS playlist with alternate audio
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
 python3 rig/test_badges.py    # profile isolation and badge placement at 1280×800
 python3 rig/test_buffering.py # throttle video, verify a lower plan and restore
@@ -227,8 +228,8 @@ The viewing suite covers a profile switch, saved and temporary library
 filters, clearing a device override, saved rewind time, skip and undo,
 and early Up Next. The subtitle style suite checks the color of a rendered
 sidecar after restarting.
-Set `SILO_RIG_REMOTE=1` to also switch subtitles off and on from an approved
-loopback phone while paused.
+Set `SILO_RIG_REMOTE=1` to also switch the audio from an approved loopback
+phone and check that changing subtitles keeps the new audio and pause state.
 
 Useful environment switches:
 

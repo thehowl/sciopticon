@@ -46,6 +46,16 @@ def add_tracks(movies):
         out.replace(path)
 
 
+def alternate_audio(folder):
+    # A non-default language must not send a playable Matroska video to the live edge of a remux.
+    for path in folder.rglob("*.mp4"):
+        subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-map", "0:v", "-map", "0:a", "-map", "0:a",
+                        "-c", "copy", "-c:a:1", "eac3", "-ac:a:1", "6", "-metadata:s:a:0", "language=ita",
+                        "-metadata:s:a:1", "language=eng", "-disposition:a:0", "default",
+                        "-disposition:a:1", "0", path.with_suffix(".mkv")], check=True)
+        path.unlink()
+
+
 def check_vlc_exit(root):
     jdk = os.environ.get("SILO_JDK") or os.environ.get("JAVA_HOME")
     java = str(Path(jdk) / "bin/java") if jdk else "java"
@@ -227,13 +237,17 @@ def exercise(root, base, password, headers, movie, series):
         wait_screen(.4)
     print("PASS season and series watched changes update every episode")
 
+    shows = next(lib["id"] for lib in api(base, "user/libraries", headers=headers)["items"] if lib["type"] == "series")
+    api(base, "library-playback-prefs/" + str(shows), dict(audio_language="eng"), headers, method="PATCH")
     mark = len(read_log())
     drive.tap("Y", .45)
     actions("Down Down Select")
     wait_log("shuffle-start:series", after=mark)
     wait_log("shuffle-ready:next=true", after=mark)
     wait_log("video-state:PLAYING", after=mark)
-    wait_log("player-started:", after=mark)
+    started = wait_log("player-started:", after=mark)[mark:]
+    assert "player-audio:confirmed=1" in started and "delivery=ORIGINAL_HTTP" in started
+    print("PASS decoder confirms the alternate Matroska audio track on Direct Play")
     first = re.search(r"episode=(S\d+E\d+)", read_log()[mark:])[1]
     drive.action("Down", .55)
     rig.shot("shuffle")
@@ -339,6 +353,7 @@ if __name__ == "__main__":
         os.environ["DBUS_SESSION_BUS_ADDRESS"] = rig.NO_BUS
         media(root / "media")
         add_tracks(root / "media/movies")
+        alternate_audio(root / "media/shows")
         if os.environ.get("SILO_VIDEO_BACKEND", "vlc") == "vlc":
             check_vlc_exit(root)
         with server(root / "media") as base:

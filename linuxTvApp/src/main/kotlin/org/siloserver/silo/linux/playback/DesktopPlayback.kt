@@ -1,5 +1,6 @@
 package org.siloserver.silo.linux.playback
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import org.siloserver.silo.domain.player.MarkerTimeline
 import org.siloserver.silo.audiobook.buildAudiobookTimeline
@@ -19,6 +20,8 @@ import org.siloserver.silo.model.playback.AutoSubtitleContext
 import org.siloserver.silo.model.playback.AutoSubtitleResolution
 import org.siloserver.silo.model.playback.AutoSubtitleSource
 import org.siloserver.silo.model.playback.ClientPlaybackContext
+import org.siloserver.silo.model.playback.CLIENT_SELECTED_AUDIO_TRACK_V1_CLAIM
+import org.siloserver.silo.model.playback.PlaybackDelivery
 import org.siloserver.silo.model.playback.DELIVERY_CLASS_HLS
 import org.siloserver.silo.model.playback.DELIVERY_CLASS_ORIGINAL_HTTP
 import org.siloserver.silo.model.playback.DELIVERY_CLASS_PROGRESSIVE
@@ -165,7 +168,7 @@ private fun desktopCodecCapabilities(): ClientCodecCapabilities {
     )
 }
 
-private fun desktopPlaybackContext(caps: ClientCodecCapabilities): ClientPlaybackContext {
+private fun desktopPlaybackContext(caps: ClientCodecCapabilities, selectAudio: Boolean): ClientPlaybackContext {
     val subs = DeliverySubtitleCapabilities(
         embeddedText = true,
         sidecarText = true,
@@ -181,6 +184,7 @@ private fun desktopPlaybackContext(caps: ClientCodecCapabilities): ClientPlaybac
         audioDecodeCodecs = caps.codecsAudio,
         subtitles = subs,
         features = listOf("track_switching", "buffer_reporting"),
+        validatedClaims = if (selectAudio) listOf(CLIENT_SELECTED_AUDIO_TRACK_V1_CLAIM) else emptyList(),
         authHeaderRefresh = false,
     )
     val progressive = DeliveryCapability(
@@ -325,7 +329,6 @@ suspend fun startDesktopPlayback(
             rewindSeconds = appState.viewing.rewind.toDouble(),
         )
     val caps = desktopCodecCapabilities()
-    val context = desktopPlaybackContext(caps)
     val audioTracks = version.audioTracks.orEmpty()
     val picks = route.versionTracks
     if (picks != null && (picks.version.fileId != version.fileId ||
@@ -356,6 +359,10 @@ suspend fun startDesktopPlayback(
             resolvePreferredAudioTrackOrdinal(audioTracks, preferred)
         }
     }
+    // Both Linux players expose Matroska audio in file order. A non-default
+    // language alone needn't force an otherwise playable file through HLS.
+    val context = desktopPlaybackContext(caps, selectAudio = audioIndex != null &&
+        version.container?.lowercase() in setOf("mkv", "matroska", "matroska,webm"))
     val request = PlaybackStartRequestV3(
         fileId = version.fileId,
         profileId = profile.id,
@@ -508,6 +515,46 @@ private suspend fun DesktopPlaybackSession.resolvePlan(
         add("X-Profile-Token", owner.profileToken)
     }
     return DesktopPlaybackResult.Ready(copy(streamUrl = url, headers = headers))
+}
+
+internal val DesktopPlaybackSession.localAudioSelection: Boolean
+    get() = delivery == PlaybackDelivery.ORIGINAL_HTTP &&
+        plan.selectedTracks.audio != null && CLIENT_SELECTED_AUDIO_TRACK_V1_CLAIM in
+        request.clientPlaybackContext.deliveries[DELIVERY_CLASS_ORIGINAL_HTTP]?.validatedClaims.orEmpty()
+
+// A source ordinal isn't a player track ID. Wait for the complete inventory
+// and confirmation from the decoder before letting the viewer hear it.
+internal suspend fun DesktopPlaybackSession.mountAudio(video: VideoEngine): Boolean {
+    val index = plan.selectedTracks.audio?.index ?: return false
+    val catalog = version.audioTracks.orEmpty()
+    if (index !in catalog.indices || (plan.effectiveMediaFileId ?: request.fileId) != version.fileId) return false
+    return withTimeoutOrNull(3_000) {
+        var mounted = video.audioTracks()
+        while (mounted.size < catalog.size) {
+            delay(50)
+            mounted = video.audioTracks()
+        }
+        if (mounted.size != catalog.size) return@withTimeoutOrNull false
+        val id = mounted[index].id
+        if (video.audioTrack() != id) video.selectAudio(id)
+        while (video.audioTrack() != id) delay(50)
+        true
+    } == true
+}
+
+// A local language switch doesn't ask the server for a new plan. Carry the
+// decoder's current choice into a later subtitle, quality or recovery request.
+internal fun DesktopPlaybackSession.withPlayingAudio(
+    tracks: SelectedPlaybackTracksV3,
+    video: VideoEngine,
+): SelectedPlaybackTracksV3 {
+    if (!localAudioSelection || tracks.audio != plan.selectedTracks.audio) return tracks
+    val mounted = video.audioTracks()
+    if (mounted.size != version.audioTracks.orEmpty().size) return tracks
+    val selected = video.audioTrack()
+    val ordinal = mounted.indexOfFirst { it.id == selected }
+    if (ordinal < 0 || ordinal == tracks.audio?.index) return tracks
+    return tracks.copy(audio = PlaybackTrackIdentityV3("file:${version.fileId}:audio:$ordinal", ordinal))
 }
 
 fun DesktopPlaybackSession.absoluteUrl(path: String): String =

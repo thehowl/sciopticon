@@ -34,7 +34,7 @@ interface VideoEngine : AutoCloseable {
     val buffering: Boolean
     fun decoder(): String
     fun stats(): VideoStats
-    fun play(url: String, startSeconds: Double, audioOnly: Boolean = false, startPaused: Boolean = false): Boolean
+    fun play(url: String, startSeconds: Double, audioOnly: Boolean = false, startPaused: Boolean = false, hls: Boolean = false): Boolean
     fun setRate(rate: Float)
     fun setVolume(volume: Double)
     fun setLooping(loop: Boolean)
@@ -186,7 +186,7 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
     override fun setAudioDelay(ms: Int) { player.audio().setDelay(ms * 1000L) }
     override fun audioDelayMs() = (player.audio().delay() / 1000L).toInt()
 
-    override fun play(url: String, startSeconds: Double, audioOnly: Boolean, startPaused: Boolean): Boolean {
+    override fun play(url: String, startSeconds: Double, audioOnly: Boolean, startPaused: Boolean, hls: Boolean): Boolean {
         this.audioOnly = audioOnly
         initialTimeMs = (startSeconds * 1000).toLong()
         // Stepping past frame zero on a paused track change can drop the first WebVTT cue.
@@ -196,7 +196,10 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
             if (startPaused) add(":start-paused")
             add(":network-caching=1200")
             add(":file-caching=300")
-            if (initialTimeMs > 0) add(":start-time=" + String.format(java.util.Locale.US, "%.3f", startSeconds))
+            // VLC treats zero as "use the live edge" on a growing HLS playlist.
+            if (hls || initialTimeMs > 0) {
+                add(":start-time=" + String.format(java.util.Locale.US, "%.3f", startSeconds.coerceAtLeast(.001)))
+            }
         }
         return runCatching {
             player.media().play(url, *options.toTypedArray())
