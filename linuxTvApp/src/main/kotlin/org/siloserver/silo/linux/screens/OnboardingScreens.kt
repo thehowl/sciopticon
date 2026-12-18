@@ -60,6 +60,8 @@ import org.siloserver.silo.linux.ui.TvPillShape
 import org.siloserver.silo.model.auth.SignInOptions
 import org.siloserver.silo.model.profile.CreateProfileRequest
 import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.network.apiv2.ApiV2Probe
+import org.siloserver.silo.network.apiv2.ApiV2ProbeResult
 import org.siloserver.silo.network.canonicalHttpOrigin
 import org.siloserver.silo.network.requiresApproval
 
@@ -284,8 +286,16 @@ fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
                     }
                 }
                 is ApiResult.Error -> {
+                    // A legacy compatibility listener returns a generic 404. Probe its branding
+                    // only on that path, without adding a round trip to successful connections.
+                    val compatibility = result.error == ApiV2Probe.JELLYFIN_COMPAT_ENDPOINT_PROBLEM ||
+                        (result.code == 404 && appState.authRepository.probeServerContract(normalized)
+                            == ApiV2ProbeResult.JellyfinCompatEndpoint)
                     loading = false
-                    error = result.displayError("Couldn't connect to that server.")
+                    error = if (compatibility) {
+                        appState.trace("server-setup:jellyfin")
+                        "This address is for Jellyfin apps. Enter the main Silo server address you use in a browser."
+                    } else result.displayError("Couldn't connect to that server.")
                 }
                 is ApiResult.NetworkError -> {
                     // Never downgrade an explicit URL or a certificate failure.

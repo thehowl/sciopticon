@@ -134,7 +134,8 @@ For a TV, set `SILO_FULLSCREEN=1`. **Find servers** checks the local network
 for Silo servers. Choose one to review its address, then select **Connect**
 only if you recognize it. If discovery is off or your server is on another
 network, enter its address. **Protocol and port** lets you change either
-without retyping a long address.
+without retyping a long address. If Sciopticon says the address is for
+Jellyfin apps, use the main Silo address you open in a browser.
 
 A bare address uses **Auto**. It tries HTTPS first. If the connection fails,
 Sciopticon can look for a public Silo identity over HTTP on the specified port
