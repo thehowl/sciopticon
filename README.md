@@ -229,7 +229,10 @@ initials** clears the current picture. Choose **Save** to apply your changes.
 On **Maximum rating**, move left or right to adjust the limit. The scale
 highlights the chosen rating and shades the lower ratings it includes.
 **Any** removes the limit. Child profiles start at PG and require a library
-selection. The primary profile can’t be deleted.
+selection. Set **Libraries** to **Selected** to choose individual libraries.
+If the list fails to load, **Try again** keeps your edits. Reading libraries
+stay hidden here. Changing the selected TV libraries preserves existing
+reading access. The primary profile can’t be deleted.
 Changing or removing your current profile sends you back to the picker.
 
 Choose **Use a code** at sign-in to scan a QR code or type the eight-character

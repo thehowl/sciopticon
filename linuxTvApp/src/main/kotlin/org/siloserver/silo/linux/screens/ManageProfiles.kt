@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +39,7 @@ import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvTextEntry
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
+import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.profile.AssignableLibraries
 import org.siloserver.silo.model.profile.CreateProfileRequest
 import org.siloserver.silo.model.profile.Profile
@@ -172,6 +174,16 @@ private fun RatingScale(steps: List<String?>, ceiling: String?) {
         style = MaterialTheme.typography.bodyMedium)
 }
 
+// Limit the picker to TV media. Keep all assignable IDs when saving changes,
+// including reading access assigned on another device.
+private val AssignableLibraries.tvLibraries
+    get() = (this as? AssignableLibraries.Loaded)?.libraries.orEmpty().filterNot { isEbookLikeLibraryType(it.type) }
+
+private val AssignableLibraries.rowCount: Int
+    get() = if (this is AssignableLibraries.Failed) 1 else tvLibraries.size
+
+private const val chooseLibrary = "Allow at least one library."
+
 @Composable
 private fun ProfileForm(
     app: SiloAppState,
@@ -195,17 +207,13 @@ private fun ProfileForm(
     var busy by remember { mutableStateOf(false) }
     var editingPin by remember { mutableStateOf<Boolean?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
-    LaunchedEffect(attempt) {
-        libraries = libraries.loading()
-        libraries = AssignableLibraries.from(repo.listAssignableLibraries())
-    }
     fun save(delete: Boolean = false) {
         if (busy || !repo.householdManagement.isActive.value) return
         error = when {
             delete -> null
             name.isBlank() -> "Enter a name."
             household.profiles.hasProfileNamed(name, profile?.id) -> "That name is already in use."
-            limits.needsLibrary(original, libraries.ids) -> "Allow at least one library."
+            limits.needsLibrary(original, libraries.ids) -> chooseLibrary
             else -> null
         }
         if (error != null) return
@@ -232,20 +240,6 @@ private fun ProfileForm(
             }
         }
     }
-    if (picking) {
-        PicturePicker(app, avatar, { picking = false }) {
-            avatar = it
-            picking = false
-        }
-        return
-    }
-    if (confirmDelete) {
-        TvOptionList("Delete ${profile?.name}?", listOf(
-            TvOption("Keep profile") { confirmDelete = false },
-            TvOption("Delete profile") { save(delete = true) },
-        ), { confirmDelete = false }, "This permanently removes the profile and its viewing history.", busy = busy)
-        return
-    }
     // Keep an unfamiliar saved rating available if the viewer moves away and back.
     val steps: List<String?> = contentRatingOptions(profileRatings, original?.maxContentRating) + null
     fun ratingIndex() = steps.indexOf(limits.maxContentRating)
@@ -255,6 +249,7 @@ private fun ProfileForm(
     val ratingOption = TvOption("Maximum rating    ·    ${limits.maxContentRating ?: "Any"}") {
         chooseRating((ratingIndex() + 1) % steps.size)
     }
+    val saveOption = TvOption("Save") { save() }
     val options = buildList {
         add(TvOption("Name    ·    ${name.ifBlank { "Enter a name" }}") { editingPin = false })
         if (household.farmAvatarsSupported) {
@@ -273,33 +268,75 @@ private fun ProfileForm(
                 limits = limits.withRequestsAllowed(!limits.requestsAllowed)
             })
         }
-        add(TvOption("Libraries    ${if (limits.libraryRestrictionsEnabled) "Selected" else "All"}") {
+        add(TvOption("Libraries    ·    ${if (limits.libraryRestrictionsEnabled) "Selected" else "All"}") {
             limits = limits.withLibraryRestrictions(!limits.libraryRestrictionsEnabled)
         })
         if (limits.libraryRestrictionsEnabled) {
             when (val loaded = libraries) {
-                is AssignableLibraries.Loaded -> loaded.libraries.forEach { library ->
+                is AssignableLibraries.Loaded -> loaded.tvLibraries.forEach { library ->
                     val allowed = library.id in limits.allowedLibraryIds
-                    add(TvOption("${library.name}    ${if (allowed) "Allowed" else "Blocked"}") {
+                    add(TvOption("${library.name}    ·    ${if (allowed) "Allowed" else "Blocked"}") {
                         limits = limits.withLibrary(library.id, !allowed)
                     })
                 }
-                is AssignableLibraries.Failed -> add(TvOption("Retry loading libraries") { attempt++ })
+                is AssignableLibraries.Failed -> add(TvOption(if (loaded.retrying) "Loading…" else "Try again") {
+                    if (!loaded.retrying) attempt++
+                })
                 AssignableLibraries.Loading -> Unit
             }
         }
-        add(TvOption("Save") { save() })
+        add(saveOption)
         if (profile != null && !profile.isPrimary) add(TvOption("Delete profile…") { confirmDelete = true })
     }
+    val saveIndex by rememberUpdatedState(options.indexOf(saveOption))
+    LaunchedEffect(attempt) {
+        libraries = libraries.loading()
+        val result = AssignableLibraries.from(repo.listAssignableLibraries())
+        if (limits.libraryRestrictionsEnabled) {
+            // Keep Save and Delete focused as rows arrive. Retry becomes the
+            // first library, or returns to Libraries when there are none.
+            val delta = result.rowCount - libraries.rowCount
+            if (focus.intValue >= saveIndex || (delta < 0 && focus.intValue == saveIndex - 1)) {
+                focus.intValue += delta
+            }
+        }
+        libraries = result
+    }
+    if (picking) {
+        PicturePicker(app, avatar, { picking = false }) {
+            avatar = it
+            picking = false
+        }
+        return
+    }
+    if (confirmDelete) {
+        TvOptionList("Delete ${profile?.name}?", listOf(
+            TvOption("Keep profile") { confirmDelete = false },
+            TvOption("Delete profile") { save(delete = true) },
+        ), { confirmDelete = false }, "This permanently removes the profile and its viewing history.", busy = busy)
+        return
+    }
+    val libraryStatus = if (limits.libraryRestrictionsEnabled) {
+        when (val state = libraries) {
+            AssignableLibraries.Loading -> "Loading libraries…"
+            is AssignableLibraries.Failed -> state.text.toDisplayString()
+            is AssignableLibraries.Loaded -> if (state.tvLibraries.isEmpty()) "No libraries available on TV." else null
+        }
+    } else null
     fun ratingFocused() = options.getOrNull(focus.intValue) === ratingOption
     val hint = if (ratingFocused()) "{Left} {Right} Adjust    {Select} Next    {Back} Back"
         else "{Select} Select     {Back} Back"
-    TvOptionList(if (profile == null) "Add profile" else "Edit profile", options, onBack, hint, error,
+    val formError = error?.takeUnless { it == chooseLibrary && !limits.needsLibrary(original, libraries.ids) }
+    TvOptionList(if (profile == null) "Add profile" else "Edit profile", options, onBack, hint, formError,
         busy = busy, focus = focus,
         adjust = { if (ratingFocused()) chooseRating(ratingIndex() + it) },
         preview = {
             ProfilePicture(app, name, avatar, profile?.avatarUrl.takeIf { avatar == profile?.avatar }, 64.sp, Modifier.size(192.dp))
             RatingScale(steps, limits.maxContentRating)
+            libraryStatus?.let {
+                Text(it, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         })
     editingPin?.let { isPin ->
         TvTextEntry(if (isPin) "Enter a four-digit PIN" else "Profile name",

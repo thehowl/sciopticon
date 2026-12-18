@@ -193,6 +193,8 @@ fun UiText.toDisplayString(): String = when (this) {
         SharedString.RowSignedOut -> "Please sign in again."
         SharedString.CollectionsLoadFailed -> "Couldn’t load collections."
         SharedString.CollectionsUngrouped -> "Ungrouped"
+        SharedString.ProfileLibrariesFailed -> "Couldn’t load libraries."
+        SharedString.ProfileLibrariesFailedReason -> "Couldn’t load libraries. ${(args.first() as UiText).toDisplayString()}"
         SharedString.ProfileCeilingAny -> "Can watch titles of any rating."
         SharedString.ProfileCeiling -> "Can watch titles rated ${args.first()} and below."
         SharedString.RequestUnconfirmedSubmit -> "Couldn't confirm the request. Check its status before trying again."
