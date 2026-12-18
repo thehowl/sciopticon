@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.jetbrains.skia.Bitmap
 import org.siloserver.silo.model.settings.SubtitleAppearance
 import uk.co.caprica.vlcj.factory.MediaPlayerFactory
+import uk.co.caprica.vlcj.media.VideoOrientation
 import uk.co.caprica.vlcj.player.base.MediaPlayer
 import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
 import uk.co.caprica.vlcj.player.base.State
@@ -59,6 +60,12 @@ interface VideoEngine : AutoCloseable {
 }
 
 data class VideoTrackChoice(val id: Int, val label: String)
+
+// Keep the geometry with the pixels when a paused replan retains the old frame.
+class VlcFrame {
+    val bitmap = Bitmap()
+    var aspectRatio: Float? = null
+}
 
 /**
  * Embedded libvlc player for the Linux TV app.
@@ -139,15 +146,37 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
         }
     }
 
-    fun updateBitmap(bitmap: Bitmap) = synchronized(frameLock) {
-        val frame = frameGeneration.value
-        if (frame != installedFrame && !released) {
-            if (bitmap.width != frameWidth || bitmap.height != frameHeight) {
-                bitmap.allocN32Pixels(frameWidth, frameHeight, true)
-            }
+    fun updateFrame(target: VlcFrame) {
+        val bitmap = target.bitmap
+        val refreshAspect = synchronized(frameLock) {
+            val frame = frameGeneration.value
+            if (released || frame == installedFrame) return
+            val first = installedFrame == 0L
+            val resized = bitmap.width != frameWidth || bitmap.height != frameHeight
+            if (resized) bitmap.allocN32Pixels(frameWidth, frameHeight, true)
             bitmap.installPixels(frameBytes)
             bitmap.notifyPixelsChanged()
             installedFrame = frame
+            first || resized || target.aspectRatio == null
+        }
+        // Never call back into libvlc while holding its render callback's lock.
+        if (refreshAspect) target.aspectRatio = displayAspectRatio()
+    }
+
+    // VLC scales the complete picture into an aligned RV32 buffer. Its size can
+    // differ from the visible track size even for square pixels (640x386 vs 640x360).
+    private fun displayAspectRatio(): Float? {
+        val id = player.video().track()
+        val track = player.media().info().videoTracks().firstOrNull { it.id() == id } ?: return null
+        if (track.width() <= 0 || track.height() <= 0) return null
+        val sar = if (track.sampleAspectRatio() > 0 && track.sampleAspectRatioBase() > 0) {
+            track.sampleAspectRatio().toFloat() / track.sampleAspectRatioBase()
+        } else 1f
+        val ratio = track.width() * sar / track.height()
+        return when (track.orientation()) {
+            VideoOrientation.LEFT_TOP, VideoOrientation.LEFT_BOTTOM,
+            VideoOrientation.RIGHT_TOP, VideoOrientation.RIGHT_BOTTOM -> 1f / ratio
+            else -> ratio
         }
     }
 

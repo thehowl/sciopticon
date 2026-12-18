@@ -206,7 +206,9 @@ the app returns to the library and Silo acknowledges the final stop.
 The title suite selects a specific version of a film, plays it with
 French audio and external subtitles, then verifies that a normal start
 uses the original settings. It then seeks, resumes with a different audio
-track over HLS and samples short captions after the controls hide.
+track over HLS and samples short captions after the controls hide. The
+same frame must show the 16:9 pattern at the correct height on the
+Deck's 16:10 display.
 Rewinding before the first segment must preserve the session, track
 choices, pause and requested time on the timeline. The suite also checks
 watched state, collection edits and shuffle. With VLC it starts a second

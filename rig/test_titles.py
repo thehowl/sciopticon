@@ -88,6 +88,17 @@ def setup(base):
     return password, headers, movie, series
 
 
+def check_picture(frame):
+    # Measure the 16:9 bars away from the captions, including after HLS remux.
+    width, height = map(int, rig.run(["identify", "-format", "%w %h", str(frame)]).stdout.split())
+    picture_height = min(height, round(width * 9 / 16))
+    x = round(width / 2 - picture_height * 8 / 15)
+    column = rig.run(["convert", str(frame), "-crop", f"1x+{x}+0", "+repage", "-bordercolor", "black",
+                      "-border", "1", "-fuzz", "8%", "-trim", "-format", "%h", "info:"])
+    assert abs(int(column.stdout) - picture_height) <= 2, (column.stdout, picture_height)
+    print(f"PASS fitted 16:9 video occupies {column.stdout} rows on {width}x{height}")
+
+
 def exercise(root, base, password, headers, movie, series):
     def detail():
         return api(base, "catalog/items/" + movie, headers=headers)
@@ -193,6 +204,7 @@ def exercise(root, base, password, headers, movie, series):
     wait_log("hud-hidden", 12, after=mark)
     wait_screen(.6)
     frame = rig.shot("resumed-captions")
+    check_picture(frame)
     white = rig.run(["convert", str(frame), "-gravity", "South", "-crop", "18%x28%+0+0",
                      "-colorspace", "Gray", "-threshold", "75%", "-format", "%[fx:mean]", "info:"])
     assert float(white.stdout) > .001, "External subtitle wasn't visible after resuming HLS"

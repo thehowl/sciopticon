@@ -62,7 +62,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.jetbrains.skia.Bitmap
 import org.siloserver.silo.domain.player.BufferingQualityNotice
 import org.siloserver.silo.domain.player.BufferingQualityPill
 import org.siloserver.silo.domain.player.BufferingQualityReplan
@@ -88,6 +87,7 @@ import org.siloserver.silo.watchtogether.RoomTransportIntent
 import org.siloserver.silo.linux.playback.StreamProxy
 import org.siloserver.silo.linux.playback.VideoChoices
 import org.siloserver.silo.linux.playback.VideoSizing
+import org.siloserver.silo.linux.playback.VlcFrame
 import org.siloserver.silo.linux.playback.atBrightness
 import org.siloserver.silo.linux.playback.absoluteUrl
 import org.siloserver.silo.linux.playback.listenForPlaybackCommands
@@ -161,8 +161,8 @@ internal fun PlayerScreen(
     val sizing = remember { mutableStateOf(VideoSizing.Fit) }
     val subtitleDelay = remember { mutableStateOf<Long?>(null) }
     // Keep the last VLC frame on screen across a paused track/quality change.
-    val frame = remember { Bitmap() }
-    DisposableEffect(frame) { onDispose { frame.close() } }
+    val frame = remember { VlcFrame() }
+    DisposableEffect(frame) { onDispose { frame.bitmap.close() } }
     var useNative by remember { mutableStateOf(playerWindow != null) }
     // A replacement plan keeps its session; Replay starts a new one.
     key(attempt) {
@@ -209,7 +209,7 @@ private fun PlayerAttempt(
     playerWindow: Window?,
     listening: ListeningState,
     starts: MutableIntState,
-    frame: Bitmap,
+    frame: VlcFrame,
     remote: VideoRemote?,
     buffering: DesktopBuffering,
     sizing: MutableState<VideoSizing>,
@@ -222,7 +222,7 @@ private fun PlayerAttempt(
         val style = appState.viewing.appearance.atBrightness(appState.viewing.brightness.sdr)
         val native = playerWindow?.let { runCatching { MpvVideoEngine(it, style) }.getOrNull() }
         native ?: runCatching {
-            DesktopVideoEngine(hasRetainedFrame = replacement != null && frame.width > 0, style = style)
+            DesktopVideoEngine(hasRetainedFrame = replacement != null && frame.bitmap.width > 0, style = style)
         }.getOrNull()
     }
     var activeSession by remember { mutableStateOf(replacement) }
@@ -1281,19 +1281,20 @@ private fun PlaybackChoices(
 }
 
 @Composable
-private fun VideoFrame(engine: DesktopVideoEngine, frame: Bitmap, sizing: VideoSizing, modifier: Modifier = Modifier) {
-    val imageBitmap: ImageBitmap = remember(frame) { frame.asComposeImageBitmap() }
+private fun VideoFrame(engine: DesktopVideoEngine, frame: VlcFrame, sizing: VideoSizing, modifier: Modifier = Modifier) {
+    val imageBitmap: ImageBitmap = remember(frame) { frame.bitmap.asComposeImageBitmap() }
     val version by engine.frameGeneration.collectAsState()
     Canvas(modifier.background(Color.Black)) {
-        if (version != 0L) engine.updateBitmap(frame)
-        val sourceWidth = frame.width
-        val sourceHeight = frame.height
+        if (version != 0L) engine.updateFrame(frame)
+        val sourceWidth = frame.bitmap.width
+        val sourceHeight = frame.bitmap.height
         if (sourceWidth <= 0 || sourceHeight <= 0) return@Canvas
+        val displayWidth = frame.aspectRatio?.times(sourceHeight) ?: sourceWidth.toFloat()
         val width = size.width
         val height = size.height
-        val scale = if (sizing == VideoSizing.Zoom) maxOf(width / sourceWidth, height / sourceHeight)
-            else min(width / sourceWidth, height / sourceHeight)
-        val targetWidth = (if (sizing == VideoSizing.Stretch) width else sourceWidth * scale).roundToInt().coerceAtLeast(1)
+        val scale = if (sizing == VideoSizing.Zoom) maxOf(width / displayWidth, height / sourceHeight)
+            else min(width / displayWidth, height / sourceHeight)
+        val targetWidth = (if (sizing == VideoSizing.Stretch) width else displayWidth * scale).roundToInt().coerceAtLeast(1)
         val targetHeight = (if (sizing == VideoSizing.Stretch) height else sourceHeight * scale).roundToInt().coerceAtLeast(1)
         val left = ((width - targetWidth) / 2f).roundToInt()
         val top = ((height - targetHeight) / 2f).roundToInt()
