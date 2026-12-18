@@ -101,6 +101,11 @@ private val AudioPlaybackChapter.name: String?
 
 internal val AudioPlaybackChapter.displayTitle get() = name ?: "Chapter ${index + 1}"
 
+private val AudiobookBookmark.label: String
+    get() = note?.takeIf { it.isNotBlank() } ?: chapterTitle?.takeIf { it.isNotBlank() } ?: "Bookmark"
+
+private val AudiobookBookmark.time get() = formatPlayerTime((positionSeconds * 1000).toLong())
+
 private fun AudioPart.chapterName(ms: Long): String =
     timeline.chapters.getOrNull(chapterIndex(ms))?.displayTitle ?: "Part ${track.index + 1} of ${timeline.tracks.size}"
 
@@ -208,12 +213,7 @@ internal fun AudioOptions(
     }
     val currentChapter = audio.chapterIndex(globalMs)
     val options = buildList {
-        val current = selected
         when {
-            current != null -> {
-                add(TvOption("Go to ${formatPlayerTime((current.positionSeconds * 1000).toLong())}") { jump(current.positionSeconds) })
-                add(TvOption("Remove bookmark") { save(marks - current); selected = null })
-            }
             page == "Chapters" -> audio.timeline.chapters.forEach { chapter ->
                 val time = formatPlayerTime((chapter.startSeconds * 1000).toLong())
                 val status = if (chapter.index == currentChapter) "Current  ·  $time" else time
@@ -244,13 +244,12 @@ internal fun AudioOptions(
                 })
             }
             page == "Bookmarks" -> {
-                add(TvOption("Bookmark ${formatPlayerTime(globalMs)}") {
+                add(TvOption("Add bookmark    ·    ${formatPlayerTime(globalMs)}") {
                     save(marks + AudiobookBookmark(UUID.randomUUID().toString(), globalMs / 1000.0,
                         audio.chapterName(globalMs), createdAtMs = System.currentTimeMillis()))
                 })
                 marks.forEach { mark ->
-                    val time = formatPlayerTime((mark.positionSeconds * 1000).toLong())
-                    add(TvOption("$time    ${mark.chapterTitle.orEmpty()}") { selected = mark })
+                    add(TvOption("${mark.label}    ·    ${mark.time}") { jump(mark.positionSeconds) })
                 }
             }
             else -> {
@@ -280,7 +279,7 @@ internal fun AudioOptions(
             TapIntervalPicker(app, key) { interval = null }
             return@Box
         }
-        androidx.compose.runtime.key(page, selected) {
+        androidx.compose.runtime.key(page) {
             val focus = if (page == "Listening") menuFocus else remember {
                 mutableIntStateOf(when {
                     page == "Chapters" -> currentChapter.coerceAtLeast(0)
@@ -288,12 +287,27 @@ internal fun AudioOptions(
                     else -> 0
                 })
             }
-            val speed = page == "Speed"
-            val hint = if (speed) "{Left} Slower    {Right} Faster    ·    0.05× steps\nThe default applies to audiobooks on this device."
-                else session.title
-            TvOptionList(page, options, ::back, hint, focus = focus,
-                error = app.viewing.error.takeIf { page == "Listening" }, busy = page == "Listening" && app.viewing.busy,
-                adjust = if (speed) { delta -> listening.adjustRate(delta); focus.intValue = 0 } else null)
+            val pending = selected
+            if (pending != null) {
+                TvOptionList("Remove bookmark?", listOf(TvOption("Cancel", ::back), TvOption("Remove bookmark") {
+                    save(marks - pending)
+                    focus.intValue = 0
+                    selected = null
+                }), ::back, "${pending.label}    ·    ${pending.time}")
+            } else {
+                val speed = page == "Speed"
+                val bookmarks = page == "Bookmarks"
+                val hint = when {
+                    speed -> "{Left} Slower    {Right} Faster    ·    0.05× steps\nThe default applies to audiobooks on this device."
+                    bookmarks && marks.isEmpty() -> "No bookmarks yet.\nBookmarks are saved on this device."
+                    bookmarks && focus.intValue > 0 -> "{Select} Jump to bookmark\n{Options} Remove bookmark"
+                    else -> session.title
+                }
+                TvOptionList(page, options, ::back, hint, focus = focus,
+                    onOptions = if (bookmarks) { index -> selected = marks.getOrNull(index - 1) } else null,
+                    error = app.viewing.error.takeIf { page == "Listening" }, busy = page == "Listening" && app.viewing.busy,
+                    adjust = if (speed) { delta -> listening.adjustRate(delta); focus.intValue = 0 } else null)
+            }
         }
     }
 }

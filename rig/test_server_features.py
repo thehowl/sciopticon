@@ -654,6 +654,28 @@ def audiobook():
     wait_log("player-seek:position_ms=0", after=mark)
     assert "audio-ready:" not in read_log()[mark:]
     print("PASS Chapters starts on the resumed chapter and restarts it in the same part")
+
+    mark = len(read_log())
+    actions("Select")
+    wait_log("player-pause:", after=mark)
+    bookmarks = "Up Down Down Select Down"
+    actions(bookmarks)
+    rig.shot("saved-bookmark")
+    actions("Select")
+    wait_log("audio-ready:part=1:", after=mark)
+    wait_log("video-state:PAUSED", after=read_log().rindex("audio-ready:part=1:"))
+    print("PASS selecting a bookmark jumps directly to its file and keeps playback paused")
+    actions(bookmarks)
+    drive.tap("Y", .4)
+    rig.shot("remove-bookmark")
+    actions("Select")  # Cancel by default and return to the same bookmark.
+    assert "bookmarks:count=0" not in read_log()[mark:]
+    drive.tap("Y", .4)
+    actions("Down Select")
+    wait_log("bookmarks:count=0", after=mark)
+    assert "player-play:" not in read_log()[mark:]
+    print("PASS bookmark removal defaults to Cancel, restores focus and requires confirmation")
+    actions("Back Back")
     actions("Back")
 
 
