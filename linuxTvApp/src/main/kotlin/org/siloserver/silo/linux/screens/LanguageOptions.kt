@@ -14,7 +14,7 @@ import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.settings.PlaybackSettingsKeys as Keys
 import org.siloserver.silo.model.settings.SettingKeys
-import org.siloserver.silo.model.settings.SettingPresentationMetadata
+import org.siloserver.silo.model.settings.LanguageOptions as Languages
 import org.siloserver.silo.model.settings.SubtitleAppearance
 import org.siloserver.silo.model.settings.SubtitleBackgroundStylePreset
 import org.siloserver.silo.model.settings.SubtitleFontSizePreset
@@ -24,9 +24,11 @@ import java.util.Locale
 private const val subtitleLanguage = SettingKeys.PLAYBACK_SUBTITLE_LANGUAGE
 private const val subtitleMode = SettingKeys.PLAYBACK_SUBTITLE_MODE
 private const val forced = SettingKeys.PLAYBACK_SHOW_FORCED_SUBTITLES
+private const val descriptions = SettingKeys.CATALOG_METADATA_LANGUAGE
 
 internal fun language(tag: String?) = tag?.takeIf { it.isNotBlank() }?.let {
-    Locale.forLanguageTag(it).getDisplayName(Locale.ENGLISH).ifBlank { it }
+    if (Languages.isOriginalLanguage(it)) "Original language"
+    else Locale.forLanguageTag(it).getDisplayName(Locale.ENGLISH).ifBlank { it }
 } ?: "No preference"
 
 private val modes = mapOf("auto" to "Auto", "always" to "Always on", "off" to "Off")
@@ -42,27 +44,38 @@ internal fun LanguageOptions(app: SiloAppState, onBack: () -> Unit) {
         SubtitleOptions(settings) { picker = null }
         return
     }
-    val titles = mapOf(Keys.AudioLanguage to "Audio language", subtitleLanguage to "Subtitle language", subtitleMode to "Subtitles")
+    val titles = mapOf(Keys.AudioLanguage to "Audio language", subtitleLanguage to "Subtitle language",
+        subtitleMode to "Subtitles", descriptions to "Description language")
     if (key != null) {
         val choices = buildList {
             fun choose(label: String, value: JsonPrimitive?) {
                 add(TvOption(label) { settings.save(key, value); picker = null })
             }
-            if (settings.overridden(key)) choose("Use profile setting", null)
+            if (key == descriptions) choose("Use library language", null)
+            else if (settings.overridden(key)) choose("Use profile setting", null)
             if (key == subtitleMode) modes.forEach { (id, name) -> choose(name, JsonPrimitive(id)) }
             else {
-                val tags = settings.suggestions(key).ifEmpty { SettingPresentationMetadata.suggestedValues(key) }
-                tags.sortedBy(::language).forEach { choose(language(it), JsonPrimitive(it)) }
+                val tags = Languages.namedOptions(key, settings.value(key), settings.suggestions(key)).map { it.first }
+                tags.sortedBy { if (Languages.isOriginalLanguage(it)) "" else language(it) }.forEach {
+                    val current = if (it == settings.value(key)) "    ·    Selected" else ""
+                    choose(language(it) + current, JsonPrimitive(it))
+                }
             }
         }
-        TvOptionList(titles.getValue(key), choices, { picker = null })
+        TvOptionList(titles.getValue(key), choices, { picker = null },
+            if (key == descriptions) "Changes catalog descriptions for this profile on every device."
+            else "{Select} Set for this device     {Back} Cancel")
         return
     }
     val options = buildList {
         for ((id, title) in titles) {
-            if (!settings.supports(id)) continue
+            if (id == descriptions || !settings.supports(id)) continue
             val value = settings.value(id)
-            val label = if (id == subtitleMode) modes[value] ?: "Auto" else language(value)
+            val label = when {
+                id == subtitleMode -> modes[value] ?: "Auto"
+                id == Keys.AudioLanguage && value.isNullOrBlank() -> "Original language"
+                else -> language(value)
+            }
             add(TvOption("$title    ·    $label") { picker = id })
         }
         if (settings.supports(forced)) {
@@ -70,12 +83,16 @@ internal fun LanguageOptions(app: SiloAppState, onBack: () -> Unit) {
             add(TvOption("Forced subtitles    ·    ${if (show) "On" else "Off"}") { settings.save(forced, JsonPrimitive(!show)) })
         }
         if (settings.supports(Keys.SubtitleAppearance)) add(TvOption("Subtitle appearance") { picker = Keys.SubtitleAppearance })
+        if (settings.supports(descriptions)) {
+            val label = settings.value(descriptions)?.let(::language) ?: "Library language"
+            add(TvOption("Description language    ·    $label") { picker = descriptions })
+        }
         if (settings.overridden(forced)) add(TvOption("Use profile setting for forced subtitles") { settings.save(forced, null) })
         add(TvOption("Refresh from server", settings::refresh))
         add(TvOption("Back", onBack))
     }
-    TvOptionList("Audio and subtitles", options, onBack,
-        "Applies on this device when you start playback. Library and series preferences take priority.",
+    TvOptionList("Languages and subtitles", options, onBack,
+        "Playback changes apply to this device. Description language follows this profile.",
         error = settings.error, busy = settings.busy, focus = focus)
 }
 

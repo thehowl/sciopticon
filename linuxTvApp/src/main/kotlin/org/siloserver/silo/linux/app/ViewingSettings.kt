@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import org.siloserver.silo.domain.player.IntroSkipMode
+import org.siloserver.silo.domain.settings.ProfileSettingsController
 import org.siloserver.silo.model.playback.DefaultResumeRewindSeconds
 import org.siloserver.silo.model.settings.EffectiveSettingValue
 import org.siloserver.silo.model.settings.EpisodeSpoilerPrefs
@@ -28,12 +29,16 @@ import org.siloserver.silo.repository.SettingsRepository
 internal val LocalSpoilers = compositionLocalOf { EpisodeSpoilerPrefs.NONE }
 
 /** The server resolves profile/device precedence. Keep a separate local rewind time per viewer. */
-internal class ViewingSettings(private val app: SiloAppState, private val repo: SettingsRepository) {
+internal class ViewingSettings(
+    private val app: SiloAppState,
+    private val repo: SettingsRepository,
+    private val profileSettings: ProfileSettingsController,
+) {
     private val keys = listOf(
         Keys.IntroSkipMode, Keys.AutoSkipCredits, Keys.AutoPlayNext, Keys.NextUpPromptSeconds,
         Keys.AudioLanguage, SettingKeys.PLAYBACK_SUBTITLE_LANGUAGE, SettingKeys.PLAYBACK_SUBTITLE_MODE,
         SettingKeys.PLAYBACK_SHOW_FORCED_SUBTITLES, Keys.SubtitleAppearance,
-        Keys.PreferredQuality, Keys.MaxBitrateKbps,
+        Keys.PreferredQuality, Keys.MaxBitrateKbps, SettingKeys.CATALOG_METADATA_LANGUAGE,
     ) + EpisodeSpoilers.KEYS
     private var values by mutableStateOf(emptyMap<String, EffectiveSettingValue>())
     private var operation: Job? = null
@@ -132,7 +137,17 @@ internal class ViewingSettings(private val app: SiloAppState, private val repo: 
                     error = "Choose a profile to change viewing preferences."
                     return@launch
                 }
-                if (key != null) {
+                if (key == SettingKeys.CATALOG_METADATA_LANGUAGE) {
+                    // This write also invalidates cached descriptions in the old language.
+                    val result = profileSettings.setMetadataLanguage((value as? JsonPrimitive)?.contentOrNull.orEmpty())
+                    if (!isActive) return@launch
+                    if (!result.succeeded) {
+                        error = "Couldn't save the description language."
+                        return@launch
+                    }
+                    app.homeViewModel?.refresh()
+                    if (app.searchQuery.isNotBlank()) app.runSearch()
+                } else if (key != null) {
                     val result = when {
                         key in EpisodeSpoilers.KEYS && value != null -> repo.setProfileValue(key, value, owner)
                         value != null -> repo.setProfileDeviceValue(key, value, owner)
@@ -152,6 +167,7 @@ internal class ViewingSettings(private val app: SiloAppState, private val repo: 
                     app.trace("viewing-settings:count=${values.size}:intro=${intro.wireValue}:credits=$skipCredits" +
                         ":next=$nextPrompt:autoplay=$autoplay:images=${spoilers.hideImages}:overviews=${spoilers.hideOverviews}" +
                         ":resolution=$resolution:bitrate=$bitrate")
+                    app.trace("description-language:${this@ViewingSettings.value(SettingKeys.CATALOG_METADATA_LANGUAGE) ?: "library"}")
                 } else error = result.displayError("Couldn't load viewing preferences.")
             } finally {
                 if (isActive) busy = false

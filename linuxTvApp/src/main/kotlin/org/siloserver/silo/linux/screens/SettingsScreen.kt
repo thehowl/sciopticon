@@ -45,7 +45,7 @@ fun SettingsScreen(appState: SiloAppState) {
         TvOption("Experimental") { appState.navigate(AppRoute.Experimental) },
         TvOption("Accounts and servers") { appState.navigate(AppRoute.Accounts) },
         TvOption("Playback and spoilers") { viewing = true },
-        TvOption("Audio and subtitles") { languages = true },
+        TvOption("Languages and subtitles") { languages = true },
         TvOption("Sign out") { appState.signOut() },
         TvOption("Back") { appState.back() },
     )

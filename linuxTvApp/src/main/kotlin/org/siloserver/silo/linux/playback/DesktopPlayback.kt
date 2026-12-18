@@ -1,5 +1,6 @@
 package org.siloserver.silo.linux.playback
 
+import kotlinx.coroutines.withTimeoutOrNull
 import org.siloserver.silo.domain.player.MarkerTimeline
 import org.siloserver.silo.audiobook.buildAudiobookTimeline
 import org.siloserver.silo.linux.app.AppRoute
@@ -41,15 +42,17 @@ import org.siloserver.silo.model.playback.TRACK_CHANGE_V3_OPERATION
 import org.siloserver.silo.model.playback.PlaybackV3Validation
 import org.siloserver.silo.model.playback.ProgressPersistenceV3
 import org.siloserver.silo.model.playback.SubtitleFidelityPreference
-import org.siloserver.silo.model.playback.autoSubtitleLanguageKey
 import org.siloserver.silo.model.playback.isUnplayableSubtitle
 import org.siloserver.silo.model.playback.resolveAutoSubtitle
+import org.siloserver.silo.model.settings.LanguageOptions
 import org.siloserver.silo.model.settings.SettingKeys
 import org.siloserver.silo.model.playback.playbackClientFeaturesV3
 import org.siloserver.silo.model.playback.validateForMedia3
 import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.network.getOrNull
 import org.siloserver.silo.network.isSameHttpOrigin
 import org.siloserver.silo.playback.nextEpisodeAfter
+import org.siloserver.silo.playback.resolvePreferredAudioTrackOrdinal
 import org.siloserver.silo.playback.selectPlaybackVersion
 import org.siloserver.silo.repository.CatalogRepository
 import java.util.UUID
@@ -259,10 +262,27 @@ suspend fun startDesktopPlayback(
     val caps = desktopCodecCapabilities()
     val context = desktopPlaybackContext(caps)
     val audioTracks = version.audioTracks.orEmpty()
-    val language = autoSubtitleLanguageKey(settings.value(SettingKeys.PLAYBACK_AUDIO_LANGUAGE) ?: profile.language)
-    val audioIndex = if (audio != null || route.party != null || audioTracks.size < 2) null else
-        version.effectiveAudioTrackIndex?.takeIf { it in audioTracks.indices }
-            ?: audioTracks.indexOfFirst { language != null && autoSubtitleLanguageKey(it.language) == language }.takeIf { it >= 0 }
+    val selectedAudio = version.effectiveAudioTrackIndex?.takeIf { it in audioTracks.indices }
+    val audioIndex = when {
+        audio != null || route.party != null || audioTracks.size < 2 -> null
+        selectedAudio != null -> selectedAudio
+        else -> {
+            val language = settings.value(SettingKeys.PLAYBACK_AUDIO_LANGUAGE)?.takeIf { it.isNotBlank() } ?: profile.language
+            val preferred = if (language.isNullOrBlank() || LanguageOptions.isOriginalLanguage(language)) {
+                // Older servers omit the resolved ordinal. Library reads bypass the content-only cache.
+                val id = watchDetail.seriesId ?: playableId
+                val catalog = appState.catalogRepository
+                val detail = catalog.getCachedItemDetail(id, route.libraryId)
+                    ?: withTimeoutOrNull(1_500) { catalog.getItemDetail(id, route.libraryId).getOrNull() }
+                when (val original = detail?.originalLanguage?.trim()?.lowercase()) {
+                    "cn" -> "yue"
+                    "", "xx", "und", "zxx" -> null
+                    else -> original
+                }
+            } else language
+            resolvePreferredAudioTrackOrdinal(audioTracks, preferred)
+        }
+    }
     val request = PlaybackStartRequestV3(
         fileId = version.fileId,
         profileId = profile.id,

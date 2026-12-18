@@ -172,7 +172,7 @@ class SiloAppState(
     initialServerUrl: String? = System.getenv("SILO_SERVER_URL")?.trim()?.takeIf { it.isNotBlank() },
 ) {
     val preferences: org.siloserver.silo.network.DesktopPreferences = koin.get()
-    internal val viewing = ViewingSettings(this, koin.get())
+    internal val viewing = ViewingSettings(this, koin.get(), koin.get())
     internal val shuffles: org.siloserver.silo.model.feature.ShuffleFeatureStore = koin.get()
     internal val trickplay: org.siloserver.silo.playback.trickplay.TrickplayManifestSource = koin.get()
     val cleartextConsent: DesktopCleartextConsent = koin.get()

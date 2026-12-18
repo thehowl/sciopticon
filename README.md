@@ -262,11 +262,15 @@ Open **Sleep timer** during solo playback to pause after 15, 30, 45, 60
 or 90 minutes. The timer continues across episodes, shuffled titles and
 audiobook chapters. You can cancel it in the same menu or exit playback.
 
-**Settings → Audio and subtitles** sets the preferred languages, when to
+**Settings → Languages and subtitles** sets the preferred languages, when to
 show subtitles and how text subtitles look. Changes apply when playback
 starts. A preference saved for a specific series or library takes priority.
+Choose **Original language** to follow each title's audio language. If the
+language is unknown or unavailable, playback uses the file's default track.
 Subtitle position requires mpv. Image subtitles, burned-in captions and
 tracks with their own styling may keep their original appearance.
+**Description language** sets the catalog language for this profile across
+devices. **Use library language** restores the library default.
 
 Hold a seek control to see a thumbnail above the timeline when Silo has
 generated previews for that file. If a thumbnail is missing, the time
