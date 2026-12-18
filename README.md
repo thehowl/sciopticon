@@ -2,7 +2,9 @@
 
 A native [Silo](https://github.com/Silo-Server) client for Steam Deck Gaming Mode and x86-64 Linux. The download includes Java, mpv and its codecs.
 
-<img src="https://zxq.co/api/v1/repos/howl/sciopticon/raw/linuxTvApp/assets/capsule.png" alt="Sciopticon for Silo" width="460">
+<video controls width="800" src="https://drop.howl.moe/bd13a2423d-sciopticon-demo.mp4?v=1" aria-label="Browse a series, play an episode, skip ahead and explore On Deck in Sciopticon"></video>
+
+[Watch the 28-second demo (silent MP4)](https://drop.howl.moe/bd13a2423d-sciopticon-demo.mp4?v=1)
 
 ## Installation
 
@@ -85,3 +87,5 @@ Find the archive, SHA-256 checksum and `latest.json` in `linuxTvApp/build/distri
 ## License and attribution
 
 Sciopticon is an independent fork of [Silo Android](https://github.com/Silo-Server/silo-android), licensed under [AGPL-3.0-or-later](LICENSE). Silo is a trademark of Silo Media L.L.C. See the [trademark policy](TRADEMARK.md) and [third-party notices](THIRD_PARTY_NOTICES.md). The Steam artwork and installer come from the original Sciopticon project.
+
+The demo uses a sample library with footage and images from [NASA](https://images.nasa.gov/), NASA/JPL-Caltech/University of Arizona and NASA/JPL/Space Science Institute.
