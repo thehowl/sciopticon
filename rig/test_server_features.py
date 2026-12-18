@@ -526,6 +526,17 @@ def subtitles():
     wait_screen(.7)
 
 
+def check_audio_start(root, jar):
+    jdk = os.environ.get("SCIOPTICON_JDK") or os.environ.get("JAVA_HOME")
+    java = str(Path(jdk) / "bin/java") if jdk else "java"
+    binary = os.environ.get("SCIOPTICON_RIG_BINARY")
+    packaged = ["-Djpackage.app-path=" + binary] if binary else []
+    subprocess.run([java, "-Xmx128m", *packaged, "-cp", jar, rig.DIR / "CheckAudioStart.java",
+                    next(root.rglob("02.mp3"))], env=dict(os.environ, SCIOPTICON_MUTE_AUDIO="1"),
+                   check=True, timeout=30)
+    print("PASS fractional chapter start reaches the next file paused in mpv")
+
+
 def audiobook():
     actions("Up Right Select")
     wait_log("library-loaded:Audio:")
@@ -698,6 +709,8 @@ if __name__ == "__main__":
         rig.DATA = Path(folder) / "app"
         root = Path(folder).resolve() / "media"
         media(root)
+        if os.environ.get("SCIOPTICON_VIDEO_BACKEND") == "mpv":
+            check_audio_start(root, jar)
         with server(root) as origin:
             try:
                 profile_headers = setup(origin)

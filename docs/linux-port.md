@@ -241,6 +241,12 @@ Added desktop platform actuals/sources:
     and offers chapters, speed, encrypted local bookmarks and a sleep timer.
     The timeline marks chapter boundaries across all parts. **Chapters**
     opens on the current chapter and keeps it marked while browsing.
+    With **Chapters** highlighted in **Listening**, move right to skip to the
+    next chapter. Moving left in the first three seconds goes back one chapter.
+    After that, it restarts the current chapter. Both shortcuts work across files.
+    Selecting a bookmark jumps straight to it. Removing a bookmark from its
+    options requires confirmation. Reopening the sleep timer shows the time
+    remaining, even while playback is paused.
     When a description is available, **Listening → About this book** shows
     the full text and credits without leaving the player.
     The saved narration speed is local to the viewer. Tap intervals follow

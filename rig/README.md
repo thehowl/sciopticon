@@ -189,9 +189,12 @@ On a paused movie, the suite measures preview acceleration, one seek per
 release and the next tap.
 It times a two-hour seek from beginning to end. It also checks author,
 narrator and series prefix filters, audiobook completion, the book description
-during playback, chapters, bookmarks, speed and whole-book resume. The test server
-inherits the driver's CPU affinity and has a one-core CPU quota. The database
-and generated media are discarded when the test ends.
+during playback, narration speed and whole-book resume. It changes and cancels
+a running sleep timer, jumps between files by chapter and bookmark, and checks
+that cancelling removal leaves the bookmark selected. The mpv run also opens
+a chapter whose start falls between two milliseconds at a file boundary.
+The test server inherits the driver's CPU affinity and has a one-core CPU quota.
+The database and generated media are discarded when the test ends.
 
 The search suite uses a disposable Silo with synthetic translation and
 Requests responses. It delays people results while checking titles, reverses
