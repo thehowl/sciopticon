@@ -50,7 +50,7 @@ internal fun episodeCards(
     unfolded: Set<String>,
 ): List<EpisodeRailEntry> {
     val state by controller.state.collectAsState()
-    val missing = state.unavailable[season.contentId].orEmpty()
+    val missing = state.unavailable[season.contentId].orEmpty().filter { it.seasonNumber == season.seasonNumber }
     var today by remember { mutableStateOf(LocalDate.now()) }
     LaunchedEffect(season.contentId, today) {
         controller.load(season.contentId)
@@ -80,7 +80,7 @@ internal fun UnavailableCard(entry: EpisodeRailEntry, season: Season, poster: St
         val image = EpisodeGaps.artwork(gap.episode, GapImage(season.posterUrl, null), GapImage(poster, null),
             LocalSpoilers.current.hidesImage(unwatched = true))
         BackdropCard(
-            title = "E${gap.episodeNumber} · ${gap.episode.title.orEmpty().ifBlank { "Episode" }}",
+            title = "S${entry.seasonNumber} E${gap.episodeNumber} · ${gap.episode.title.orEmpty().ifBlank { "Episode" }}",
             imageUrl = image?.url, focused = focused, width = 246.dp, fallbackLabel = "",
             unavailable = if (gap.kind == EpisodeGapKind.Upcoming) "Upcoming" else "Missing",
             caption = gap.airing(), onClick = open,
@@ -93,12 +93,12 @@ internal fun UnavailableCard(entry: EpisodeRailEntry, season: Season, poster: St
         else -> return
     }
     val label = if (entry is EpisodeRailEntry.Stack) "Show ${run.gaps.size} missing episodes" else "Collapse missing episodes"
-    BackdropCard("E${run.first.episodeNumber}–E${run.last.episodeNumber}", null, focused,
+    BackdropCard("S${entry.seasonNumber} E${run.first.episodeNumber}–E${run.last.episodeNumber}", null, focused,
         width = 246.dp, fallbackLabel = label, onClick = open)
 }
 
 @Composable
-internal fun UnavailableOptions(controller: EpisodeGapsController, gap: EpisodeGap, back: () -> Unit) {
+internal fun UnavailableOptions(controller: EpisodeGapsController, gap: EpisodeGap, seasonId: String, back: () -> Unit) {
     val state by controller.state.collectAsState()
     val episode = gap.episode
     val season = episode.seasonNumber
@@ -114,7 +114,9 @@ internal fun UnavailableOptions(controller: EpisodeGapsController, gap: EpisodeG
     val options = buildList {
         add(TvOption("Back", back))
         when (offer) {
-            GapRequestState.Requestable -> add(TvOption("Request season $season") { controller.request(season) })
+            GapRequestState.Requestable -> if ((state.seasonRequests[season]?.request?.catalogSeasonId ?: seasonId) == seasonId) {
+                add(TvOption("Request season $season") { controller.request(season) })
+            }
             GapRequestState.NotifyMe -> add(TvOption("Notify me when available") { controller.toggleFollow(season) })
             GapRequestState.Notifying -> add(TvOption("Stop notifications") { controller.toggleFollow(season) })
             else -> Unit

@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -109,9 +110,9 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     var seasons by remember { mutableStateOf<List<Season>>(emptyList()) }
     var seasonsError by remember { mutableStateOf<String?>(null) }
     var seasonIndex by remember { mutableStateOf(0) }
-    var episodes by remember { mutableStateOf<List<EpisodeListItem>>(emptyList()) }
-    var episodesLoading by remember { mutableStateOf(false) }
-    var episodesError by remember { mutableStateOf<String?>(null) }
+    val pages = remember(reload) { mutableStateMapOf<Int, List<EpisodeListItem>>() }
+    val failures = remember(reload) { mutableStateMapOf<Int, String>() }
+    var landAtEnd by remember { mutableStateOf(false) }
     var restoreEpisode by remember { mutableStateOf(route.returnEpisode) }
     var zone by remember { mutableStateOf(DetailZone.Actions) }
     var castIndex by remember { mutableStateOf(0) }
@@ -193,28 +194,42 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         }
     }
 
-    LaunchedEffect(selectedSeasonNumber, reload) {
-        val season = selectedSeasonNumber ?: return@LaunchedEffect
-        episodesLoading = true
-        episodesError = null
-        val result = appState.catalogRepository.getEpisodes(contentId, season, libraryId)
-        if (result is ApiResult.Success) {
-            episodes = result.data.episodes
-            val restore = restoreEpisode?.takeIf { it.season == season }
-            val rowId = EpisodeRange.rowIdFor(episodes, restore?.contentId)
-            val index = episodes.indexOfFirst { it.contentId == rowId }
-            if (index >= 0) {
-                if (zone != DetailZone.Cast) zone = DetailZone.Episodes
-                episodeKey = rowId
-                choseEpisode = true
+    // Keep adjacent pages while browsing the rail. A pending neighbour becomes
+    // the selected page without restarting its read or exposing the old cards.
+    val neighbours = seasons.slice((seasonIndex - 1).coerceAtLeast(0)..(seasonIndex + 1).coerceAtMost(seasons.lastIndex))
+    val window = if (zone == DetailZone.Episodes) neighbours else listOfNotNull(seasons.getOrNull(seasonIndex))
+    LaunchedEffect(neighbours, reload) {
+        val keep = neighbours.map { it.seasonNumber }
+        pages.keys.retainAll(keep)
+        failures.keys.retainAll(keep)
+    }
+    for (page in window) key(page.seasonNumber) {
+        LaunchedEffect(reload) {
+            val number = page.seasonNumber
+            if (number in pages || number in failures) return@LaunchedEffect
+            val result = appState.catalogRepository.getEpisodes(contentId, number, libraryId)
+            if (result is ApiResult.Success) {
+                pages[number] = result.data.episodes.filter { it.seasonNumber == number }
+            } else {
+                failures[number] = result.displayError("Couldn't load episodes.")
             }
-            restoreEpisode = null
-            appState.trace("episodes-loaded:season=$season:count=${episodes.size}")
-        } else {
-            episodes = emptyList()
-            episodesError = result.displayError("Couldn't load episodes.")
         }
-        episodesLoading = false
+    }
+    val page = selectedSeasonNumber?.let { pages[it] }
+    val episodes = page.orEmpty()
+    val episodesError = selectedSeasonNumber?.let { failures[it] }
+    val episodesLoading = selectedSeasonNumber != null && page == null && episodesError == null
+    LaunchedEffect(selectedSeasonNumber, page != null, reload) {
+        if (page == null) return@LaunchedEffect
+        val restore = restoreEpisode?.takeIf { it.season == selectedSeasonNumber }
+        val rowId = EpisodeRange.rowIdFor(episodes, restore?.contentId)
+        if (episodes.any { it.contentId == rowId }) {
+            if (zone != DetailZone.Cast) zone = DetailZone.Episodes
+            episodeKey = rowId
+            choseEpisode = true
+        }
+        restoreEpisode = null
+        appState.trace("episodes-loaded:season=$selectedSeasonNumber:count=${episodes.size}")
     }
 
     val item = detail
@@ -237,7 +252,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         } else target
     }
     val season = seasons.getOrNull(seasonIndex)
-    fun visibleEpisodeLanguage() = episodes.filterNot { spoilers.hidesOverview(EpisodeSpoilers.isUnwatched(it.userData)) }
+    fun visibleEpisodeLanguage(rows: List<EpisodeListItem> = episodes) = rows.filterNot { spoilers.hidesOverview(EpisodeSpoilers.isUnwatched(it.userData)) }
         .pendingEpisodeTranslationLanguage()
     val episodeTranslation = translationOption(appState, season?.contentId, visibleEpisodeLanguage(),
         "Translate episode descriptions") { owner, target ->
@@ -245,17 +260,25 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         val result = appState.catalogRepository.getEpisodes(contentId, number, libraryId, fresh = true)
         if (result is ApiResult.Success && appState.translations.isCurrent(owner) && seasons.getOrNull(seasonIndex) == season) {
             val fresh = result.data.episodes.associateBy { it.contentId }
-            episodes = episodes.map { row -> fresh[row.contentId]?.let(row::withTranslatedDescription) ?: row }
-            visibleEpisodeLanguage()
+            val updated = episodes.map { row -> fresh[row.contentId]?.let(row::withTranslatedDescription) ?: row }
+            pages[number] = updated
+            visibleEpisodeLanguage(updated)
         } else target
     }
     val isSeries = item?.type == "series"
     val gaps = if (season != null) rememberGapController(appState, libraryId) else null
-    var unfolded by remember(season?.contentId) { mutableStateOf(emptySet<String>()) }
-    val cards = if (season != null && gaps != null && !episodesLoading && episodesError == null) {
-        episodeCards(gaps, season, episodes, unfolded)
-    } else emptyList()
-    val episodeIndex = cards.indexOfFirst { it.key == episodeKey }.coerceAtLeast(0)
+    var unfolded by remember { mutableStateOf(emptySet<String>()) }
+    val rail = mutableListOf<EpisodeRailEntry>()
+    if (gaps != null && page != null) {
+        for (part in window) key(part.contentId) {
+            val loaded = pages[part.seasonNumber]
+            if (loaded != null) rail += episodeCards(gaps, part, loaded, unfolded)
+        }
+    }
+    val cards = if (rail.any { it.seasonNumber == selectedSeasonNumber }) rail.distinctBy { it.key } else emptyList()
+    val episodeIndex = cards.indexOfFirst { it.key == episodeKey && it.seasonNumber == selectedSeasonNumber }
+        .takeIf { it >= 0 } ?: if (landAtEnd) cards.indexOfLast { it.seasonNumber == selectedSeasonNumber }
+        else cards.indexOfFirst { it.seasonNumber == selectedSeasonNumber }
     val card = cards.getOrNull(episodeIndex)
     val currentEpisode = (card as? EpisodeRailEntry.Episode)?.episode
     val target = currentEpisode?.takeIf { choseEpisode } ?: episodes.playTarget()
@@ -316,11 +339,8 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             if (episodesError != null) reload++
             return
         }
-        // Never allow a fast Down + A to play the previous season's episode.
         restoreEpisode = null
-        episodes = emptyList()
-        episodesError = null
-        episodesLoading = true
+        landAtEnd = false
         seasonIndex = index
         choseEpisode = false
         actionIndex = 0
@@ -408,11 +428,30 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     }
 
     var showGap by remember(season?.contentId) { mutableStateOf(false) }
+    fun focusEpisode(entry: EpisodeRailEntry) {
+        val index = seasons.indexOfFirst { it.seasonNumber == entry.seasonNumber }
+        if (index < 0) return
+        seasonIndex = index
+        choseEpisode = true
+        landAtEnd = false
+        episodeKey = entry.key
+    }
+    fun moveEpisode(direction: Int) {
+        if (card == null) return
+        val next = cards.getOrNull(episodeIndex + direction)
+        if (next != null) {
+            focusEpisode(next)
+        } else if (seasonIndex + direction in seasons.indices) {
+            // A held direction must wait for this page before going any further.
+            seasonIndex += direction
+            episodeKey = null
+            landAtEnd = direction < 0
+        }
+    }
     fun selectEpisode(index: Int) {
         val entry = cards.getOrNull(index) ?: return
         zone = DetailZone.Episodes
-        choseEpisode = true
-        episodeKey = entry.key
+        focusEpisode(entry)
         when (entry) {
             is EpisodeRailEntry.Episode -> play(entry.episode, entry.episode.userData.resumeSeconds())
             is EpisodeRailEntry.Gap -> showGap = true
@@ -435,8 +474,8 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         }
     }
 
-    if (showGap && gaps != null && card is EpisodeRailEntry.Gap) {
-        UnavailableOptions(gaps, card.gap) {
+    if (showGap && gaps != null && card is EpisodeRailEntry.Gap && season != null) {
+        UnavailableOptions(gaps, card.gap, season.contentId) {
             gaps.dismissRequestError()
             showGap = false
         }
@@ -450,8 +489,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     }
     val selected = options?.let { old -> episodes.find { it.contentId == old.contentId } ?: old }
     if (selected != null) {
-        EpisodeOptions(appState, selected, libraryId, episodeTranslation, onSaved = { updated ->
-            episodes = episodes.map { if (it.contentId == updated.contentId) updated else it }
+        EpisodeOptions(appState, selected, libraryId, episodeTranslation, onSaved = {
             options = null
             reload++
         }, onBack = { options = null })
@@ -513,8 +551,8 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 else -> Unit
             }
             DetailZone.Episodes -> when (action) {
-                TvAction.Left -> cards.getOrNull(episodeIndex - 1)?.let { episodeKey = it.key }
-                TvAction.Right -> cards.getOrNull(episodeIndex + 1)?.let { episodeKey = it.key }
+                TvAction.Left -> moveEpisode(-1)
+                TvAction.Right -> moveEpisode(1)
                 TvAction.Up -> zone = DetailZone.Seasons
                 TvAction.Options -> if (card is EpisodeRailEntry.Gap) showGap = true else currentEpisode?.let { episode ->
                     options = episode
@@ -584,7 +622,7 @@ private fun EpisodeOptions(
     episode: EpisodeListItem,
     libraryId: Int?,
     translation: TvOption?,
-    onSaved: (EpisodeListItem) -> Unit,
+    onSaved: () -> Unit,
     onBack: () -> Unit,
 ) {
     val data = episode.userData ?: LeafItemUserData()
@@ -632,8 +670,7 @@ private fun EpisodeOptions(
             val result = appState.mediaActions.setWatched(episode.contentId, watched)
             saving = false
             if (result is ApiResult.Success) {
-                val updated = data.copy(played = watched, isInProgress = false, positionSeconds = null)
-                onSaved(episode.copy(userData = updated))
+                onSaved()
                 appState.trace("episode-updated:season=${episode.seasonNumber}:episode=${episode.episodeNumber}:watched=$watched")
             } else {
                 error = result.displayError("Couldn't update this episode.")
@@ -765,6 +802,7 @@ private fun DetailHero(
                 PromptText(
                     when {
                         zone == DetailZone.Episodes -> when (cards.getOrNull(episodeIndex)) {
+                            null -> "{Up} Seasons      {Back} Back"
                             is EpisodeRailEntry.Stack -> "{Select} Expand      {Back} Back"
                             is EpisodeRailEntry.Fold -> "{Select} Collapse      {Back} Back"
                             is EpisodeRailEntry.Gap -> "{Select} Availability      {Back} Back"
@@ -911,7 +949,7 @@ private fun DetailHero(
                             Text("Loading episodes…", color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
                         }
                         episodesError != null -> {
-                            Text(episodesError, color = TvColors.Error, style = MaterialTheme.typography.bodyMedium)
+                            PromptText("$episodesError    {Select} Retry", color = TvColors.Error, style = MaterialTheme.typography.bodyMedium)
                         }
                         cards.isNotEmpty() -> {
                             LazyRow(
@@ -922,11 +960,13 @@ private fun DetailHero(
                                 itemsIndexed(cards, key = { _, entry -> entry.key }) { index, entry ->
                                     val focused = zone == DetailZone.Episodes && episodeIndex == index
                                     if (entry !is EpisodeRailEntry.Episode) {
-                                        UnavailableCard(entry, seasons[seasonIndex], item.posterUrl, focused) { onSelectEpisode(index) }
+                                        val owner = seasons.first { it.seasonNumber == entry.seasonNumber }
+                                        UnavailableCard(entry, owner, item.posterUrl, focused) { onSelectEpisode(index) }
                                         return@itemsIndexed
                                     }
                                     val episode = entry.episode
-                                    val episodeTitle = "${episode.code()} · ${episode.title ?: "Episode"}"
+                                    val prefix = if (seasons.size > 1) "S${episode.seasonNumber} " else ""
+                                    val episodeTitle = "$prefix${episode.code()} · ${episode.title ?: "Episode"}"
                                     val progress = episode.userData?.let { data ->
                                         val position = data.positionSeconds ?: return@let null
                                         val duration = data.durationSeconds ?: return@let null
@@ -949,6 +989,7 @@ private fun DetailHero(
                                 }
                             }
                         }
+                        else -> Text("No episodes in this season.", color = TvColors.SecondaryText)
                     }
                 }
             }

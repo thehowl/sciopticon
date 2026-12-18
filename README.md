@@ -272,9 +272,10 @@ either way. Choose **Use profile subtitle timing** under **Languages and
 subtitles** to remove this override. Server sync and resets affect everyone
 using that file.
 
-Press **A** on an episode in **Continue Watching** to open the full series
-with that episode selected. Press **X** on Home to play it directly.
-On series detail, choose a season and press Down to select an episode.
+Select an episode in **Continue Watching** to open the full series with
+that episode selected. The play shortcut on Home starts it directly.
+Browse past the first or last episode to move between seasons, or use
+the season row to jump directly to a different season.
 On compatible servers, the season also shows missing and upcoming
 episodes with their air dates. Select a group of missing episodes to
 expand or collapse it. Open an individual missing episode to see if you
