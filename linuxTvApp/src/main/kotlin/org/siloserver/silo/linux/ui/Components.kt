@@ -299,6 +299,7 @@ fun BackdropCard(
     progress: Float? = null,
     watched: Boolean = false,
     overlays: OverlayData? = null,
+    unavailable: String? = null,
     width: Dp = 276.dp * LocalCards.current.posterSize.posterScale,
     fallbackLabel: String = title,
     onClick: () -> Unit = {},
@@ -327,6 +328,11 @@ fun BackdropCard(
                 ),
         ) {
             RemoteImage(url = imageUrl, modifier = Modifier.fillMaxSize(), fallbackLabel = fallbackLabel)
+            if (unavailable != null) {
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .52f)), contentAlignment = Alignment.Center) {
+                    Text(unavailable, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                }
+            }
             CardOverlays(overlays, variant = CardOverlayVariant.Wide, bottomInset = 10.dp,
                 hasProgressBar = progress != null && progress > 0f)
             if (watched) {

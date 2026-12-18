@@ -154,6 +154,9 @@ fun UiText.toDisplayString(): String = when (this) {
     is UiText.Key -> when (key) {
         SharedString.NetworkError, SharedString.NetworkErrorPleaseCheck, SharedString.NetworkErrorDetail -> "Network error. Check your connection."
         SharedString.RequestTimeout -> "The server took too long to respond."
+        SharedString.RequestUnconfirmedSubmit -> "Couldn't confirm the request. Check its status before trying again."
+        SharedString.RequestSubmitFailed -> "Couldn't send the request."
+        SharedString.RequestFollowFailed -> "Couldn't update request notifications."
         SharedString.HomeSignedOut -> "You are signed out."
         SharedString.HomeLoadFailed -> "Couldn't load Home."
         SharedString.ExtraTrailer -> "Trailer"

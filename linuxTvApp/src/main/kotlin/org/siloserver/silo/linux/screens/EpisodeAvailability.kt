@@ -1,0 +1,127 @@
+package org.siloserver.silo.linux.screens
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import org.siloserver.silo.linux.app.LocalSpoilers
+import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.app.toDisplayString
+import org.siloserver.silo.linux.ui.BackdropCard
+import org.siloserver.silo.linux.ui.TvOption
+import org.siloserver.silo.linux.ui.TvOptionList
+import org.siloserver.silo.model.catalog.EpisodeGap
+import org.siloserver.silo.model.catalog.EpisodeGapKind
+import org.siloserver.silo.model.catalog.EpisodeGaps
+import org.siloserver.silo.model.catalog.EpisodeListItem
+import org.siloserver.silo.model.catalog.EpisodeRailEntry
+import org.siloserver.silo.model.catalog.EpisodeRange
+import org.siloserver.silo.model.catalog.GapImage
+import org.siloserver.silo.model.catalog.Season
+import org.siloserver.silo.viewmodel.EpisodeGapsController
+import org.siloserver.silo.viewmodel.GapRequestState
+import java.time.Duration
+import java.time.LocalDate
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@Composable
+internal fun rememberGapController(app: SiloAppState, libraryId: Int?): EpisodeGapsController {
+    val scope = rememberCoroutineScope()
+    return remember(app, libraryId) {
+        EpisodeGapsController(app.catalogRepository, app.requests, app.requestsFeature, scope, libraryId) {
+            LocalDate.now().toString()
+        }
+    }
+}
+
+@Composable
+internal fun episodeCards(
+    controller: EpisodeGapsController,
+    season: Season,
+    episodes: List<EpisodeListItem>,
+    unfolded: Set<String>,
+): List<EpisodeRailEntry> {
+    val state by controller.state.collectAsState()
+    val missing = state.unavailable[season.contentId].orEmpty()
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    LaunchedEffect(season.contentId, today) {
+        controller.load(season.contentId)
+        val now = ZonedDateTime.now()
+        delay(Duration.between(now, today.plusDays(1).atStartOfDay(now.zone)).toMillis() + 1)
+        today = LocalDate.now()
+    }
+    return remember(episodes, missing, today, unfolded) {
+        EpisodeGaps.rail(episodes, missing, today.toString(), unfolded)
+    }
+}
+
+internal fun EpisodeListItem.code() = "E$episodeNumber" + EpisodeRange.end(this)?.let { "–E$it" }.orEmpty()
+
+private val dateFormat = DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.ENGLISH)
+
+private fun EpisodeGap.airing(): String {
+    val date = episode.airDate.orEmpty().take(10)
+    val label = runCatching { LocalDate.parse(date).format(dateFormat) }.getOrDefault(date)
+    return if (kind == EpisodeGapKind.Upcoming) "Airs $label" else "Aired $label"
+}
+
+@Composable
+internal fun UnavailableCard(entry: EpisodeRailEntry, season: Season, poster: String?, focused: Boolean, open: () -> Unit) {
+    val gap = (entry as? EpisodeRailEntry.Gap)?.gap
+    if (gap != null) {
+        val image = EpisodeGaps.artwork(gap.episode, GapImage(season.posterUrl, null), GapImage(poster, null),
+            LocalSpoilers.current.hidesImage(unwatched = true))
+        BackdropCard(
+            title = "E${gap.episodeNumber} · ${gap.episode.title.orEmpty().ifBlank { "Episode" }}",
+            imageUrl = image?.url, focused = focused, width = 246.dp, fallbackLabel = "",
+            unavailable = if (gap.kind == EpisodeGapKind.Upcoming) "Upcoming" else "Missing",
+            caption = gap.airing(), onClick = open,
+        )
+        return
+    }
+    val run = when (entry) {
+        is EpisodeRailEntry.Stack -> entry.run
+        is EpisodeRailEntry.Fold -> entry.run
+        else -> return
+    }
+    val label = if (entry is EpisodeRailEntry.Stack) "Show ${run.gaps.size} missing episodes" else "Collapse missing episodes"
+    BackdropCard("E${run.first.episodeNumber}–E${run.last.episodeNumber}", null, focused,
+        width = 246.dp, fallbackLabel = label, onClick = open)
+}
+
+@Composable
+internal fun UnavailableOptions(controller: EpisodeGapsController, gap: EpisodeGap, back: () -> Unit) {
+    val state by controller.state.collectAsState()
+    val episode = gap.episode
+    val season = episode.seasonNumber
+    val offer = if (gap.kind == EpisodeGapKind.Missing) state.requestState(season) else GapRequestState.None
+    val status = when (offer) {
+        GapRequestState.Requested -> "Season $season requested"
+        GapRequestState.Pending -> "Checking the season request"
+        GapRequestState.Notifying -> "Notifications on for season $season"
+        else -> if (gap.kind == EpisodeGapKind.Upcoming) "Upcoming" else "Missing from this library"
+    }
+    val spoilers = LocalSpoilers.current
+    val info = episode.overview?.takeUnless { spoilers.hidesOverview(true) || it.isBlank() }
+    val options = buildList {
+        add(TvOption("Back", back))
+        when (offer) {
+            GapRequestState.Requestable -> add(TvOption("Request season $season") { controller.request(season) })
+            GapRequestState.NotifyMe -> add(TvOption("Notify me when available") { controller.toggleFollow(season) })
+            GapRequestState.Notifying -> add(TvOption("Stop notifications") { controller.toggleFollow(season) })
+            else -> Unit
+        }
+    }
+    TvOptionList("S$season · E${gap.episodeNumber}   ${episode.title.orEmpty()}", options, back,
+        hint = listOfNotNull("$status   ·   ${gap.airing()}", info?.markTranslation(episode.machineTranslatedFields)).joinToString("\n\n"),
+        error = state.requestError?.text?.toDisplayString(),
+        busy = state.requestingSeason != null || state.followPending, busyLabel = "Updating request…")
+}

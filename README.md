@@ -273,6 +273,12 @@ using that file.
 Press **A** on an episode in **Continue Watching** to open the full series
 with that episode selected. Press **X** on Home to play it directly.
 On series detail, choose a season and press Down to select an episode.
+On compatible servers, the season also shows missing and upcoming
+episodes with their air dates. Select a group of missing episodes to
+expand or collapse it. Open an individual missing episode to see if you
+can request the season or follow an existing request. A video containing
+several episodes shows their range and lists separate descriptions in
+episode options when available.
 A **✓ Watched** badge marks episodes you've seen. Press **Y** on an episode
 and choose **Mark watched** or **Mark unwatched** for your profile. Both
 clear that episode's resume point.

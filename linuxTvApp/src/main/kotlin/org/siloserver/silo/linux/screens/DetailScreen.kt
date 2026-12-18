@@ -74,6 +74,7 @@ import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.CastMember
 import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.EpisodeRange
+import org.siloserver.silo.model.catalog.EpisodeRailEntry
 import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.catalog.titleRatings
 import org.siloserver.silo.model.catalog.LeafItemUserData
@@ -115,7 +116,8 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     var zone by remember { mutableStateOf(DetailZone.Actions) }
     var castIndex by remember { mutableStateOf(0) }
     var actionIndex by remember { mutableStateOf(0) }
-    var episodeIndex by remember { mutableStateOf(0) }
+    // Missing episodes load separately. Preserve the focused card when earlier ones arrive.
+    var episodeKey by remember { mutableStateOf<String?>(null) }
     var choseEpisode by remember { mutableStateOf(false) }
     val episodeRowState = rememberLazyListState()
     val selectedSeasonNumber = seasons.getOrNull(seasonIndex)?.seasonNumber
@@ -203,7 +205,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             val index = episodes.indexOfFirst { it.contentId == rowId }
             if (index >= 0) {
                 if (zone != DetailZone.Cast) zone = DetailZone.Episodes
-                episodeIndex = index
+                episodeKey = rowId
                 choseEpisode = true
             }
             restoreEpisode = null
@@ -248,7 +250,15 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         } else target
     }
     val isSeries = item?.type == "series"
-    val target = if (choseEpisode) episodes.getOrNull(episodeIndex) else episodes.playTarget()
+    val gaps = if (season != null) rememberGapController(appState, libraryId) else null
+    var unfolded by remember(season?.contentId) { mutableStateOf(emptySet<String>()) }
+    val cards = if (season != null && gaps != null && !episodesLoading && episodesError == null) {
+        episodeCards(gaps, season, episodes, unfolded)
+    } else emptyList()
+    val episodeIndex = cards.indexOfFirst { it.key == episodeKey }.coerceAtLeast(0)
+    val card = cards.getOrNull(episodeIndex)
+    val currentEpisode = (card as? EpisodeRailEntry.Episode)?.episode
+    val target = currentEpisode?.takeIf { choseEpisode } ?: episodes.playTarget()
     val resume = (if (isSeries) target?.userData else item?.userData).resumeSeconds()
     val hasOptions = isSeries || item?.type == "movie" || item?.type == "episode"
     var titleOptions by remember { mutableStateOf(false) }
@@ -292,7 +302,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     val partyItem = if (appState.parties.available && item != null) {
         when {
             isSeries && target != null -> WatchPartyItem(target.contentId, "episode",
-                "${item.title}  S${target.seasonNumber} · E${target.episodeNumber}", libraryId = libraryId)
+                "${item.title}  S${target.seasonNumber} · ${target.code()}", libraryId = libraryId)
             item.type == "movie" || item.type == "episode" ->
                 WatchPartyItem(item.contentId, item.type, item.title, libraryId = libraryId)
             else -> null
@@ -314,7 +324,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         seasonIndex = index
         choseEpisode = false
         actionIndex = 0
-        episodeIndex = 0
+        episodeKey = null
     }
 
     fun play(episode: EpisodeListItem?, start: Double) {
@@ -328,7 +338,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     }
 
     val retry = seasonsError != null || episodesError != null
-    val episodeLabel = target?.let { " S${it.seasonNumber} · E${it.episodeNumber}" }.orEmpty()
+    val episodeLabel = target?.let { " S${it.seasonNumber} · ${it.code()}" }.orEmpty()
     val playLabel = when {
         retry -> "Try again"
         isSeries && target == null -> if (episodesLoading || seasons.isEmpty()) "Loading…" else "No episodes"
@@ -397,19 +407,41 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         appState.navigate(Shelf.Person(id, member.name))
     }
 
+    var showGap by remember(season?.contentId) { mutableStateOf(false) }
     fun selectEpisode(index: Int) {
-        val episode = episodes.getOrNull(index) ?: return
-        play(episode, episode.userData.resumeSeconds())
-    }
-
-    LaunchedEffect(zone, episodeIndex, episodes) {
-        if (zone == DetailZone.Episodes && episodes.isNotEmpty()) {
-            val focused = episodes.getOrNull(episodeIndex) ?: return@LaunchedEffect
-            episodeRowState.animateScrollToItem((episodeIndex - 1).coerceAtLeast(0))
-            appState.trace("episode-focus:season=${focused.seasonNumber}:episode=${focused.episodeNumber}:watched=${focused.userData?.played == true}")
+        val entry = cards.getOrNull(index) ?: return
+        zone = DetailZone.Episodes
+        choseEpisode = true
+        episodeKey = entry.key
+        when (entry) {
+            is EpisodeRailEntry.Episode -> play(entry.episode, entry.episode.userData.resumeSeconds())
+            is EpisodeRailEntry.Gap -> showGap = true
+            is EpisodeRailEntry.Stack -> unfolded += entry.key
+            is EpisodeRailEntry.Fold -> {
+                episodeKey = entry.run.key
+                unfolded -= entry.run.key
+            }
         }
     }
 
+    LaunchedEffect(zone, episodeIndex, card) {
+        if (zone == DetailZone.Episodes && card != null) {
+            episodeKey = card.key
+            if (card !is EpisodeRailEntry.Episode && season != null) gaps?.load(season.contentId)
+            episodeRowState.animateScrollToItem((episodeIndex - 1).coerceAtLeast(0))
+            if (currentEpisode != null) {
+                appState.trace("episode-focus:season=${currentEpisode.seasonNumber}:episode=${currentEpisode.episodeNumber}:watched=${currentEpisode.userData?.played == true}")
+            } else appState.trace("episode-unavailable:${card::class.simpleName}:index=$episodeIndex")
+        }
+    }
+
+    if (showGap && gaps != null && card is EpisodeRailEntry.Gap) {
+        UnavailableOptions(gaps, card.gap) {
+            gaps.dismissRequestError()
+            showGap = false
+        }
+        return
+    }
     var options by remember { mutableStateOf<EpisodeListItem?>(null) }
     if (titleOptions && item != null) {
         TitleOptions(appState, item, libraryId, season, episodes, related, similar, translation,
@@ -471,8 +503,9 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 TvAction.Up -> zone = if (cast.isEmpty()) DetailZone.Actions else DetailZone.Cast
                 TvAction.Down, TvAction.Select -> when {
                     episodesError != null -> reload++
-                    episodes.isNotEmpty() || episodesLoading -> {
+                    cards.isNotEmpty() || episodesLoading -> {
                         choseEpisode = true
+                        episodeKey = card?.key
                         zone = DetailZone.Episodes
                     }
                 }
@@ -480,14 +513,15 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 else -> Unit
             }
             DetailZone.Episodes -> when (action) {
-                TvAction.Left -> episodeIndex = (episodeIndex - 1).coerceAtLeast(0)
-                TvAction.Right -> episodeIndex = (episodeIndex + 1).coerceAtMost(episodes.lastIndex.coerceAtLeast(0))
+                TvAction.Left -> cards.getOrNull(episodeIndex - 1)?.let { episodeKey = it.key }
+                TvAction.Right -> cards.getOrNull(episodeIndex + 1)?.let { episodeKey = it.key }
                 TvAction.Up -> zone = DetailZone.Seasons
-                TvAction.Options -> episodes.getOrNull(episodeIndex)?.let { episode ->
+                TvAction.Options -> if (card is EpisodeRailEntry.Gap) showGap = true else currentEpisode?.let { episode ->
                     options = episode
                     appState.trace("episode-options:season=${episode.seasonNumber}:episode=${episode.episodeNumber}")
                 }
-                TvAction.Select, TvAction.PlayPause -> if (episodesError != null) reload++ else selectEpisode(episodeIndex)
+                TvAction.Select -> if (episodesError != null) reload++ else selectEpisode(episodeIndex)
+                TvAction.PlayPause -> currentEpisode?.let { play(it, it.userData.resumeSeconds()) }
                 else -> Unit
             }
         }
@@ -515,7 +549,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 seasons = seasons,
                 seasonsError = seasonsError,
                 selectedSeasonNumber = selectedSeasonNumber,
-                episodes = episodes,
+                cards = cards,
                 episodesLoading = episodesLoading,
                 episodesError = episodesError,
                 zone = zone,
@@ -607,14 +641,19 @@ private fun EpisodeOptions(
         }
     }
 
-    val code = "S${episode.seasonNumber} · E${episode.episodeNumber}"
+    val code = "S${episode.seasonNumber} · ${episode.code()}"
     val title = episode.title?.takeIf { it.isNotBlank() }?.let { "$code   $it" } ?: code
     val focus = remember { mutableIntStateOf(0) }
     val hide = LocalSpoilers.current.hidesOverview(EpisodeSpoilers.isUnwatched(episode.userData))
     val description = episode.overview?.takeUnless { hide || it.isBlank() }?.markTranslation(episode.machineTranslatedFields)
+    val parts = EpisodeRange.partTabs(episode, hide, 0)?.parts
     var information by remember { mutableStateOf(false) }
     if (information) {
-        InformationPage(title, description, buildList {
+        InformationPage(title, description.takeIf { parts == null }, buildList {
+            parts?.forEach { part ->
+                val heading = "E${part.episodeNumber}   ${part.title.orEmpty()}"
+                add(heading to (part.overview?.markTranslation(part.machineTranslatedFields) ?: "No description available."))
+            }
             episode.airDate?.let { add("Aired" to it) }
             if (episode.runtime > 0) add("Duration" to formatRuntime(episode.runtime))
         }) { information = false }
@@ -636,7 +675,8 @@ private fun EpisodeOptions(
                 null -> if (error == null) "Checking Favorites…" else "Retry Favorites"
             }, ::toggleFavorite),
             TvOption("Play a version") { versions = true },
-            if (description != null) TvOption("Episode description") { information = true } else null,
+            if (parts != null) TvOption("Episode descriptions") { information = true }
+            else if (description != null) TvOption("Episode description") { information = true } else null,
             translation?.takeIf { !hide && !episode.pendingTranslationLanguage.isNullOrBlank() },
             TvOption("Back", onBack),
         ),
@@ -656,7 +696,7 @@ private fun DetailHero(
     seasons: List<Season>,
     seasonsError: String?,
     selectedSeasonNumber: Int?,
-    episodes: List<EpisodeListItem>,
+    cards: List<EpisodeRailEntry>,
     episodesLoading: Boolean,
     episodesError: String?,
     zone: DetailZone,
@@ -724,7 +764,12 @@ private fun DetailHero(
                 SciopticonLogo(dimmed = true)
                 PromptText(
                     when {
-                        zone == DetailZone.Episodes && episodeIndex in episodes.indices -> "{Options} Episode options      {Back} Back"
+                        zone == DetailZone.Episodes -> when (cards.getOrNull(episodeIndex)) {
+                            is EpisodeRailEntry.Stack -> "{Select} Expand      {Back} Back"
+                            is EpisodeRailEntry.Fold -> "{Select} Collapse      {Back} Back"
+                            is EpisodeRailEntry.Gap -> "{Select} Availability      {Back} Back"
+                            else -> "{Options} Episode options      {Back} Back"
+                        }
                         zone == DetailZone.Cast && cast.getOrNull(castIndex)?.personId?.toLongOrNull() != null -> "{Select} View titles      {Back} Back"
                         item.type in listOf("movie", "series", "episode") -> "{Options} Title options      {Back} Back"
                         else -> "{Back} Back"
@@ -862,21 +907,26 @@ private fun DetailHero(
                     }
                     Spacer(Modifier.height(10.dp))
                     when {
-                        episodesLoading && episodes.isEmpty() -> {
+                        episodesLoading -> {
                             Text("Loading episodes…", color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
                         }
-                        episodesError != null && episodes.isEmpty() -> {
+                        episodesError != null -> {
                             Text(episodesError, color = TvColors.Error, style = MaterialTheme.typography.bodyMedium)
                         }
-                        episodes.isNotEmpty() -> {
+                        cards.isNotEmpty() -> {
                             LazyRow(
                                 state = episodeRowState,
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                             ) {
-                                itemsIndexed(episodes, key = { _, episode -> episode.contentId }) { index, episode ->
-                                    val episodeTitle = "E" + episode.episodeNumber + " · " + (episode.title ?: "Episode")
+                                itemsIndexed(cards, key = { _, entry -> entry.key }) { index, entry ->
                                     val focused = zone == DetailZone.Episodes && episodeIndex == index
+                                    if (entry !is EpisodeRailEntry.Episode) {
+                                        UnavailableCard(entry, seasons[seasonIndex], item.posterUrl, focused) { onSelectEpisode(index) }
+                                        return@itemsIndexed
+                                    }
+                                    val episode = entry.episode
+                                    val episodeTitle = "${episode.code()} · ${episode.title ?: "Episode"}"
                                     val progress = episode.userData?.let { data ->
                                         val position = data.positionSeconds ?: return@let null
                                         val duration = data.durationSeconds ?: return@let null
@@ -892,7 +942,7 @@ private fun DetailHero(
                                         progress = progress,
                                         watched = episode.userData?.played == true,
                                         overlays = remember(episode) { OverlayDataExtractor.fromEpisode(episode) },
-                                        fallbackLabel = "E${episode.episodeNumber}",
+                                        fallbackLabel = episode.code(),
                                         width = 246.dp,
                                         onClick = { onSelectEpisode(index) },
                                     )
