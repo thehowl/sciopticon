@@ -368,11 +368,16 @@ stay out of the controller's focus order.
 Browse **Cast** below the title details. Select a person to see their other
 titles. Open options on a person to read their full biography and filter
 their work by media type. **More** opens title options, including crew, box
-sets and **More like this** when Silo has suggestions. On a box set, the
-play action opens the first unfinished film in release order and resumes
-it if possible. After you finish the set, it starts again with the first
-film. You can also pick any film below. You can mark a movie, season or
-series watched or unwatched. Confirming clears the affected resume points.
+sets and **More like this** when Silo has suggestions. After following
+movie or series suggestions, going back returns to the last shelf with
+your selection highlighted, then to the title you started from. Choosing
+that starting title again returns directly to it.
+
+On a box set, the play action opens the first unfinished film in release
+order and resumes it if possible. After you finish the set, it starts
+again with the first film. You can also pick any film below. You can mark
+a movie, season or series watched or unwatched. Confirming clears the
+affected resume points.
 Use **Play a version** on a movie or episode to choose an edition and file.
 Compare file sizes in the list. Highlight a version to see the container,
 bitrate, duration and automatic audio track when available. HDR and Dolby

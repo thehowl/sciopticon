@@ -849,6 +849,19 @@ class SiloAppState(
 
     fun openDetail(contentId: String, libraryId: Int?, titleHint: String? = null, typeHint: String? = null) {
         profileMenuOpen = false
+        if ((route as? AppRoute.Detail)?.contentId == contentId) return
+        if (route is AppRoute.Shelf.Similar && (typeHint == "movie" || typeHint == "series")) {
+            // Keep the latest shelf (including its focus) and the detail that
+            // started the chain. Closing a shelf without picking stays local.
+            if (backStack.getOrNull(backStack.lastIndex - 1) is AppRoute.Shelf.Similar) {
+                backStack.removeAt(backStack.lastIndex) // previous detail
+                backStack.removeAt(backStack.lastIndex) // previous shelf
+            }
+            if ((backStack.lastOrNull() as? AppRoute.Detail)?.contentId == contentId) {
+                back()
+                return
+            }
+        }
         trace("open-detail:" + contentId)
         navigate(AppRoute.Detail(contentId, libraryId, titleHint, typeHint))
     }
