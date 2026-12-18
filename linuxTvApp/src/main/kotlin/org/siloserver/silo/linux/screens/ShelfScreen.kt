@@ -16,7 +16,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
 import org.siloserver.silo.catalog.filter.CatalogFilterQueryBuilder
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.AppRoute.Shelf
@@ -73,6 +77,8 @@ import org.siloserver.silo.network.map
 import org.siloserver.silo.overlays.CardWatchStatus
 import org.siloserver.silo.overlays.OverlayDataExtractor
 import org.siloserver.silo.repository.searchPeopleResult
+import org.siloserver.silo.viewmodel.SectionBrowseArgs
+import org.siloserver.silo.viewmodel.SectionBrowseViewModel
 
 internal fun SiloAppState.openCollection(card: SectionCollectionCard) {
     if (card.isOpenable) navigate(Shelf.Collection(card.id, card.title, card.libraryIdInt, card.isUserCollection))
@@ -101,6 +107,12 @@ internal fun posterColumns() = when (LocalCards.current.posterSize) {
 @Composable
 internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     val columns = posterColumns()
+    val section = if (page is Shelf.Section) remember(page) {
+        val args = SectionBrowseArgs(page.id, page.title, page.libraryId, page.mediaScope)
+        SectionBrowseViewModel(app.sectionRepository, args) { !isEbookLikeLibraryType(it.type) }
+    } else null
+    DisposableEffect(section) { onDispose { section?.viewModelScope?.cancel() } }
+    val sectionState = section?.uiState?.collectAsState()?.value
     var items by remember { mutableStateOf(emptyList<BrowseItem>()) }
     var boxSet by remember { mutableStateOf<CatalogBoxSet?>(null) }
     var person by remember { mutableStateOf<Person?>(null) }
@@ -113,7 +125,18 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     val library = if (page is Shelf.Section) page.detailLibrary else page.libraryId
     val needsPage = page.focus >= items.size - 12
     val index = page.focus.coerceIn(0, items.lastIndex.coerceAtLeast(0))
-    LaunchedEffect(page, mediaType, attempt, needsPage, cursor) {
+    LaunchedEffect(page, mediaType, attempt, needsPage, cursor, sectionState) {
+        if (sectionState != null) {
+            loading = sectionState.isLoading
+            items = sectionState.items
+            error = (sectionState.error ?: sectionState.loadMoreError)?.toDisplayString()
+            if (!loading && !sectionState.isLoadingMore && error == null && !sectionState.unavailable) {
+                if (!sectionState.hasMore) page.focus = page.focus.coerceAtMost(items.lastIndex.coerceAtLeast(0))
+                else if (page.focus >= items.size - 12) section.loadMore()
+                app.trace("shelf-loaded:${page.title}:count=${items.size}")
+            }
+            return@LaunchedEffect
+        }
         if (!needsPage || (!loading && cursor == null)) return@LaunchedEffect
         val result = when (page) {
             is Shelf.Similar -> ApiResult.Success(CatalogResponse(items = page.items, total = page.items.size))
@@ -121,13 +144,9 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                 libraryId = page.libraryId, sort = "title", order = "asc", continuation = cursor, limit = 60,
                 queryGroups = listOf(CatalogQueryGroup("all", listOf(CatalogQueryRule(page.index.field, "is", page.title)))),
             )
-            is Shelf.Section -> {
-                val owner = app.sectionRepository.captureHomeAuthority()
-                if (owner == null) ApiResult.Error(401, "signed_out", "Please sign in again.")
-                else app.sectionRepository.getSectionCatalogItems(page.libraryId, page.id, owner, cursor)
-            }
+            is Shelf.Section -> return@LaunchedEffect
             is Shelf.Collection -> app.sectionRepository.getLibraryCollectionItems(
-                page.id, cursor, libraryId = page.libraryId,
+                page.id, cursor, libraryId = page.libraryId, mediaType = page.mediaScope,
                 source = page.source, sort = page.filter.sort.field, order = page.filter.sort.order,
                 queryGroups = CatalogFilterQueryBuilder.buildGroups(page.filter.facets),
                 match = page.filter.facets.takeIf { it.hasActiveFilters }?.let(CatalogFilterQueryBuilder::matchParam),
@@ -188,14 +207,19 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     RegisterTvInput { action ->
         when {
             action == TvAction.Back -> app.back()
+            sectionState?.unavailable == true -> Unit
             action == TvAction.Options && page is Shelf.Collection && (error == null || items.isEmpty()) -> {
                 val owner = app.libraries.firstOrNull { it.id == page.libraryId }
                 app.navigate(AppRoute.LibraryOptions(page.title, owner, page))
             }
             error != null && (action == TvAction.Options || (action == TvAction.Select && items.isEmpty())) -> {
-                loading = items.isEmpty()
-                error = null
-                attempt++
+                if (section != null) {
+                    if (sectionState?.loadMoreError != null) section.loadMore() else section.retry()
+                } else {
+                    loading = items.isEmpty()
+                    error = null
+                    attempt++
+                }
             }
             action == TvAction.Options && page is Shelf.Person && !loading -> options = true
             onPlay && page is Shelf.BoxSet -> when (action) {
@@ -229,7 +253,7 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                 }
             }
         }
-        if (page !is Shelf.Collection || items.isNotEmpty()) error?.let {
+        if (items.isNotEmpty()) error?.let {
             PromptText("$it   ·   {Options} Retry", color = TvColors.Error, modifier = Modifier.padding(horizontal = 54.dp))
         }
         if (page is Shelf.Collection && (error == null || items.isEmpty())) {
@@ -239,6 +263,8 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                 color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp))
         }
         when {
+            sectionState?.unavailable == true -> EmptyView(MediaGlyph.Stack, "Section unavailable",
+                "This section is no longer visible to your profile.    {Back} Go back")
             loading -> LoadingView()
             items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 val hint = when {

@@ -14,7 +14,7 @@ import test_linux_tv as rig
 from test_accounts import connect, fill
 from test_device_login import actions
 from test_linux_tv import drive, read_log, wait_log, wait_screen
-from test_server_features import server
+from test_server_features import api, server
 from test_titles import media, setup
 
 
@@ -33,9 +33,32 @@ class Catalog(http.server.BaseHTTPRequestHandler):
             return dict(id="1", target_kind="item", content_id=front.movie, target_language="fr", status="pending")
         if path.endswith("/catalog/search/capabilities"):
             return dict(revision="1", state="available", provider="local", people_media_scope=True)
+        film = dict(content_id=front.movie, type="movie", title="Film", year=2024)
+        series = dict(content_id=front.series, type="series", title="Series")
+        if path.endswith("/user/libraries"):
+            return dict(items=[dict(id=front.library, name="Video", type="mixed", sort_order=0)])
+        if path.endswith(f"/library/{front.library}/sections"):
+            return dict(sections=[dict(id="77", section_type="recently_added", title="New video",
+                                       items=[series], item_limit=1, total_count=2)])
+        if path.endswith(f"/library/{front.library}/collections"):
+            card = dict(id="31", title="Highlights", poster_url="", item_count=2)
+            group = dict(kind="admin", id="1", name="Our picks", sort_mode="manual", sort_order=0, collections=[card])
+            return dict(library_id=front.library, collections=[], groups=[group])
+        if path.endswith("/catalog") and query.get("library_id") == [front.library]:
+            page = dict(window_cursor="start", page=dict(has_more=False), total=1, total_exact=True)
+            if query["source"] == ["section"]:
+                # Section sources reject media filters. The first movie is on page two.
+                assert "type" not in query and query["scope"] == ["library"]
+                if "cursor" not in query:
+                    return dict(page, items=[series], total=2, page=dict(has_more=True, next_cursor="next"))
+                assert query["cursor"] == ["next"]
+                return dict(page, items=[film], total=2)
+            kind = query["type"][0]
+            if query["source"] == ["library_collection"]:
+                assert query["collection_id"] == ["31"]
+                front.collection_types.append(kind)
+            return dict(page, items=[film if kind == "movie" else series])
         if path.endswith("/recommendations/discover"):
-            film = dict(content_id=front.movie, type="movie", title="Film", year=2024)
-            series = dict(content_id=front.series, type="series", title="Series")
             top = dict(kind="for-you-main", type="for-you", title="For You", items=[series])
             popular = dict(kind="popular", type="popular", title="Popular",
                            items=[film, series] if front.reverse else [series, film])
@@ -123,6 +146,9 @@ class Catalog(http.server.BaseHTTPRequestHandler):
 def exercise(root, password, headers, movie, series):
     front.movie, front.profile = movie, headers["X-Profile-Id"]
     front.series = series
+    front.library = next(item["id"] for item in api(front.origin, "user/libraries", headers=headers)["items"]
+                         if item["type"] == "movies")
+    front.collection_types = []
     front.reverse = False
     front.allow_people = threading.Event()
     front.scopes, front.searches = [], []
@@ -214,6 +240,25 @@ def exercise(root, password, headers, movie, series):
         actions("Back")
         wait_log("discover:rows=3:", after=mark)
     print("PASS Discover reopens the same film after both rows and titles reorder")
+
+    for tab in ("Shows", "Movies"):
+        mark = len(read_log())
+        drive.tap("LB", .5)
+        wait_log(f"library-loaded:{tab}:count=1:", after=mark)
+        drive.tap("Y", .45)
+        wait_log("library-options:sections=1:collections=1", after=mark)
+        actions("Down " * 6 + "Select")
+        wait_log("shelf-loaded:New video:count=1", after=mark)
+        wait_screen(.5)
+        rig.shot("section-" + tab)
+        mark = len(read_log())
+        actions("Back")
+        wait_log("library-options:sections=1:collections=1", after=mark)
+        actions("Down Select")
+        wait_log("shelf-loaded:Highlights:count=1", after=mark)
+        actions("Back Back")
+    assert front.collection_types == ["series", "movie"]
+    print("PASS mixed sections skip unrelated pages and collections request the right media type")
 
 
 if __name__ == "__main__":

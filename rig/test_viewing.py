@@ -194,6 +194,25 @@ def exercise(root, base, password, headers, movie, series):
     print("PASS switching profiles isolates device preferences and spoiler settings")
     print("PASS library sort stays with the original library and profile")
 
+    def remember_sort(enabled):
+        mark = len(read_log())
+        drive.tap("Y", .45)
+        wait_log("library-options:", after=mark)
+        actions("Down " * 5 + "Select")
+        wait_log("preserve-filters:" + str(enabled).lower(), after=mark)
+        rig.shot("remember" if enabled else "forget")
+        actions("Back")
+        wait_log("library-loaded:Movies:", after=mark)
+
+    remember_sort(False)
+    check_filter("RB", "Shows", "Default")
+    check_filter("LB", "Movies", "Title")
+    change_profile("Right Select", "Viewer", "credits=false:next=30:autoplay=false:images=false:overviews=false")
+    change_profile("Select", "Test", "credits=true:next=5:autoplay=true:images=true:overviews=true")
+    check_filter("RB", "Movies", "Default")
+    remember_sort(True)
+    print("PASS disabling saved filters keeps this session's sort and clears it on a profile switch")
+
 
 if __name__ == "__main__":
     if not __debug__:

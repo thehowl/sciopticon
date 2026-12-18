@@ -237,7 +237,14 @@ or narrator. Pick several values in a category to include any of them.
 **Match** controls whether all categories or any one of them must match.
 Going back from library options or choosing **Show results** applies
 your changes. Sciopticon remembers them on this device for each profile
-and library. **Reset filters** clears every category and restores server order.
+and library. Turn off **Remember sort and filters** to clear the saved
+choices for that library. The current view lasts until you quit or switch
+profiles. Turn it back on to save the current choices immediately.
+**Reset filters** clears every category and restores server order.
+
+In a mixed library, Movies and Shows have independent settings. Sections
+and collections follow the active tab. Shuffle is hidden here because
+the server would pick titles from both tabs.
 
 In an audiobook library, open **Authors**, **Book series** or **Narrators**
 to browse all the books in a group. Your filters stay in place when you

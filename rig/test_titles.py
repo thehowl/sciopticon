@@ -174,7 +174,7 @@ def exercise(root, base, password, headers, movie, series):
     wait_screen(.5)
     drive.tap("Y", .45)
     wait_log("library-options:sections=", after=mark)
-    actions("Down " * 5 + "Select")
+    actions("Down " * 6 + "Select")
     wait_log("shuffle-start:library", after=mark)
     wait_log("shuffle-ready:next=true", after=read_log().rindex("shuffle-start:library"))
     wait_log("video-state:PLAYING", after=read_log().rindex("shuffle-start:library"))

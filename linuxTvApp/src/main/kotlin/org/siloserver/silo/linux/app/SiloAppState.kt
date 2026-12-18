@@ -109,8 +109,13 @@ sealed interface AppRoute {
     }
     sealed class Shelf(val title: String, val libraryId: Int?) : AppRoute {
         var focus by mutableStateOf(0)
-        class Section(val id: String, title: String, library: Int? = null, val detailLibrary: Int? = library) : Shelf(title, library)
-        class Collection(val id: String, title: String, library: Int?, val personal: Boolean) : Shelf(title, library) {
+        class Section(
+            val id: String, title: String, library: Int? = null, val detailLibrary: Int? = library,
+            val mediaScope: String? = null,
+        ) : Shelf(title, library)
+        class Collection(
+            val id: String, title: String, library: Int?, val personal: Boolean, val mediaScope: String? = null,
+        ) : Shelf(title, library) {
             val source = if (personal) "user_collection" else "library_collection"
             var filter = LibraryFilter()
         }
@@ -173,6 +178,8 @@ fun UiText.toDisplayString(): String = when (this) {
     is UiText.Key -> when (key) {
         SharedString.NetworkError, SharedString.NetworkErrorPleaseCheck, SharedString.NetworkErrorDetail -> "Network error. Check your connection."
         SharedString.RequestTimeout -> "The server took too long to respond."
+        SharedString.RowLoadFailed -> "Couldn’t load the section."
+        SharedString.RowSignedOut -> "Please sign in again."
         SharedString.RequestUnconfirmedSubmit -> "Couldn't confirm the request. Check its status before trying again."
         SharedString.RequestSubmitFailed -> "Couldn't send the request."
         SharedString.RequestSearchEmpty -> "Enter a title to search for."
@@ -365,8 +372,13 @@ class SiloAppState(
         return "library:${server?.id}:${server?.accountId}:${activeProfile?.id}:$filterId:$selectedTab"
     }
 
+    private val sessionFilters = mutableMapOf<String, LibraryFilter>()
+
+    fun preservesFilters(filterId: String) = preferences.getBoolean("${filterKey(filterId)}:preserve", true)
+
     fun libraryFilter(filterId: String): LibraryFilter {
         val key = filterKey(filterId)
+        if (!preservesFilters(filterId)) return sessionFilters[key] ?: LibraryFilter()
         val sort = preferences.getString("$key:sort")
         val saved = preferences.getString("$key:filters")
         val facets = if (saved != null) {
@@ -386,16 +398,21 @@ class SiloAppState(
         )
     }
 
-    fun saveLibraryFilter(filterId: String, filter: LibraryFilter) {
-        if (filter == libraryFilter(filterId)) return
+    fun saveLibraryFilter(filterId: String, filter: LibraryFilter, preserve: Boolean = preservesFilters(filterId)) {
+        val changed = filter != libraryFilter(filterId)
+        if (!changed && preserve == preservesFilters(filterId)) return
         val key = filterKey(filterId)
+        if (preserve) sessionFilters.remove(key) else sessionFilters[key] = filter
+        val saved = filter.takeIf { preserve }
         preferences.edit()
-            .putString("$key:sort", filter.sort.takeUnless { it == LibrarySort.Default }?.name)
-            .putString("$key:filters", Json.encodeToString(CatalogFilterState.serializer(), filter.facets))
-            .putString("$key:type", filter.kind.mediaType)
+            .putBoolean("$key:preserve", preserve)
+            .putString("$key:sort", saved?.sort?.takeUnless { it == LibrarySort.Default }?.name)
+            .putString("$key:filters", saved?.let { Json.encodeToString(CatalogFilterState.serializer(), it.facets) })
+            .putString("$key:type", saved?.kind?.mediaType)
             .putString("$key:genre", null)
             .putString("$key:rating", null)
             .apply()
+        if (!changed) return
         browseFocus[selectedTab] = 0
         browsePrefix.remove(selectedTab)
     }
@@ -869,6 +886,7 @@ class SiloAppState(
         calendarReturn?.calendar?.viewModelScope?.cancel()
         calendarReturn = null
         homeFocus = null
+        sessionFilters.clear()
         browseFocus.clear()
         browsePrefix.clear()
         browseSection.clear()

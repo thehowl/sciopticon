@@ -874,7 +874,8 @@ def main() -> int:
     check(True, "Library sorting changes the first movie")
     drive.tap("B", .45)
     drive.tap("Y", .55)
-    for _ in range(6):
+    # Skip the library controls, shuffle and Continue Watching.
+    for _ in range(8):
         drive.action("Down")
     wait_screen(.4)
     shot("12b-library-sections")

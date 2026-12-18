@@ -146,7 +146,11 @@ Added desktop platform actuals/sources:
     with catalog continuation tokens. Library options use shared catalog
     filters for video and audiobooks, with multiple selections, all/any
     matching, title initials and saved sort and filter choices for each profile
-    and library. Collection filters leave the owner's saved order intact.
+    and library. Viewers can keep changes for the current session only.
+    Mixed libraries keep Movies and Shows separate in sections and collections.
+    Section pages use the shared `SectionBrowseViewModel` to follow the original
+    order and skip pages with no matching titles. Collection filters leave
+    the owner's saved order intact.
     For You opens the active profile's Watchlist, Favorites, paged viewing
     history and Discover rows. Watchlist and Favorites remember media type,
     sort and filter choices separately. Detail actions and episode favorites

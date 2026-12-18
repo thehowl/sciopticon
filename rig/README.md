@@ -185,7 +185,8 @@ Requests responses. It delays people results while checking titles, reverses
 both result rows on return from detail, checks the active media filter and
 verifies that one-character searches never reach Requests. It also moves
 the selected film to a different position in both Home and Discover,
-then verifies that selecting it still opens that film.
+then verifies that selecting it still opens that film. A mixed library
+checks the Movies and Shows views of a two-page section and a collection.
 
 The buffering suite creates its own server. A loopback proxy throttles a
 generated video after startup. The test checks the measured throughput, the
@@ -196,8 +197,9 @@ The connection suite gives a disposable server a separate loopback download
 origin. It checks the quick test’s cutoff, the manual test’s measurement
 window, and that every redirected download omits Silo identity headers.
 
-The viewing suite covers a profile switch, library filter isolation, clearing
-a device override, saved rewind time, skip and undo, and early Up Next. The
+The viewing suite covers a profile switch, saved and temporary library
+filters, clearing a device override, saved rewind time, skip and undo,
+and early Up Next. The
 subtitle style suite checks the color of a rendered sidecar after restarting.
 Set `SILO_RIG_REMOTE=1` to also switch subtitles off and on from an approved
 loopback phone while paused.

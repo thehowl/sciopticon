@@ -469,7 +469,7 @@ def audiobook():
     wait_log("library-options:", after=mark)
     assert ":filters=3" in read_log()[mark:]
     print("PASS author, narrator and series prefix searches persist together")
-    actions("Down " * 5 + "Select")
+    actions("Down " * 6 + "Select")
     wait_log("links-loaded:Authors:count=1")
     actions("Select")
     wait_log("shelf-loaded:Silo Narrator:count=1")
