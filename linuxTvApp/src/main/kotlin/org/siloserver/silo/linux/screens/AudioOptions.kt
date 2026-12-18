@@ -33,11 +33,14 @@ import androidx.compose.ui.unit.dp
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.siloserver.silo.audiobook.AudioPlaybackChapter
+import org.siloserver.silo.audiobook.AudiobookChapter
+import org.siloserver.silo.audiobook.AudiobookChapters
 import org.siloserver.silo.audiobook.audiobookChapterLabel
 import org.siloserver.silo.common.i18n.UiText
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.playback.AudioPart
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
+import org.siloserver.silo.linux.playback.audioPositionMs
 import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.MediaIcon
 import org.siloserver.silo.linux.ui.RemoteImage
@@ -209,7 +212,7 @@ internal fun AudioOptions(
     }
     fun jump(seconds: Double) {
         dismiss()
-        seek((seconds * 1000).toLong())
+        seek(audioPositionMs(seconds))
     }
     val currentChapter = audio.chapterIndex(globalMs)
     val options = buildList {
@@ -297,7 +300,18 @@ internal fun AudioOptions(
             } else {
                 val speed = page == "Speed"
                 val bookmarks = page == "Bookmarks"
+                val chapters = remember(audio) {
+                    audio.timeline.chapters.map { AudiobookChapter(it.startSeconds, it.endSeconds ?: it.startSeconds) }
+                }
+                val previous = if (page == "Listening" && chapters.size > 1 && currentChapter >= 0) {
+                    AudiobookChapters.previousChapterTarget(chapters, globalMs / 1000.0)
+                } else null
+                val next = chapters.getOrNull(currentChapter + 1)
                 val hint = when {
+                    previous != null && focus.intValue == 0 -> {
+                        val backLabel = if (previous == chapters[currentChapter].startSeconds) "Restart chapter" else "Previous chapter"
+                        "{Select} Browse chapters\n{Left} $backLabel" + if (next == null) "" else "\n{Right} Next chapter"
+                    }
                     speed -> "{Left} Slower    {Right} Faster    ·    0.05× steps\nThe default applies to audiobooks on this device."
                     bookmarks && marks.isEmpty() -> "No bookmarks yet.\nBookmarks are saved on this device."
                     bookmarks && focus.intValue > 0 -> "{Select} Jump to bookmark\n{Options} Remove bookmark"
@@ -306,7 +320,15 @@ internal fun AudioOptions(
                 TvOptionList(page, options, ::back, hint, focus = focus,
                     onOptions = if (bookmarks) { index -> selected = marks.getOrNull(index - 1) } else null,
                     error = app.viewing.error.takeIf { page == "Listening" }, busy = page == "Listening" && app.viewing.busy,
-                    adjust = if (speed) { delta -> listening.adjustRate(delta); focus.intValue = 0 } else null)
+                    adjust = { delta ->
+                        if (speed) {
+                            listening.adjustRate(delta)
+                            focus.intValue = 0
+                        } else if (previous != null && focus.intValue == 0) {
+                            if (delta < 0) jump(previous)
+                            else if (next != null) jump(next.startSeconds)
+                        }
+                    })
             }
         }
     }

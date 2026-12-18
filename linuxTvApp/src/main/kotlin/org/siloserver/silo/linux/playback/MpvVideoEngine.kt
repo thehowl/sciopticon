@@ -135,7 +135,8 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
         // Silo exposes a growing playlist while it packages a video. FFmpeg
         // otherwise treats the third-last segment as the origin of --start.
         if (hls) builder.command().add("--demuxer-lavf-o=live_start_index=0")
-        if (startSeconds > 0) builder.command().add("--start=$startSeconds")
+        // A part boundary can leave a sub-millisecond offset. mpv rejects exponent notation here.
+        if (startSeconds > 0) builder.command().add("--start=${startSeconds.toBigDecimal().toPlainString()}")
         if (audioOnly) {
             builder.command().add("--vid=no")
         } else if (directRendering) {

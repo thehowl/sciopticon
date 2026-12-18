@@ -676,6 +676,15 @@ def audiobook():
     assert "player-play:" not in read_log()[mark:]
     print("PASS bookmark removal defaults to Cancel, restores focus and requires confirmation")
     actions("Back Back")
+    for direction, part in (("Right", 2), ("Left", 1)):
+        change = len(read_log())
+        actions("Up " + direction)
+        wait_log(f"audio-ready:part={part}:", after=change)
+        start = read_log().rindex(f"audio-ready:part={part}:")
+        paused = wait_log("video-state:PAUSED", after=start)
+        assert ":start_ms=0:" in paused[start:]
+    assert "player-play:" not in read_log()[mark:]
+    print("PASS quick chapter changes keep pause across both files")
     actions("Back")
 
 
