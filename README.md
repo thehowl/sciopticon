@@ -12,13 +12,13 @@ The installer fetches the [latest release](https://zxq.co/howl/sciopticon/releas
 
 **Other Linux desktops:** `bash install-sciopticon.sh` installs the app and uses the SteamOS helper if available. Otherwise, use **Games → Add a Non-Steam Game** to add `~/.local/share/applications/sciopticon.desktop`, then rerun the installer for artwork. Use `--no-steam` for a desktop-only install. The old `--steam` option still works.
 
-Return to Gaming Mode, open **Library → Non-Steam**, and launch Sciopticon. Use the **Gamepad** template and leave Proton off. Press A to edit your server address. The app asks Steam to show the keyboard; **Steam + X** opens it manually. Enter or A accepts the text. Choose **Use a code** for QR sign-in.
+Return to Gaming Mode, open **Library → Non-Steam**, and launch Sciopticon. Use the **Gamepad** template and leave Proton off. Select the server address to edit it. Sciopticon asks Steam to show its keyboard. If it stays closed, use the shortcut shown beside **Keyboard**. Follow the **Done** prompt to accept the address. Choose **Use a code** for QR sign-in.
 
 The installer runs as your normal user. It needs Bash, Python 3, curl, tar, `flock` and `sha256sum`. Playback uses X11 or Xwayland, the host graphics drivers and a composited display. Steam Deck Gaming Mode supplies these. The archive defaults to fullscreen. Keep the whole directory together if extracting it manually, and start `run-sciopticon.sh`.
 
 ### Updates
 
-A managed installation checks Forgejo on startup. In Steam Deck Gaming Mode or another Gamescope session, press **Start → Update to v… & exit**, then open Sciopticon again. On a regular desktop, **Update to v… & restart** relaunches the app automatically. You can run the check again from Start, including on the server setup screen. Downloads are verified against the release's SHA-256 before switching `current` to the new version. The old version remains in `~/apps/sciopticon/versions/`. A failed download leaves it active.
+A managed installation checks Forgejo on startup. In Steam Deck Gaming Mode or another Gamescope session, choose **Update to v… & exit** in the profile menu, then open Sciopticon again. On a regular desktop, **Update to v… & restart** relaunches the app automatically. You can run the check again from the profile menu or the **Updates** shortcut on the server setup screen. Downloads are verified against the release's SHA-256 before switching `current` to the new version. The old version remains in `~/apps/sciopticon/versions/`. A failed download leaves it active.
 
 The **0.2.7** Electron client can install the native package from its Start menu. Sign in again after that upgrade. To keep using the web-based version, see [old-main](https://zxq.co/howl/sciopticon/src/branch/old-main). For a specific release, use `SCIOPTICON_VERSION=0.2.7 bash install-sciopticon.sh`. Unmanaged extractions, JARs and Debian installations use manual updates.
 
@@ -47,22 +47,16 @@ your current input device. **System information** shows the prompt set,
 player, last decoder, session storage and server settings support. It
 doesn’t send logs or reports.
 
-On-screen icons follow the last device you used. For example, selecting a
-title shows a cross on a DualShock 4 and the south face button on a Steam
-Deck. The table uses Xbox names for the default Gamepad layout.
+On-screen icons follow the last controller or keyboard you used. The
+shoulder controls switch tabs, including Search. The options shortcut
+changes with the selection: title actions on Home, episode actions in
+a season, filters in a library and People in Search.
 
-| Input | Action |
-|---|---|
-| D-pad / either stick | Move focus. Left and Right seek during playback. |
-| A / Enter | Select. During playback, reveal hidden controls or toggle play/pause. |
-| X / Space | Play the Home selection or toggle playback, even with controls hidden. |
-| B / Escape | Go back or dismiss a panel. |
-| Up / Start / M during playback | Pause and open playback options. Closing them resumes a previously playing video. |
-| Down | Open Up Next. Move down again for other titles on deck. |
-| Y during playback | Skip the current marked intro, recap, preview or credits. Otherwise open Up Next. |
-| L1 / R1 or Page Up / Page Down | Switch main tabs, including Search. Seek during playback. |
-| Y | Open options for the focused episode or Home title, library filters or matching people in Search. |
-| Start / M in the shell | Switch profile, open Settings, check for updates, sign out, or exit Sciopticon. |
+During playback, select once to reveal hidden controls. The play/pause
+shortcut works even with controls hidden. Opening playback options pauses
+solo video until you close them. Move down to open **Up Next** and down
+again to browse **On deck**. The contextual shortcut skips a marked
+segment when one is available.
 
 Taps jump 10 seconds by default. In **Settings → Playback and spoilers**,
 set separate back and forward intervals for video and audiobooks. These
@@ -98,11 +92,10 @@ controllers, including disconnects and reconnects. ControllerImage matches
 icons to the controller SDL identifies, including Steam's virtual gamepad
 metadata when available. If Steam only exposes an Xbox pad, the prompts
 will be Xbox-style. A forced raw joystick also uses Xbox prompts.
-Sciopticon ignores gamepad
-input while its windows are in the background or Gamescope reports that
-an overlay has taken input focus. Select a field with A, then type or paste
-using Steam's keyboard (Steam + X) or a physical keyboard. Press Enter or
-A to accept, or Esc or B to cancel. Y also accepts the text.
+Sciopticon ignores gamepad input while its windows are in the background
+or Gamescope reports that an overlay has taken input focus. Select a
+field, type or paste using Steam's keyboard or a physical keyboard, then
+follow **Done** or **Cancel**.
 
 ## Control video from Silo for Android
 
@@ -150,9 +143,9 @@ warns that new sign-ins are temporary. Unlock your keyring or restore the
 original `state.key` and reopen the app. A sign-in that was only held in
 memory by an earlier release needs to be entered once more.
 
-To quit without signing in, press B to return to **Connect to Silo** or
-**Accounts and servers**, then choose **Exit Sciopticon**. At the initial server
-screen, B focuses the exit button and A confirms.
+To quit without signing in, go back to **Connect to Silo** or
+**Accounts and servers**, then choose **Exit Sciopticon**. Going back
+from the initial server screen highlights the exit option.
 
 **Settings → Accounts and servers** lists saved logins by server. Choose
 **Add account** to sign in as another user, or **Connect to another server**
@@ -227,8 +220,12 @@ include chapters, skip intervals, a sleep timer and bookmarks.
 speed for other audiobooks. Bookmarks and narration speed stay on this
 device for the current server and profile.
 
-On Home, a preview follows the focused card. Press Y to change watchlist,
-favorite or watched status, or remove a card from Continue Watching or Next Up.
+On Home and in **For You → Discover**, pause on a title to see a preview,
+cast and air date when available. If Silo reorders the rows or titles,
+Sciopticon keeps the same card selected. On Home, open the card’s options
+to change watchlist, favorite or watched status, or remove the card from
+Continue Watching or Next Up.
+
 Open library options to sort titles, filter the library or browse sections
 and collections. Choose **Sort** for the fields available in this library.
 Choose the same field again to reverse it. When sorting a library by title,
@@ -269,8 +266,8 @@ across devices. On supported servers you can also separate **Next Up** from
 On a movie or series, the bookmark and heart toggle Watchlist and Favorites.
 Filled icons mean the title is already saved. The five stars show this
 profile's rating. Five empty stars mean the title is unrated. Select the
-stars to edit. Left and Right adjust by half a star. Press A to save,
-B to cancel or X to clear an existing rating.
+stars to edit. Move left or right to adjust by half a star, then follow
+the prompts to save, cancel or clear an existing rating.
 
 Browse **Cast** below the title details. Select a person to see their other
 titles. Open options on a person to read their full biography and filter
@@ -325,12 +322,12 @@ explore **More like this** when recommendations are available.
 
 You can also favorite an individual episode in its options. **For You**
 includes Watchlist, Favorites, dated **History** and **Discover**
-recommendations for the active profile. In Calendar, use Left/Right for
-days, Up for filters, and X to jump back to today. Each date shows how many
+recommendations for the active profile. In Calendar, move left or right
+to change days, move up for filters, or use **Today**. Each date shows how many
 releases are scheduled. Selecting an episode goes straight to its place in
 the series. Back returns to the same date and release.
 
-During solo video playback, press Up → Subtitles → Find and manage subtitles.
+During solo playback, open **Subtitles → Find and manage subtitles** in video options.
 Available services depend on the server and profile. Download a matching
 subtitle to the server, sync external subtitles, or request transcription or
 translation. AI work requires confirmation. You can check or cancel jobs
@@ -350,7 +347,7 @@ expand or collapse it. Open an individual missing episode to see if you
 can request the season or follow an existing request. A video containing
 several episodes shows their range and lists separate descriptions in
 episode options when available.
-A **✓ Watched** badge marks episodes you've seen. Press **Y** on an episode
+A **✓ Watched** badge marks episodes you've seen. Open **Episode options**
 and choose **Mark watched** or **Mark unwatched** for your profile. Both
 clear that episode's resume point.
 Returning from the player focuses the episode you last played. Up Next
@@ -404,8 +401,8 @@ titles across a row with Compact, Standard or Large. The size follows your
 profile across TVs. Turn on **Set size on this device only** before changing
 it to keep a different size here. Turn that option off to use the TV setting
 again. **Show Audio tab** controls the audiobook tab for the current profile
-on this device. **Show title art** uses the title’s logo on detail pages
-when available. **Apply title art to all devices** shares that choice with
+on this device. **Show title art** uses the title’s logo on Home, Discover
+and detail pages when available. **Apply title art to all devices** shares that choice with
 the rest of your profile. Turning it off keeps the current choice here and
 restores the other devices’ own settings.
 
@@ -429,9 +426,10 @@ tracks with their own styling may keep their original appearance.
 devices. **Use library language** restores the library default.
 
 Servers with description translation can offer **Translate description**
-under **More** or translate automatically when you open a title. Episode
-options can translate the selected season. Machine translations are marked
-**Translated by AI**.
+under **More** or translate automatically when you open a title.
+Automatic translation also applies when you leave a featured title on
+Home or Discover highlighted for a second. Episode options can translate the selected
+season. Machine translations are marked **Translated by AI**.
 
 Under **Library preferences**, choose the audio and subtitle languages,
 subtitle mode and forced subtitles for each video library. **Inherit**

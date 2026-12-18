@@ -90,73 +90,140 @@ Added desktop platform actuals/sources:
     Launches under Steam or Gamescope default to fullscreen. The
     controller can exit Sciopticon from setup, the account picker or the profile menu.
 - **Onboarding**
-  - Server setup with a text field for the server URL.
+  - **Find servers** browses `_silo._tcp.local.` on a multicast-capable
+    physical LAN interface when requested. An anonymous client checks the
+    advertised ID at an on-link numeric address. It uses no session cookies,
+    device headers, redirects or proxies. The picker groups matching IDs
+    and lets the viewer review the address before connecting.
+  - The address editor preserves the server's base path. Enter a scheme
+    to require that protocol, or choose Auto to try HTTPS first. The client
+    requires consent for the exact HTTP origin before requesting setup.
   - Server probe (`setup` status), first-admin and first-profile creation,
     and a profile picker with a PIN prompt. The login screen discovers
     local, directory, OIDC and network providers. OIDC uses device approval.
     Invite signup follows the server's signup flag. A restricted login
     uses the shared temporary password flow, including on restart.
-    Manage profiles verifies the primary PIN when required and supports
-    adding, editing and removing other profiles,
-    including child defaults, rating and library limits, PINs and requests access.
+    Passwords can be shown while holding the indicated controller button.
+    Releasing it or leaving the editor conceals the text. PINs and invite
+    codes stay masked.
+    Manage profiles verifies the primary PIN when required. It supports
+    avatar presets and initials, child defaults, rating and library limits,
+    PINs and requests access. A primary profile can be edited but cannot be
+    removed.
   - Optional QR/code sign-in uses the shared device state machine for
     expiry, cancellation and server retry. Settings → Pair a device opens
     the shared approval flow. It checks a code against the active server and
     shows the requesting device before offering Approve or Decline.
   - Saved sessions restore Home across restarts. The account picker groups
-    logins by server and asks for a profile after switching accounts.
+    logins by server and asks for a profile after switching accounts. Server
+    management supports local nicknames, individual sign-out and confirmed
+    removal of all the saved logins for a server.
 - **TV shell**
-  - L1/R1 switch tabs and Y opens Home title options.
+  - The shoulder controls switch tabs. Home shows the active controller's
+    shortcut for title options.
   - Top menu with Search, Home, Movies, Shows, Audio, For You, Calendar and profile avatar.
   - Poster size follows Silo's `ui.card_presentation` for this profile on TVs,
     with an optional device override. Browsing rows scale their cards, and
     the library, shelf and search grids change both layout and focus movement.
-  - Press Start for Switch profile, Settings, Sign out and Exit Sciopticon. Requests
-    and Watch Party appear when available.
+    Poster and episode badges use Silo's overlay registry and the Android
+    layout rules. A profile can override the server's layout and visibility
+    separately. Watched checks, remaining counts and progress stay visible.
+  - The profile menu offers Switch profile, Settings, Sign out and Exit
+    Sciopticon. Requests and Watch Party appear when available.
   - Home rows from `HomeViewModel`, with poster rows and 16:9 backdrop/progress
     rows, a preview of the focused item and per-card actions. The desktop
     artwork loader bounds its request concurrency and Skia pixel cache.
+    It decodes ThumbHash previews off the UI thread after spoiler filtering
+    and prefers series backdrops for episode previews. Missing artwork keeps
+    titles and episode codes readable. Once focus settles on a card, the
+    preview can add a title logo, air date, cast names and a sharper backdrop.
+    Discover uses the same preview. Both surfaces match the selected row
+    and card by ID after a refresh, falling back to the nearest position if
+    either disappears. Automatic description translation requires a featured row, a full second
+    of focus and a live check of the profile's target language. Hidden
+    episode descriptions never trigger translation here.
   - Movies/Shows grids switch between libraries and fetch additional pages
     with catalog continuation tokens. Library options use shared catalog
     filters for video and audiobooks, with multiple selections, all/any
-    matching, and saved sort and filter choices for each profile and library.
-    For You opens the active profile's
-    Watchlist, Favorites, paged viewing history and Discover rows. Detail
-    actions and episode favorites use the shared membership writer.
+    matching, title initials and saved sort and filter choices for each profile
+    and library. Collection filters leave the owner's saved order intact.
+    For You opens the active profile's Watchlist, Favorites, paged viewing
+    history and Discover rows. Watchlist and Favorites remember media type,
+    sort and filter choices separately. Detail actions and episode favorites
+    use the shared membership writer.
   - **More → About this title** opens a scrollable description, credits,
     ratings and release information. Audiobooks have a direct **About**
     action. Episode descriptions follow the profile's spoiler preferences.
   - Calendar follows the system time zone. Browse days, move between weeks,
     return to today, and filter releases by Following, Trending or All.
-  - Search screen with a text field, Ktor `browse(query)` results grid,
-    person lookup, box sets and detail navigation. Home includes collection
-    rows and Explore all pages. Credits link to people and their titles.
+    Returning from detail restores the week and day, then finds the selected
+    event by content ID even after the day's releases have moved.
+  - Search loads library titles, people and requestable videos independently.
+    People require `people_media_scope`. Requests require permission and
+    a submitted query of at least two characters. Results exclude videos
+    that are already available. Selection follows the person's ID or the
+    request's media type and TMDB ID on return. Optional box sets have
+    a bounded wait before the first page of titles appears.
+  - Home includes collection rows and Explore all pages. Credits link
+    to people, biographies and filmographies.
   - Requests opens from Search and the profile menu after the active profile
-    passes the server's status check. Search, page through titles, confirm a
-    request, check its status, follow another viewer's request, or cancel
-    your own pending request. Administration remains on the web.
+    passes the server's status check. Server-defined discovery rows and
+    movie/series search lead to credits, recommendations and download progress.
+    Viewers can request, follow or cancel their own pending requests. On
+    compatible servers they can remove a failed request that delivered
+    nothing. Administration stays on the web.
   - Experimental Watch Party requires a compatible room socket and playback
     coordinator. It uses the shared hub, lobby, room session and player
-    binding. The room fixes the file, checks transport authority, schedules
-    commands and gets measurements from the active decoder. Solo Up Next
-    stays out of room playback. The recent party is scoped to the saved
+    binding. The lobby picker searches the catalog and shows personal
+    progress, shared progress and watchlists when available. It checks room
+    membership before staging or suggesting picks. Hosts can show a QR
+    invitation and change guest permissions in the lobby or player. On
+    servers with `party_upgrades`, the host can change automatic advancement
+    in Host picks mode. Guests see the room code. Host leave and end actions ask
+    for confirmation. The room fixes the file, checks transport authority,
+    schedules commands and gets measurements from the active decoder. The
+    room owns the queue. The recent party is scoped to the saved
     account and profile; room proofs stay in memory.
   - Audiobook libraries include paged author, series and narrator lists.
     Each group opens its books in title order, independently of saved filters.
-    The player stitches audiobook parts with the shared
-    timeline, reports whole-book progress separately from per-file sessions,
+    Author, narrator and series filters use scoped prefix search for names
+    outside the initial list. If the server is unavailable, the picker can
+    filter the initial names locally and retry the search.
+    Explore book links to other narrations, recommendations, chapters and
+    parts. A chapter launch uses a whole-book offset. The player stitches
+    audiobook parts with the shared timeline. Marking a book finished or
+    unfinished asks for confirmation before clearing its resume point.
+    The player reports whole-book progress separately from per-file sessions
     and offers chapters, speed, encrypted local bookmarks and a sleep timer.
-  - Settings shows the server, profile and app version. Notifications uses
-    the shared profile inbox, read cutoff and preferences. Connection speed
-    runs a cancellable single-stream test on the advertised playback path.
-    It times data with the shared speed meter and reports a manual reading.
-    The shared connection repository supplies the last test, playback sample,
-    Auto budget and learned limit, with confirmation before resetting the limit.
+    The saved narration speed is local to the viewer. Tap intervals follow
+    the profile independently for audiobooks and video.
+  - Settings shows the server, profile and app version. While browsing in the
+    foreground, the shared inbox updates the unread badge over Silo events.
+    Older pages load as focus moves down. Live inserts preserve the selected
+    delivery, and episode alerts open the series on the requested episode.
+    Mark all uses the server's cutoff for the displayed inbox.
+  - Connection speed shows the last test, playback sample, Auto budget and
+    learned limit. A reset requires confirmation. Manual tests can compare a
+    single stream against four grouped readers. Only the single-stream
+    reading informs Auto. Optional quick tests wait for foreground browsing
+    on an unmetered NetworkManager route or loopback, and stop on focus,
+    viewer or route changes. NetworkManager is optional. Probe requests
+    follow server limits and transfer no credentials to another origin.
 - **Detail**
   - Hero/full-bleed artwork fallback, metadata line, overview, Play /
     Resume / Start Over actions.
+  - Configurable title art and opt-in theme music. On supported servers,
+    catalog descriptions can be translated on demand or automatically.
+    Local extras start at zero with their own file ID. External trailers
+    open on another device via a QR code.
   - Scrollable season and episode shelves with progress bars, text fallbacks
     for missing artwork and focus restored to the last episode played.
+    The episode rail spans the selected season and its immediate neighbors.
+    For air-date series, dates replace numeric labels where available;
+    ordering stays numeric.
+    Missing and upcoming episodes load separately through
+    `EpisodeGapsController`. Only playable rows reach Play, Watch Party or
+    watched-status actions. Shared videos show the full episode range.
   - Resume and Start Over use the same progress rules as the player, including
     partially watched repeats of titles already marked watched.
   - Title options cover similar recommendations, watched changes for an
@@ -196,19 +263,23 @@ Added desktop platform actuals/sources:
     rewrites HLS playlists so segments also traverse the relay. Both players get
     opaque loopback paths. Headers stay on the original stream origin even
     when delivery redirects or a playlist points elsewhere.
-  - Pause/resume, ±10 s seek (D-pad arrows/LB/RB), progress sampling sent back
-    through `PlaybackRepository.updateProgress`, and session stop on Back,
-    replacement or end of stream. Replay starts a fresh session.
+  - The player samples position through `PlaybackRepository.updateProgress`
+    and stops the session when leaving, changing titles or reaching the end
+    of the stream. Replay starts a fresh session.
   - Holding a direction previews a continuous, accelerating seek and sends
-    one decoder seek on release. Taps still jump ten seconds.
+    one decoder seek on release. Taps default to ten seconds each way.
     Video options show the decoder and source information. Chapter jumps
-    follow the file's metadata. A solo playback rate follows the viewer
-    across plans and episodes and is also visible to an approved phone.
-  - Down or Y opens Up Next. Shared `nextEpisodeAfter` resolves the
+    and timeline marks follow the file's metadata. The solo playback rate
+    follows the viewer across plans and episodes. An approved phone sees it too.
+    Local changes set the device default. The phone's speed and both
+    controllers' video sizing changes are temporary.
+  - Up Next uses shared `nextEpisodeAfter` to resolve the
     successor within the season and then in the next regular season. The
     viewer can enable a cancellable five-second countdown for automatic
-    playback. Back returns to detail even after several episodes.
-  - Up or Start pauses solo video and opens playback options. The quality list comes from
+    playback. On Deck draws other titles from the current profile's Home
+    rows. Choosing one ends the previous session and revokes phone approval.
+    Back returns to detail even after several episodes.
+  - Opening playback options pauses solo video. The quality list comes from
     the current server plan. Quality and server track changes replan the
     existing session; invalid plans and decoder errors have bounded recovery.
     Marker prompts use the shared skip controller with a timed undo for
@@ -220,10 +291,17 @@ Added desktop platform actuals/sources:
   - Video starts use the shared file selector and this device’s effective
     resolution and bitrate limits. A manual quality pick carries the selected
     stream’s bitrate through track changes and retries. Auto restores the cap.
+    `BufferingQualityController` handles sustained stalls, prompts and undo.
+    The local relay measures upstream media reads separately from decoder
+    backpressure. Subtitle traffic and network outages don't teach the
+    server a slower bitrate.
   - Audio and subtitle preferences use the effective settings for the
     selected profile and device. The shared automatic subtitle resolver
     considers the server's full inventory, including external subtitles.
-    mpv and VLC style text tracks at startup; only mpv applies position.
+    Both players apply text styles and SDR brightness. The bundled mpv
+    also supports position changes and editing during playback.
+    The viewer can save separate audio and subtitle choices for one
+    movie, series or library.
   - Held seeks use the shared trickplay cache and signed thumbnail sheets.
     Sheet requests carry no account credentials. Missing previews leave
     the timeline usable, including after a change of playback file.
@@ -306,10 +384,11 @@ or unconfigured. No external transcription or translation service was used.
   fullscreen launch. Physical Deck controls, the Steam Input overlay,
   automatic keyboard opening and suspend/resume still require SteamOS hardware.
   Under Steam, Sciopticon requests `steam://open/keyboard` with xdg-open once
-  per edit. Steam + X remains available if Steam ignores the request.
+  per edit. The editor shows Steam’s keyboard shortcut as a fallback.
 - **Playback:** the default declared ceiling is 1080p SDR. Driver and codec
   support vary, particularly for high-bitrate video. VLC copies frames to
-  the UI, which costs CPU at high resolutions. Bandwidth tests are manual.
+  the UI, which costs CPU at high resolutions. Automatic bandwidth tests
+  stay off when NetworkManager cannot establish the route's metering status.
 - **Platform scope:** the UI is in English. The app runs through Xwayland
   on Wayland desktops. Casting new titles, Android launcher integration, deep links
   and diagnostics upload are outside the current Linux implementation.
@@ -329,12 +408,12 @@ and a test account. These checks require the Steam client on a physical Deck:
 
 1. Launch from Gaming Mode with the Gamepad template. Check that the app
    fills the screen and each D-pad press moves focus once.
-2. Open the server address field with A. Check that Steam opens its keyboard. Enter a few
-   characters, dismiss the keyboard and accept the text with A.
+2. Select the server address field. Check that Steam opens its keyboard. Enter a few
+   characters, dismiss the keyboard and choose **Done**.
    Check for duplicate text and for buttons leaking through the overlay.
 3. Play a movie, pause it and open the Steam menu. Navigate the menu,
    dismiss it and verify that the movie is still paused at the same frame.
-   Resume with X and check audio through the Deck speakers.
+   Resume playback and check audio through the Deck speakers.
 4. Suspend while paused, wake the Deck and let Wi-Fi reconnect. Check the
    picture, sound, pause and seek controls. Exit, reopen the same title and
    compare the saved position with the point where playback stopped.
