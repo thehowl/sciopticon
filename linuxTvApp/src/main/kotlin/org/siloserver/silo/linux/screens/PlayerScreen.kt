@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,8 +41,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeDialog
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
@@ -939,8 +940,13 @@ private fun PlayerAttempt(
                     },
                 )
             } else if (controlsVisible) {
+                val down = when {
+                    party != null -> "Watch Party"
+                    next != null || onDeck.isNotEmpty() -> "Up next"
+                    else -> null
+                }
                 PlayerHud(session, globalMs, audio?.durationMs ?: durationMs, isPlaying,
-                    next != null || onDeck.isNotEmpty(), taps, ::togglePlayback, ::seekBy)
+                    down, taps, ::togglePlayback, ::seekBy)
             }
             SeekPreview(appState, session, gesture?.preview, Modifier.align(Alignment.BottomCenter).padding(bottom = 174.dp))
             if (audio == null && !controlsVisible && !showNext && !ended && !changing && !options) {
@@ -1179,7 +1185,7 @@ private fun PlayerHud(
     positionMs: Long,
     durationMs: Long,
     isPlaying: Boolean,
-    hasNext: Boolean,
+    down: String?,
     taps: SeekIntervalPair,
     onToggle: () -> Unit,
     onSeek: (Long) -> Unit,
@@ -1195,7 +1201,8 @@ private fun PlayerHud(
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Black.copy(alpha = 0.80f), Color.Black.copy(alpha = 0.34f), Color.Transparent)
+                        0f to Color.Black.copy(alpha = .94f), .42f to Color.Black.copy(alpha = .72f),
+                        1f to Color.Transparent,
                     )
                 )
         )
@@ -1206,7 +1213,8 @@ private fun PlayerHud(
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.70f), Color.Black.copy(alpha = 0.95f))
+                        0f to Color.Transparent, .46f to Color.Black.copy(alpha = .78f),
+                        1f to Color.Black.copy(alpha = .96f),
                     )
                 )
         )
@@ -1271,22 +1279,28 @@ private fun PlayerHud(
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
-            Spacer(Modifier.height(7.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(Color.White.copy(alpha = 0.26f))
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(progress)
-                        .fillMaxHeight()
-                        .background(Color.White)
-                )
+            Spacer(Modifier.height(3.dp))
+            Canvas(Modifier.fillMaxWidth().height(16.dp)) {
+                val radius = 7.dp.toPx()
+                val start = Offset(radius, center.y)
+                val end = Offset(size.width - radius, center.y)
+                val point = Offset(start.x + (end.x - start.x) * progress, center.y)
+                drawLine(Color.White.copy(alpha = .34f), start, end, 6.dp.toPx(), StrokeCap.Round)
+                drawLine(Color.White, start, point, 6.dp.toPx(), StrokeCap.Round)
+                if (session.audio == null && duration > 0) {
+                    session.version.chapters.orEmpty().forEach { chapter ->
+                        val fraction = (chapter.startSeconds * 1000 / duration).toFloat()
+                        if (fraction > 0 && fraction < 1) {
+                            val x = start.x + (end.x - start.x) * fraction
+                            drawLine(TvColors.Scrim, Offset(x, center.y - 3.dp.toPx()),
+                                Offset(x, center.y + 3.dp.toPx()), 2.dp.toPx())
+                        }
+                    }
+                }
+                drawCircle(TvColors.Scrim, radius + 1.dp.toPx(), point)
+                drawCircle(Color.White, radius, point)
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1306,9 +1320,10 @@ private fun PlayerHud(
                 }
                 Spacer(Modifier.weight(1f))
                 PromptText(
-                    text = "{Select} Play/Pause  ·  {Left}{Right} Seek  ·  {Up}{Menu} Options  ·  " + (if (hasNext) "{Down} Up next  ·  " else "") + "{Back} Back",
-                    color = TvColors.SecondaryText,
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "{Select} ${if (isPlaying) "Pause" else "Play"}  ·  {Left}{Right} Seek  ·  {Up}{Menu} Options  ·  " +
+                        (if (down != null) "{Down} $down  ·  " else "") + "{Back} Back",
+                    color = TvColors.OnSurface,
+                    style = MaterialTheme.typography.labelMedium,
                 )
             }
         }
