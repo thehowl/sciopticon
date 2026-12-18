@@ -28,6 +28,7 @@ import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlin.math.roundToInt
 
 private interface X11 : Library {
     fun XOpenDisplay(name: String?): Pointer?
@@ -97,8 +98,11 @@ class MpvVideoEngine(window: Window, private val style: SubtitleAppearance) : Vi
     @Volatile private var closed = false
 
     private var audioOnly = false
-    override fun setRate(rate: Float) { command("set", "speed", rate) }
-    override fun setVolume(volume: Double) { command("set", "volume", volume * 100) }
+    // The command-line "set" verb rejects numeric IPC arguments. Use typed properties.
+    override fun setRate(rate: Float) { command("set_property", "speed", rate) }
+    override fun setVolume(volume: Double) { command("set_property", "volume", volume * 100) }
+    override fun setAudioDelay(ms: Int) { command("set_property", "audio-delay", ms / 1000.0) }
+    override fun audioDelayMs() = value("audio-delay")?.toDoubleOrNull()?.let { (it * 1000).roundToInt() }
 
     override fun play(url: String, startSeconds: Double, audioOnly: Boolean, startPaused: Boolean): Boolean {
         this.audioOnly = audioOnly
@@ -109,7 +113,8 @@ class MpvVideoEngine(window: Window, private val style: SubtitleAppearance) : Vi
             else -> "auto-copy-safe"
         }
         val executable = mpvExecutable ?: return false
-        if (System.getenv("SILO_RIG_TRACE") == "1") {
+        val trace = System.getenv("SILO_RIG_TRACE") == "1"
+        if (trace) {
             System.err.println("[rig] mpv-source:" + if (executable == packageRoot?.resolve("resources/player/mpv")) "bundle" else "external")
         }
         val builder = ProcessBuilder(
@@ -143,7 +148,9 @@ class MpvVideoEngine(window: Window, private val style: SubtitleAppearance) : Vi
                 SocketChannel.open(StandardProtocolFamily.UNIX).use { socket ->
                     socket.connect(UnixDomainSocketAddress.of(endpoint))
                     channel = socket
-                    val keys = listOf("hwdec-current", "video-out-params/w", "track-list", "aid", "sid", "pause", "time-pos", "duration")
+                    val keys = mutableListOf("hwdec-current", "video-out-params/w", "track-list", "aid", "sid",
+                        "pause", "time-pos", "duration", "audio-delay")
+                    if (trace) keys.addAll(listOf("speed", "volume"))
                     keys.forEachIndexed { index, key -> command("observe_property", index, key) }
                     command("loadfile", url)
                     Channels.newInputStream(socket).bufferedReader().useLines { events ->
@@ -154,6 +161,9 @@ class MpvVideoEngine(window: Window, private val style: SubtitleAppearance) : Vi
                                     val key = msg.getValue("name").jsonPrimitive.content
                                     val data = msg["data"]
                                     if (data == null) properties.remove(key) else properties[key] = data
+                                    if (trace && (key == "speed" || key == "volume")) {
+                                        System.err.println("[rig] mpv-$key:${value(key)?.toDoubleOrNull()}")
+                                    }
                                 }
                                 "playback-restart" -> playing = true
                                 "end-file" -> terminal = if (msg["reason"]?.jsonPrimitive?.content == "eof") State.ENDED else State.ERROR

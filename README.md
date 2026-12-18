@@ -291,6 +291,10 @@ tracks with their own styling may keep their original appearance.
 **Description language** sets the catalog language for this profile across
 devices. **Use library language** restores the library default.
 
+During video playback, **Audio → Audio timing** moves sound earlier or
+later in 50 ms steps, up to five seconds in either direction. Your profile
+keeps this adjustment on this device. Choose **Reset** to clear it.
+
 Hold a seek control to see a thumbnail above the timeline when Silo has
 generated previews for that file. If a thumbnail is missing, the time
 continues to update. Release to jump.

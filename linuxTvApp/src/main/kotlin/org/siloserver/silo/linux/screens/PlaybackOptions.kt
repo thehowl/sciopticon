@@ -91,6 +91,10 @@ internal fun PlaybackOptions(
     fun choose(selection: SelectedPlaybackTracksV3?) {
         if (selection == null) onDismiss() else onChange(quality, selection)
     }
+    fun adjustAudio(ms: Int) {
+        app.viewing.saveAudioDelay(ms)
+        engine.setAudioDelay(app.viewing.audioDelayMs)
+    }
     fun selectSubtitle(track: TrackOption?) {
         val selection = media.selectSubtitle(track)
         if (selection == null) app.trace("player-subtitle:id=${track?.id ?: -1}")
@@ -138,6 +142,7 @@ internal fun PlaybackOptions(
             val decoder = engine.decoder().takeUnless { it.equals(engine.name, ignoreCase = true) }
             row("Player", listOfNotNull(engine.name, decoder).joinToString(" · "))
             row("Delivery", session.deliveryLabel())
+            engine.audioDelayMs()?.takeIf { it != 0 }?.let { row("Audio delay", "$it ms") }
             row("Container", session.container?.uppercase())
             row("Source video", listOfNotNull(file.resolution, file.codecVideo?.uppercase(),
                 "HDR".takeIf { file.hdr }).joinToString(" · "))
@@ -161,6 +166,15 @@ internal fun PlaybackOptions(
             add(Choice("Off", media.audioId == null) { choose(media.selectAudio(null)) })
             media.audio.forEach { track ->
                 add(Choice(track.title, track.id == media.audioId) { choose(media.selectAudio(track)) })
+            }
+            if (media.audio.isNotEmpty()) {
+                val ms = app.viewing.audioDelayMs
+                val timing = when {
+                    ms > 0 -> "$ms ms later"
+                    ms < 0 -> "${-ms} ms earlier"
+                    else -> "0 ms"
+                }
+                add(Choice("Audio timing", detail = timing) { adjustAudio(0) })
             }
         }
         "Subtitles" -> buildList {
@@ -218,9 +232,15 @@ internal fun PlaybackOptions(
     val list = rememberLazyListState()
     LaunchedEffect(page, index) { list.scrollToItem((index - 2).coerceAtLeast(0)) }
     LaunchedEffect(page) {
+        if (page == "Audio") app.trace("audio-delay:decoder_ms=${engine.audioDelayMs()}")
         app.trace("playback-menu:$page:items=${choices.size}:audio=${media.decodedAudio.size}:subtitles=${media.inventory.size}:qualities=${qualities.size}")
     }
+    val timing = page == "Audio" && media.audio.isNotEmpty() && index == choices.lastIndex
     RegisterTvInput(priority = 10) { action ->
+        if (timing && (action == TvAction.Left || action == TvAction.Right)) {
+            adjustAudio(app.viewing.audioDelayMs + if (action == TvAction.Left) -50 else 50)
+            return@RegisterTvInput
+        }
         when (action) {
             TvAction.Up -> index = (index - 1).coerceAtLeast(0)
             TvAction.Down -> index = (index + 1).coerceAtMost(choices.lastIndex)
@@ -270,7 +290,12 @@ internal fun PlaybackOptions(
                 Text(help, modifier = Modifier.padding(horizontal = 12.dp), color = TvColors.SecondaryText,
                     style = MaterialTheme.typography.bodyMedium)
             }
-            PromptText(if (page == "Media info") "{Up}{Down} Scroll   ·   {Back} Back" else "{Select} Select   ·   {Back} Back",
+            val hint = when {
+                timing -> "{Left} Earlier   {Right} Later   {Select} Reset\n{Back} Back"
+                page == "Media info" -> "{Up}{Down} Scroll   ·   {Back} Back"
+                else -> "{Select} Select   ·   {Back} Back"
+            }
+            PromptText(hint,
                 modifier = Modifier.padding(horizontal = 12.dp),
                 color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
         }

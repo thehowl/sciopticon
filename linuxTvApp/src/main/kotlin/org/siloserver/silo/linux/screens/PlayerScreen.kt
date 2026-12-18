@@ -501,6 +501,9 @@ private fun PlayerAttempt(
                 }
                 isPlaying = state == State.PLAYING
                 val audioId = video.audioTrack()
+                if (session.audio == null && audioId >= 0 && previousAudio != audioId && viewing.audioDelayMs != 0) {
+                    video.setAudioDelay(viewing.audioDelayMs)
+                }
                 if (previousAudio != null && previousAudio != audioId) appState.trace("player-audio:id=$audioId")
                 previousAudio = audioId
                 val time = video.timeMs()

@@ -106,8 +106,15 @@ def exercise():
             ("set_playback_speed", {"speed": 1.5}, {"playbackSpeed": 1.5}),
             ("set_playback_speed", {"speed": 1.0}, {"playbackSpeed": 1.0}),
         ]:
+            before = len(read_log())
             send("control", name=name, **args)
             receive(matches=lambda s: expected.items() <= s.items())
+            if "video-engine:mpv:" in read_log():
+                if name == "set_playback_speed":
+                    wait_log(f"mpv-speed:{args['speed']}", after=before)
+                else:
+                    volume = 0.0 if expected.get("isMuted") else expected["volume"] * 100
+                    wait_log(f"mpv-volume:{volume}", after=before)
         send("control", name="play")
         receive(matches=lambda s: s["isPlaying"])
         wait_log("video-state:PLAYING", after=mark)

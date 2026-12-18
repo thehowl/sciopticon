@@ -47,6 +47,9 @@ internal class ViewingSettings(
     private var operation: Job? = null
     private var rewindKey = ""
     private var audioTabKey = ""
+    private var audioDelayKey = ""
+    var audioDelayMs by mutableStateOf(0)
+        private set
     var showAudio by mutableStateOf(true)
         private set
     private var limitKey = ""
@@ -99,6 +102,8 @@ internal class ViewingSettings(
         rewindKey = "rewind:${entry.id}:${entry.accountId}:${profile.id}"
         audioTabKey = "audio-tab:${entry.id}:${entry.accountId}:${profile.id}"
         showAudio = app.preferences.getBoolean(audioTabKey, true)
+        audioDelayKey = "${Keys.AudioSyncMs}:${entry.id}:${entry.accountId}:${profile.id}"
+        audioDelayMs = app.preferences.getInt(audioDelayKey).coerceIn(-5000, 5000)
         rewind = app.preferences.getInt(rewindKey, DefaultResumeRewindSeconds.toInt()).coerceIn(0, 30)
         limitKey = "autoplay-limit:${entry.id}:${entry.accountId}:${profile.id}"
         autoplayLimit = app.preferences.getInt(limitKey, 3)
@@ -127,6 +132,11 @@ internal class ViewingSettings(
         autoplayLimit = count
         app.preferences.edit().putInt(limitKey, count).apply()
         app.trace("autoplay-limit:$count")
+    }
+
+    fun saveAudioDelay(ms: Int) {
+        audioDelayMs = ms.coerceIn(-5000, 5000)
+        app.preferences.edit().putInt(audioDelayKey, audioDelayMs).apply()
     }
 
     fun saveRewind(seconds: Int) {
