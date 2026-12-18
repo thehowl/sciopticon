@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Check Silo's session controls when the socket is unavailable."""
+"""Check Silo's session controls and the server's fallback when the socket is unavailable."""
 import http.server
 import json
 import os
 import tempfile
 import threading
+import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -80,9 +81,9 @@ def disconnected(root, base, password):
             for path, code in (("/progress", "playback_session_paused_timeout"), ("/replan", "playback_session_ended")):
                 mark = start()
                 link.sent.clear()
-                link.problem, link.refuse = code, path
                 drive.tap("X", .45)
                 wait_log("player-pause:", after=mark)
+                link.problem, link.refuse = code, path
                 if path == "/replan":
                     actions("Up Down Select Down Select")
                 assert link.sent.wait(8), path
@@ -95,6 +96,35 @@ def disconnected(root, base, password):
             link.shutdown()
 
 
+def live(root, base, password, headers, movie):
+    login(root, base, password)
+    mark = start()
+    session = rig.wait_player(mark, "Film")[0]
+    wait_log("playback-control:connected", 12, after=mark)
+    files = api(base, "catalog/items/" + movie, headers=headers)["versions"]
+    for file in files:
+        api(base, f"markers/files/{file['file_id']}", {"intro": {"start_seconds": 0, "end_seconds": 31}},
+            headers, method="PUT")
+    wait_log("skip-prompt:intro:", 12, after=mark)
+    wait_screen(.45)
+    rig.shot("marker-update")
+    print("PASS a new intro marker reaches the current session")
+    for i, (action, signal) in enumerate((("pause", "player-pause:"), ("message", "playback-control:message"),
+                                          ("resume", "player-play:"), ("stop", "back:Shell")), 1):
+        after = len(read_log())
+        command = dict(command_id=str(uuid.uuid4()), sequence=i)
+        if action == "message":
+            command["message"] = "Playback test in progress."
+        receipt = api(base, f"admin/sessions/{session}/{action}", command, headers)
+        assert receipt["outcome"] == "applied" and receipt["delivery"] != "fallback_scheduled"
+        wait_log(signal, 8, after=after)
+        if action == "message":
+            wait_screen(.4)
+            rig.shot("server-message")
+    left(mark, "server-stop")
+    print("PASS Silo pauses, sends a message, resumes and stops a live session")
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Run with Python assertions enabled")
@@ -105,5 +135,9 @@ if __name__ == "__main__":
         media(root / "media")
         add_tracks(root / "media/movies")
         with server(root / "media") as base:
-            password, _, _, _ = setup(base)
+            password, headers, movie, _ = setup(base)
             disconnected(root / "offline", base, password)
+            try:
+                live(root / "live", base, password, headers, movie)
+            finally:
+                rig.stop_app()

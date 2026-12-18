@@ -3,6 +3,7 @@ package org.siloserver.silo.linux.playback
 import org.siloserver.silo.common.ui.LanguageNames
 import org.siloserver.silo.model.catalog.AudioTrack
 import org.siloserver.silo.model.playback.PlaybackDelivery
+import org.siloserver.silo.model.playback.PlaybackSubtitleInventoryItemV3
 import org.siloserver.silo.model.playback.PlaybackTrackIdentityV3
 import org.siloserver.silo.model.playback.PlaybackQualityOption
 import org.siloserver.silo.model.playback.PlayerSubtitleInfo
@@ -67,6 +68,12 @@ internal fun DesktopPlaybackSession.lowerPartyQuality(): PlaybackQualityOption? 
         .maxByOrNull { it.height }
 }
 
+internal fun PlaybackSubtitleInventoryItemV3.subtitleInfo() = PlayerSubtitleInfo(
+    index = combinedIndex, language = language, codec = codec, label = label,
+    source = source, forced = forced, hearingImpaired = hearingImpaired,
+    url = url.orEmpty(), serverTrackId = trackId, syncKey = syncKey,
+)
+
 // The local menu and phone must offer the same tracks. An engine ID only
 // selects a decoded stream; a source identity requires a new server plan.
 internal class VideoChoices(val session: DesktopPlaybackSession, private val engine: VideoEngine) {
@@ -92,13 +99,7 @@ internal class VideoChoices(val session: DesktopPlaybackSession, private val eng
         TrackOption(track.id, if (original) sourceAudio[i].optionLabel(i) else track.label)
     }
 
-    val inventory = session.plan.subtitle.inventory.filterNot { it.isUnplayableSubtitle() }.map { row ->
-        PlayerSubtitleInfo(
-            index = row.combinedIndex, language = row.language, codec = row.codec, label = row.label,
-            source = row.source, forced = row.forced, hearingImpaired = row.hearingImpaired,
-            url = row.url.orEmpty(), serverTrackId = row.trackId,
-        )
-    }
+    val inventory = session.plan.subtitle.inventory.filterNot { it.isUnplayableSubtitle() }.map { it.subtitleInfo() }
     val subtitles = if (inventory.isEmpty()) {
         engine.subtitleTracks().map { TrackOption(it.id, it.label) }
     } else inventory.subtitleOptions()

@@ -245,7 +245,7 @@ class DefaultPlaybackRealtimeClient(
             PlaybackHelloEnvelope.serializer(),
             PlaybackHelloEnvelope(
                 sessionId = sessionId,
-                client = HelloClient(),
+                client = HelloClient(name = "sciopticon"),
                 capabilities = HelloCapabilities(PlaybackCommandNames.Supported),
             ),
         ),

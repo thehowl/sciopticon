@@ -113,7 +113,7 @@ internal fun PlaybackOptions(
     val panel = PlaybackPanel.entries.firstOrNull { it.name == page } ?: PlaybackPanel.Playback
     var index by remember { mutableStateOf(0) }
     var parentIndex by remember { mutableStateOf(0) }
-    val media = remember { VideoChoices(session, engine) }
+    val media = remember(session) { VideoChoices(session, engine) }
     val audioId = media.audioId
     val subtitleId = media.subtitleId
     val activeAudio = media.audio.find { it.id == audioId }?.title ?: "Off"

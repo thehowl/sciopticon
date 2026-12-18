@@ -89,11 +89,13 @@ import org.siloserver.silo.linux.playback.VideoChoices
 import org.siloserver.silo.linux.playback.VideoSizing
 import org.siloserver.silo.linux.playback.atBrightness
 import org.siloserver.silo.linux.playback.absoluteUrl
+import org.siloserver.silo.linux.playback.listenForPlaybackCommands
 import org.siloserver.silo.linux.playback.lowerPartyQuality
 import org.siloserver.silo.linux.playback.nextEpisode
 import org.siloserver.silo.linux.playback.replan
 import org.siloserver.silo.linux.playback.serverEnd
 import org.siloserver.silo.linux.playback.startDesktopPlayback
+import org.siloserver.silo.linux.playback.withServerEvent
 import org.siloserver.silo.linux.ui.BackdropCard
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.MediaGlyph
@@ -102,7 +104,9 @@ import org.siloserver.silo.linux.ui.TvActionButton
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.playback.PlaybackAction
 import org.siloserver.silo.playback.ShufflePlayback
+import org.siloserver.silo.watchtogether.RoomTransportResult
 import org.siloserver.silo.model.playback.PlaybackDelivery
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
 import org.siloserver.silo.model.catalog.EpisodeCodeStyle
@@ -452,6 +456,59 @@ private fun PlayerAttempt(
         }
     }
 
+    LaunchedEffect(activeSession?.sessionId, loading, stopped) {
+        val current = activeSession ?: return@LaunchedEffect
+        if (loading || stopped || current.audio != null || engine == null) return@LaunchedEffect
+        fun command(action: PlaybackAction): Boolean {
+            if (stopped || appState.route !== playerRoute) return false
+            if (action is PlaybackAction.ShowMessage) {
+                notice = action.message
+                appState.trace("playback-control:message")
+                return true
+            }
+            if (changing || gesture != null || shuffling) return false
+            when (action) {
+                PlaybackAction.Pause, PlaybackAction.Unpause, PlaybackAction.TogglePlayPause -> {
+                    val pause = if (action == PlaybackAction.TogglePlayPause) isPlaying else action == PlaybackAction.Pause
+                    if (binding != null) return binding.requestPlayPause(pause) == RoomTransportResult.Sent
+                    if (options && !pause) return false
+                    resumeAfterMenu = false
+                    if (pause == isPlaying) togglePlayback()
+                }
+                is PlaybackAction.SeekTo -> {
+                    if (action.positionSeconds < 0) return false
+                    if (binding != null) return binding.requestSeek(action.positionSeconds) == RoomTransportResult.Sent
+                    seekBy((action.positionSeconds * 1000).toLong() - positionMs)
+                }
+                is PlaybackAction.SetAudioTrack, is PlaybackAction.SetSubtitleTrack -> {
+                    val session = activeSession ?: return false
+                    val choices = VideoChoices(session, engine)
+                    val selection = if (action is PlaybackAction.SetAudioTrack) {
+                        choices.selectAudio(choices.audio.getOrNull(action.index) ?: return false)
+                    } else {
+                        val index = (action as PlaybackAction.SetSubtitleTrack).index
+                        val track = when {
+                            index == -1 -> null
+                            choices.inventory.isEmpty() -> choices.subtitles.getOrNull(index) ?: return false
+                            else -> choices.subtitles.firstOrNull { it.source?.index == index } ?: return false
+                        }
+                        choices.selectSubtitle(track)
+                    }
+                    if (selection != null && selection != choices.tracks) replacePlan(session, choices.quality, selection)
+                }
+                PlaybackAction.Ignore -> Unit
+                else -> return false
+            }
+            return true
+        }
+        listenForPlaybackCommands(appState, current.sessionId, ::leavePlayback, ::command) { event ->
+            val session = activeSession ?: return@listenForPlaybackCommands
+            if (!stopped && !changing) activeSession = session.withServerEvent(event) {
+                replacePlan(session, session.request.qualityPreference, session.plan.selectedTracks, refresh = true)
+            }
+        }
+    }
+
     val marker = skipPrompt(
         appState, activeSession, party != null, positionMs,
         running = isPlaying && !loading && !changing && !options && !showNext && gesture == null,
@@ -703,7 +760,7 @@ private fun PlayerAttempt(
         val current = activeSession ?: return@LaunchedEffect
         while (isActive && !stopped) {
             delay(5_000)
-            if (!loading && !stopped && !changing && positionMs > 0 && party?.preparing != true) {
+            if (!loading && !stopped && !changing && (positionMs > 0 || !isPlaying) && party?.preparing != true) {
                 report(current, positionMs / 1000.0, !isPlaying)
                 if (!stopped && isPlaying) saveBookPosition()
             }
@@ -906,7 +963,7 @@ private fun PlayerAttempt(
         }
         val status = binding?.let { partyStatus(appState, it) }
         (notice ?: status)?.let {
-            Box(Modifier.align(Alignment.TopCenter).padding(top = if (controlsVisible) 94.dp else 40.dp)) { HudChip(it) }
+            Box(Modifier.align(Alignment.TopCenter).padding(top = if (controlsVisible) 94.dp else 40.dp)) { PlaybackNotice(it) }
         }
         if (loading) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.86f))) {
@@ -1400,7 +1457,16 @@ private fun TransportButton(icon: MediaGlyph, description: String, primary: Bool
 }
 
 @Composable
-internal fun HudChip(label: String) {
+internal fun PlaybackNotice(message: String) {
+    // Messages from the server are plain text. Never interpret them as button prompts.
+    Text(message, Modifier.background(TvColors.SurfaceElevated, RoundedCornerShape(14.dp))
+        .padding(horizontal = 24.dp, vertical = 13.dp),
+        style = MaterialTheme.typography.bodyLarge, color = TvColors.OnSurface,
+        maxLines = 4, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+private fun HudChip(label: String) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))

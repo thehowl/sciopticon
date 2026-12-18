@@ -57,7 +57,7 @@ import org.siloserver.silo.linux.platform.desktopPlatformModule
 import org.siloserver.silo.linux.screens.AccountsScreen
 import org.siloserver.silo.linux.screens.ForgetScreen
 import org.siloserver.silo.linux.screens.DetailScreen
-import org.siloserver.silo.linux.screens.HudChip
+import org.siloserver.silo.linux.screens.PlaybackNotice
 import org.siloserver.silo.linux.screens.LibraryOptions
 import org.siloserver.silo.linux.screens.LoginScreen
 import org.siloserver.silo.linux.screens.ManageProfiles
@@ -267,7 +267,7 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
                 if (appState.route !is AppRoute.Player) delay(5_000)
                 appState.playbackNotice = null
             }
-            Box(Modifier.align(Alignment.TopCenter).padding(32.dp)) { HudChip(message) }
+            Box(Modifier.align(Alignment.BottomCenter).padding(48.dp)) { PlaybackNotice(message) }
         }
         // Keep the menu and its selection alive so a failed download can be retried.
         if (appState.updates.installing) {

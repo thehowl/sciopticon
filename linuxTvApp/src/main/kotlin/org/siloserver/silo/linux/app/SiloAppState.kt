@@ -329,6 +329,7 @@ class SiloAppState(
     val serverRegistry: ServerRegistry = koin.get()
     val serverIdentity: ServerIdentityRepository = koin.get()
     val tokenManager: TokenManager = koin.get()
+    internal val newPlaybackControl = { koin.get<org.siloserver.silo.network.PlaybackRealtimeClient>() }
     val playbackRepository: PlaybackRepository = koin.get()
     val playbackApi: PlaybackV2Api = koin.get()
     internal val connectionTests = org.siloserver.silo.linux.playback.ConnectionTests(this)
