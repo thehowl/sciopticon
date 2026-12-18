@@ -53,7 +53,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -93,6 +92,7 @@ import org.siloserver.silo.linux.ui.TvTextEntry
 import org.siloserver.silo.linux.ui.TvCardShape
 import org.siloserver.silo.linux.ui.TvPanelShape
 import org.siloserver.silo.linux.ui.TvPillButton
+import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.artworkRef
 import org.siloserver.silo.model.catalog.ArtworkRef
 import org.siloserver.silo.model.catalog.BrowseItem
@@ -115,6 +115,7 @@ import org.siloserver.silo.overlays.OverlayDataExtractor
 import org.siloserver.silo.model.section.cappedForRow
 import org.siloserver.silo.model.section.offersExploreAll
 import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.network.accountsOn
 import org.siloserver.silo.network.apiv2.CatalogContinuationV2
 import org.siloserver.silo.network.apiv2.HistoryContinuationV2
 import org.siloserver.silo.network.apiv2.HistoryWatchV2
@@ -187,14 +188,29 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
     val unread by appState.notifications.unreadCount.collectAsState()
     var menuIndex by remember(requestsEnabled, partyEnabled) { mutableStateOf(0) }
     val updates = appState.updates
+    fun shortcut(label: String, open: () -> Unit) = TvOption(label) {
+        appState.profileMenuOpen = false
+        open()
+    }
     val menuItems = buildList {
-        add("Switch profile")
-        add(if (unread > 0) "Settings   ·   $unread unread" else "Settings")
-        if (requestsEnabled) add("Requests")
-        if (partyEnabled) add("Watch Party")
-        if (updates.enabled) add(updates.label)
-        add("Sign out")
-        add("Exit Sciopticon")
+        add(shortcut("Switch profile") {
+            appState.loadProfiles()
+            appState.navigate(AppRoute.Profiles)
+        })
+        add(shortcut(if (unread > 0) "Settings   ·   $unread unread" else "Settings") { appState.navigate(AppRoute.Settings) })
+        if (requestsEnabled) add(shortcut("Requests") { appState.navigate(AppRoute.Requests()) })
+        if (partyEnabled) add(shortcut("Watch Party") { appState.navigate(AppRoute.Party()) })
+        add(shortcut("History") {
+            val tab = ShellTab.ForYou
+            appState.switchSection(tab, personalSections.indexOf("History"))
+            appState.selectedTab = tab
+            topFocused = false
+            appState.trace("tab:ForYou")
+        })
+        add(shortcut("Accounts and servers") { appState.navigate(AppRoute.Accounts) })
+        if (updates.enabled) add(TvOption(updates.label) { updates.activate() })
+        add(shortcut("Sign out…", appState::signOut))
+        add(shortcut("Exit Sciopticon", onExit))
     }
     val activeProfile = appState.activeProfile
     val test = appState.viewing.autoTest && LocalWindowInfo.current.isWindowFocused && !updates.installing
@@ -209,25 +225,6 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
     fun openMenu() {
         menuIndex = 0
         appState.profileMenuOpen = true
-    }
-
-    fun selectMenu(index: Int) {
-        if (updates.enabled && index == menuItems.lastIndex - 2) {
-            updates.activate()
-            return
-        }
-        appState.profileMenuOpen = false
-        when (index) {
-            0 -> {
-                appState.loadProfiles()
-                appState.navigate(AppRoute.Profiles)
-            }
-            1 -> appState.navigate(AppRoute.Settings)
-            menuItems.lastIndex -> onExit()
-            menuItems.lastIndex - 1 -> appState.signOut()
-            else -> if (requestsEnabled && index == 2) appState.navigate(AppRoute.Requests())
-                else if (partyEnabled) appState.navigate(AppRoute.Party())
-        }
     }
 
     fun activateTop(index: Int) {
@@ -259,7 +256,7 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
             when (action) {
                 TvAction.Up -> menuIndex = (menuIndex - 1).coerceAtLeast(0)
                 TvAction.Down -> menuIndex = (menuIndex + 1).coerceAtMost(menuItems.lastIndex)
-                TvAction.Select -> selectMenu(menuIndex)
+                TvAction.Select -> menuItems[menuIndex].select()
                 TvAction.Back, TvAction.Menu -> appState.profileMenuOpen = false
                 else -> Unit
             }
@@ -393,7 +390,6 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
                 appState = appState,
                 menuItems = menuItems,
                 menuIndex = menuIndex,
-                onSelect = ::selectMenu,
                 onDismiss = { appState.profileMenuOpen = false },
             )
         }
@@ -403,12 +399,15 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
 @Composable
 private fun ProfileMenuOverlay(
     appState: SiloAppState,
-    menuItems: List<String>,
+    menuItems: List<TvOption>,
     menuIndex: Int,
-    onSelect: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val profile = appState.activeProfile
+    val server = appState.serverRegistry.activeEntry.value
+    val username = if (server != null && appState.serverRegistry.accountsOn(server.id).size > 1) {
+        appState.serverRegistry.activeAccount.value?.username?.takeIf { it.isNotBlank() }
+    } else null
     Box(
         Modifier
             .fillMaxSize()
@@ -432,7 +431,7 @@ private fun ProfileMenuOverlay(
                 .background(TvColors.SurfaceVariant)
                 .border(1.dp, TvColors.Outline, TvPanelShape)
                 .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -443,28 +442,27 @@ private fun ProfileMenuOverlay(
                         .border(1.dp, TvColors.Outline, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        profile?.name?.take(1)?.uppercase() ?: "?",
-                        color = TvColors.OnSurface,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    ProfilePicture(appState, profile?.name.orEmpty(), profile?.avatar, profile?.avatarUrl,
+                        17.sp, Modifier.fillMaxSize().padding(3.dp))
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text(profile?.name ?: "Profile", color = TvColors.OnSurface, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        appState.serverRegistry.activeEntry.value?.displayName ?: "Silo",
-                        color = TvColors.SecondaryText,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    Text(profile?.name ?: "Profile", color = TvColors.OnSurface, style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(listOfNotNull(server?.displayName ?: "Silo", username).joinToString("  ·  "),
+                        color = TvColors.SecondaryText, style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Spacer(Modifier.height(2.dp))
             menuItems.forEachIndexed { index, item ->
+                val signOut = index == menuItems.lastIndex - 1
+                if (signOut) Spacer(Modifier.fillMaxWidth().height(1.dp).background(TvColors.Outline))
                 TvPillButton(
-                    label = item,
+                    label = item.label,
                     focused = menuIndex == index,
-                    onClick = { onSelect(index) },
+                    destructive = signOut,
+                    onClick = item.select,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -929,6 +927,17 @@ private fun GridCardActions(app: SiloAppState, item: BrowseItem, close: () -> Un
     }
 }
 
+private val personalSections = listOf("Watchlist", "Favorites", "History", "Discover")
+
+private fun SiloAppState.switchSection(tab: ShellTab, index: Int) {
+    if (browseSection[tab] == index) return
+    browsePrefix.remove(tab)
+    browseSection[tab] = index
+    if (tab == ShellTab.ForYou) discoverFocus = null
+    browseReturn.remove(tab)
+    browseFocus[tab] = 0
+}
+
 @Composable
 private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: ShellContentInput) {
     val columns = posterColumns()
@@ -936,7 +945,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
     val choices = remember(appState.libraries, tab) {
         appState.librariesFor(tab)
     }
-    val sections = if (personal) listOf("Watchlist", "Favorites", "History", "Discover") else choices.map { it.name }
+    val sections = if (personal) personalSections else choices.map { it.name }
     val section = (appState.browseSection[tab] ?: 0).coerceIn(0, sections.lastIndex.coerceAtLeast(0))
     val library = choices.getOrNull(section)
     val source = if (personal) sections[section].lowercase() else null
@@ -1025,10 +1034,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
     }
     fun switchSection(index: Int) {
         if (index !in sections.indices || section == index) return
-        appState.browsePrefix.remove(tab)
-        appState.browseSection[tab] = index
-        if (personal) appState.discoverFocus = null
-        setFocus(0)
+        appState.switchSection(tab, index)
     }
 
     LaunchedEffect(feed) {

@@ -107,6 +107,7 @@ fun TvPillButton(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     enabled: Boolean = true,
+    destructive: Boolean = false,
 ) {
     val background = when {
         focused -> TvColors.FocusedContainer
@@ -115,6 +116,7 @@ fun TvPillButton(
     }
     val content = when {
         focused -> TvColors.FocusedContent
+        destructive -> TvColors.Error
         enabled -> TvColors.OnSurface
         else -> TvColors.TertiaryText
     }

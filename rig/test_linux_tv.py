@@ -1003,8 +1003,15 @@ def main() -> int:
     wait_log("back:Shell")
     check(True, "B cancels Switch profile without signing out")
     wait_screen(.35)
+    offset = len(read_log())
     drive.tap("START", .25)
-    for _ in range(3):
+    drive.action("Down")
+    drive.action("Down")
+    drive.tap("A", .35)
+    history = wait_log("library-loaded:History:count=", after=offset)
+    check("library-loaded:History:count=0" not in history[offset:], "Profile menu opens viewing history directly")
+    drive.tap("START", .25)
+    for _ in range(5):
         drive.action("Down")
     drive.tap("A")
     check_exited("Exit Sciopticon closes the app from the controller")

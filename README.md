@@ -185,7 +185,11 @@ To quit without signing in, go back to **Connect to Silo** or
 **Accounts and servers**, then choose **Exit Sciopticon**. Going back
 from the initial server screen highlights the exit option.
 
-**Settings → Accounts and servers** lists saved logins by server. Choose
+The profile menu opens **History** and **Accounts and servers** directly.
+If you have several logins on the current server, the menu shows the
+active username beside the server name.
+
+**Accounts and servers** is also in Settings. It lists logins by server. Choose
 **Add account** to sign in as another user, or **Connect to another server**
 to enter a new address. Switching accounts opens the profile picker, where
 protected profiles require their PIN. You can also choose **Accounts** from
