@@ -133,7 +133,6 @@ def exercise():
             wait_log(expected, after=mark)
         wait_log("disconnected gamepad SDL:", after=mark)
         print(f"PASS {action} with hot-plugged controller")
-    x.XCloseDisplay(display)
     mark = len(read_log())
     drive.action("Select")
     wait_log("http-approval-required", after=mark)
@@ -143,6 +142,40 @@ def exercise():
     drive.action("Select")
     wait_log("server-connected:http://127.0.0.1:8091")
     print("PASS mixed text entry and right-stick navigation on the original pad")
+
+    wait_log("sign-in-options:password=true")
+    wait_screen(.55)
+    drive.action("Down")
+    drive.action("Select", .45)
+    type_keys(*map(ord, "sampletext"))
+
+    def field():
+        # Compare only the start of this synthetic password, excluding the blinking cursor.
+        return subprocess.check_output(["import", "-display", rig.DISPLAY, "-window", "root",
+                                        "-crop", "64x32+310+148", "-depth", "8", "gray:-"])
+
+    masked = field()
+
+    def changed():
+        return sum(abs(a - b) > 45 for a, b in zip(masked, field()))
+
+    for blur in (False, True):
+        drive.raw_press("Y", 1)
+        try:
+            wait_screen(.45)
+            assert changed() > 50
+            if blur:
+                focus(x.XDefaultRootWindow(display))
+                assert changed() < 15
+                focus(window)
+                assert changed() < 15
+        finally:
+            drive.raw_press("Y", 0)
+        wait_screen(.45)
+        assert changed() < 15
+    assert "sampletext" not in read_log()
+    x.XCloseDisplay(display)
+    print("PASS password reveal ends on release or focus loss without submitting or logging the value")
 
 
 if __name__ == "__main__":

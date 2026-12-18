@@ -529,6 +529,7 @@ internal fun CreateAccountScreen(appState: SiloAppState, backToLogin: (() -> Uni
             subTitle = subtitle,
             initial = initial,
             masked = masked,
+            revealPassword = fieldIndex == 2,
             onSubmit = { value ->
                 when (fieldIndex) {
                     0 -> username = value.trim()
@@ -696,6 +697,7 @@ fun LoginScreen(appState: SiloAppState, serverUrl: String) {
             title = if (isPassword) "Password" else "Username",
             initial = if (isPassword) password else username,
             masked = isPassword,
+            revealPassword = isPassword,
             onSubmit = { value ->
                 if (isPassword) password = value else username = value.trim()
                 editingField = null

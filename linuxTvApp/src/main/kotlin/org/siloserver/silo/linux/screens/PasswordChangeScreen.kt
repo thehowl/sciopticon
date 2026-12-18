@@ -67,7 +67,7 @@ internal fun PasswordChangeScreen(app: SiloAppState) {
         ButtonRow(listOf(if (form) "Save password" else "Try again", "Sign out"), focus - submit) { activate(it + submit) }
     }
     editing?.let { i ->
-        TvTextEntry(labels[i], initial = values[i], masked = true, onSubmit = { value ->
+        TvTextEntry(labels[i], initial = values[i], masked = true, revealPassword = true, onSubmit = { value ->
             when (i) {
                 0 -> model.onCurrentPasswordChanged(value)
                 1 -> model.onNewPasswordChanged(value)

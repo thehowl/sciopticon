@@ -185,6 +185,10 @@ use the password form. For OIDC, complete the code flow on the other device.
 If the server recognizes the network identity of this machine, it also
 offers a button to sign in as that user.
 
+While editing a password, hold the button shown in the password hint
+to check what you typed. Release it to hide the password again. PINs and
+invitation codes stay hidden.
+
 On servers that accept invite codes, **Create account** appears at sign-in.
 If an administrator gave you a temporary password, choose your new one
 before selecting a profile. If the connection drops during that change,

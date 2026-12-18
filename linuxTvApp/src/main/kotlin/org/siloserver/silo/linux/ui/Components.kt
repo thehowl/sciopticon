@@ -76,7 +76,8 @@ import org.siloserver.silo.overlays.CardWatchStatus
 import org.siloserver.silo.overlays.EDGE_INSET
 import org.siloserver.silo.overlays.POSTER_REFERENCE_WIDTH
 import org.siloserver.silo.overlays.WATCH_STATUS_SIZE
-import org.siloserver.silo.linux.input.RegisterTvInput
+import org.siloserver.silo.linux.input.LocalTvInputRegistry
+import org.siloserver.silo.linux.input.RegisterTimedTvInput
 import org.siloserver.silo.linux.input.TvAction
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -473,6 +474,7 @@ fun TvTextEntry(
     subTitle: String? = null,
     initial: String = "",
     masked: Boolean = false,
+    revealPassword: Boolean = false,
     onSubmit: (String) -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -482,9 +484,15 @@ fun TvTextEntry(
     var focused by remember { mutableStateOf(false) }
     var bounds by remember { mutableStateOf<Rect?>(null) }
     var field by remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
-    RegisterTvInput(priority = 100, textEntry = true) { action ->
+    val controller = LocalTvInputRegistry.current.controller
+    var revealed by remember(focused, window.isWindowFocused) { mutableStateOf(false) }
+    RegisterTimedTvInput(priority = 100, textEntry = true, onRelease = { action, _ ->
+        if (action == TvAction.Options) revealed = false
+    }) { action, held ->
+        if (held != 0L) return@RegisterTimedTvInput
         when (action) {
-            TvAction.Select, TvAction.Options, TvAction.Menu -> onSubmit(field.text)
+            TvAction.Options -> if (revealPassword) revealed = true else onSubmit(field.text)
+            TvAction.Select, TvAction.Menu -> onSubmit(field.text)
             TvAction.Back -> onCancel()
             else -> Unit
         }
@@ -542,7 +550,7 @@ fun TvTextEntry(
                     textStyle = MaterialTheme.typography.titleLarge.copy(color = TvColors.OnSurface),
                     singleLine = true,
                     cursorBrush = SolidColor(Color.White),
-                    visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None,
+                    visualTransformation = if (masked && !revealed) PasswordVisualTransformation() else VisualTransformation.None,
                     modifier = Modifier.fillMaxWidth()
                         .focusRequester(focus)
                         .onFocusChanged { focused = it.isFocused }
@@ -557,11 +565,12 @@ fun TvTextEntry(
             }
             Spacer(Modifier.height(14.dp))
             PromptText(
-                text = if (steam && "Guide" in org.siloserver.silo.linux.input.LocalTvInputRegistry.current.controller?.icons.orEmpty()) {
-                    "{Guide} + {PlayPause} Keyboard     ·     {Select} Done     ·     {Back} Cancel"
-                } else {
-                    "{Select} Done     ·     {Back} Cancel"
-                },
+                text = buildList {
+                    if (steam && "Guide" in controller?.icons.orEmpty()) add("{Guide} + {PlayPause} Keyboard")
+                    if (revealPassword && controller != null) add("Hold {Options} to show password")
+                    add("{Select} Done")
+                    add("{Back} Cancel")
+                }.joinToString("     ·     "),
                 color = TvColors.SecondaryText,
                 style = MaterialTheme.typography.bodySmall,
             )
