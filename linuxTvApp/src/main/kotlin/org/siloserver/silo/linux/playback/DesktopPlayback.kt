@@ -6,6 +6,7 @@ import org.siloserver.silo.audiobook.buildAudiobookTimeline
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.platform.SCIOPTICON_VERSION
+import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.FileVersion
 import org.siloserver.silo.model.catalog.LeafItemUserData
@@ -68,6 +69,7 @@ data class DesktopPlaybackSession(
     val seriesId: String?,
     val contentId: String,
     val episode: EpisodeLocation?,
+    val episodeLabels: String?,
     val audio: AudioPart?,
     val streamUrl: String,
     val headers: Map<String, String>,
@@ -349,7 +351,11 @@ suspend fun startDesktopPlayback(
         headers = emptyMap(),
         serverUrl = owner.serverUrl.trimEnd('/'),
         title = if (episode != null) watchDetail.seriesTitle ?: route.titleHint ?: title else title,
-        subtitle = episode?.let { "${it.code}  ·  $title" },
+        episodeLabels = watchDetail.episodeLabels,
+        subtitle = episode?.let {
+            val label = EpisodeLabel.englishText(it.season, it.episode, watchDetail.episodeLabels, watchDetail.airDate)
+            "$label  ·  $title"
+        },
         version = version,
         markers = markers,
         plan = plan,

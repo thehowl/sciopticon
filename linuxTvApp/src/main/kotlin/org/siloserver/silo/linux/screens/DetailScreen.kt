@@ -329,7 +329,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     val partyItem = if (appState.parties.available && item != null) {
         when {
             isSeries && target != null -> WatchPartyItem(target.contentId, "episode",
-                "${item.title}  S${target.seasonNumber} · ${target.code()}", libraryId = libraryId)
+                "${item.title}  ${target.label(item.episodeLabels)}", libraryId = libraryId)
             item.type == "movie" || item.type == "episode" ->
                 WatchPartyItem(item.contentId, item.type, item.title, libraryId = libraryId)
             else -> null
@@ -362,7 +362,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     }
 
     val retry = seasonsError != null || episodesError != null
-    val episodeLabel = target?.let { " S${it.seasonNumber} · ${it.code()}" }.orEmpty()
+    val episodeLabel = target?.let { " ${it.label(item?.episodeLabels)}" }.orEmpty()
     val playLabel = when {
         retry -> "Try again"
         isSeries && target == null -> if (episodesLoading || seasons.isEmpty()) "Loading…" else "No episodes"
@@ -479,7 +479,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     }
 
     if (showGap && gaps != null && card is EpisodeRailEntry.Gap && season != null) {
-        UnavailableOptions(gaps, card.gap, season.contentId) {
+        UnavailableOptions(gaps, card.gap, season.contentId, item?.episodeLabels) {
             gaps.dismissRequestError()
             showGap = false
         }
@@ -497,7 +497,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     }
     val selected = options?.let { old -> episodes.find { it.contentId == old.contentId } ?: old }
     if (selected != null) {
-        EpisodeOptions(appState, selected, libraryId, episodeTranslation, onSaved = {
+        EpisodeOptions(appState, selected, item?.episodeLabels, libraryId, episodeTranslation, onSaved = {
             options = null
             reload++
         }, onBack = { options = null })
@@ -628,6 +628,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
 private fun EpisodeOptions(
     appState: SiloAppState,
     episode: EpisodeListItem,
+    labels: String?,
     libraryId: Int?,
     translation: TvOption?,
     onSaved: () -> Unit,
@@ -686,7 +687,7 @@ private fun EpisodeOptions(
         }
     }
 
-    val code = "S${episode.seasonNumber} · ${episode.code()}"
+    val code = episode.label(labels)
     val title = episode.title?.takeIf { it.isNotBlank() }?.let { "$code   $it" } ?: code
     val focus = remember { mutableIntStateOf(0) }
     val hide = LocalSpoilers.current.hidesOverview(EpisodeSpoilers.isUnwatched(episode.userData))
@@ -977,12 +978,13 @@ private fun DetailHero(
                                     val focused = zone == DetailZone.Episodes && episodeIndex == index
                                     if (entry !is EpisodeRailEntry.Episode) {
                                         val owner = seasons.first { it.seasonNumber == entry.seasonNumber }
-                                        UnavailableCard(entry, owner, item.posterUrl, focused) { onSelectEpisode(index) }
+                                        UnavailableCard(entry, owner, item.posterUrl, item.episodeLabels, focused) { onSelectEpisode(index) }
                                         return@itemsIndexed
                                     }
                                     val episode = entry.episode
                                     val prefix = if (seasons.size > 1) "S${episode.seasonNumber} " else ""
-                                    val episodeTitle = "$prefix${episode.code()} · ${episode.title ?: "Episode"}"
+                                    val label = episode.label(item.episodeLabels, prefix)
+                                    val episodeTitle = "$label · ${episode.title ?: "Episode"}"
                                     val progress = episode.userData?.let { data ->
                                         val position = data.positionSeconds ?: return@let null
                                         val duration = data.durationSeconds ?: return@let null
@@ -998,7 +1000,7 @@ private fun DetailHero(
                                         progress = progress,
                                         watched = episode.userData?.played == true,
                                         overlays = remember(episode) { OverlayDataExtractor.fromEpisode(episode) },
-                                        fallbackLabel = episode.code(),
+                                        fallbackLabel = label,
                                         width = 246.dp,
                                         onClick = { onSelectEpisode(index) },
                                     )

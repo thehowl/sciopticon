@@ -101,6 +101,8 @@ import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.playback.ShufflePlayback
 import org.siloserver.silo.model.playback.PlaybackDelivery
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
+import org.siloserver.silo.model.catalog.EpisodeCodeStyle
+import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.catalog.isAudiobookItemType
 import org.siloserver.silo.model.section.SectionItem
 import org.siloserver.silo.model.settings.SeekIntervalPair
@@ -178,8 +180,10 @@ internal fun PlayerScreen(
 private data class Upcoming(val contentId: String, val label: String, val title: String)
 
 private fun ShufflePlayback.upcoming(contentId: String) = nextPickAfter(contentId)?.let {
-    val label = if (it.isEpisode) "${it.seriesTitle.orEmpty()}   S${it.seasonNumber} · E${it.episodeNumber}   ${it.title}"
-        else it.title
+    val label = if (it.isEpisode) {
+        val code = EpisodeLabel.englishText(it.seasonNumber, it.episodeNumber, it.episodeLabels, it.airDate, EpisodeCodeStyle.Spaced)
+        "${it.seriesTitle.orEmpty()}   $code   ${it.title}"
+    } else it.title
     Upcoming(it.contentId, label, it.title)
 }
 
@@ -608,7 +612,7 @@ private fun PlayerAttempt(
         } else if (current.episode != null) {
             next = appState.catalogRepository.nextEpisode(current.episode, route.libraryId)?.let {
                 appState.trace("next-ready:season=${it.seasonNumber}:episode=${it.episodeNumber}")
-                val code = "S${it.seasonNumber} · E${it.episodeNumber}"
+                val code = it.label(current.episodeLabels)
                 Upcoming(it.contentId, "$code   ${it.title.orEmpty()}", it.title ?: code)
             }
         }

@@ -16,9 +16,11 @@ import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.ui.BackdropCard
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
+import org.siloserver.silo.model.catalog.EpisodeCodeStyle
 import org.siloserver.silo.model.catalog.EpisodeGap
 import org.siloserver.silo.model.catalog.EpisodeGapKind
 import org.siloserver.silo.model.catalog.EpisodeGaps
+import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.EpisodeRailEntry
 import org.siloserver.silo.model.catalog.EpisodeRange
@@ -63,7 +65,9 @@ internal fun episodeCards(
     }
 }
 
-internal fun EpisodeListItem.code() = "E$episodeNumber" + EpisodeRange.end(this)?.let { "–E$it" }.orEmpty()
+internal fun EpisodeListItem.label(labels: String?, prefix: String = "S$seasonNumber · "): String =
+    EpisodeLabel.englishAirDate(labels, airDate)
+        ?: "${prefix}E$episodeNumber" + EpisodeRange.end(this)?.let { "–E$it" }.orEmpty()
 
 private val dateFormat = DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.ENGLISH)
 
@@ -74,13 +78,17 @@ private fun EpisodeGap.airing(): String {
 }
 
 @Composable
-internal fun UnavailableCard(entry: EpisodeRailEntry, season: Season, poster: String?, focused: Boolean, open: () -> Unit) {
+internal fun UnavailableCard(
+    entry: EpisodeRailEntry, season: Season, poster: String?, labels: String?, focused: Boolean, open: () -> Unit,
+) {
     val gap = (entry as? EpisodeRailEntry.Gap)?.gap
     if (gap != null) {
         val image = EpisodeGaps.artwork(gap.episode, GapImage(season.posterUrl, null), GapImage(poster, null),
             LocalSpoilers.current.hidesImage(unwatched = true))
+        val date = EpisodeLabel.englishAirDate(labels, gap.episode.airDate)
+        val title = gap.episode.title.orEmpty().ifBlank { "Episode" }
         BackdropCard(
-            title = "S${entry.seasonNumber} E${gap.episodeNumber} · ${gap.episode.title.orEmpty().ifBlank { "Episode" }}",
+            title = if (date != null) title else "S${entry.seasonNumber} E${gap.episodeNumber} · $title",
             imageUrl = image?.url, focused = focused, width = 246.dp, fallbackLabel = "",
             unavailable = if (gap.kind == EpisodeGapKind.Upcoming) "Upcoming" else "Missing",
             caption = gap.airing(), onClick = open,
@@ -98,7 +106,9 @@ internal fun UnavailableCard(entry: EpisodeRailEntry, season: Season, poster: St
 }
 
 @Composable
-internal fun UnavailableOptions(controller: EpisodeGapsController, gap: EpisodeGap, seasonId: String, back: () -> Unit) {
+internal fun UnavailableOptions(
+    controller: EpisodeGapsController, gap: EpisodeGap, seasonId: String, labels: String?, back: () -> Unit,
+) {
     val state by controller.state.collectAsState()
     val episode = gap.episode
     val season = episode.seasonNumber
@@ -122,7 +132,8 @@ internal fun UnavailableOptions(controller: EpisodeGapsController, gap: EpisodeG
             else -> Unit
         }
     }
-    TvOptionList("S$season · E${gap.episodeNumber}   ${episode.title.orEmpty()}", options, back,
+    val code = EpisodeLabel.englishText(season, gap.episodeNumber, labels, episode.airDate, EpisodeCodeStyle.Spaced)
+    TvOptionList("$code   ${episode.title.orEmpty()}", options, back,
         hint = listOfNotNull("$status   ·   ${gap.airing()}", info?.markTranslation(episode.machineTranslatedFields)).joinToString("\n\n"),
         error = state.requestError?.text?.toDisplayString(),
         busy = state.requestingSeason != null || state.followPending, busyLabel = "Updating request…")

@@ -86,6 +86,7 @@ import org.siloserver.silo.linux.ui.TvPanelShape
 import org.siloserver.silo.linux.ui.TvPillButton
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.CatalogResponse
+import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.section.SectionItem
@@ -1399,15 +1400,13 @@ internal fun SectionItem.progressFraction(): Float? {
 }
 
 internal fun SectionItem.caption(): String? = buildList {
-    if (year > 0) add(year.toString())
-    if (episodeNumber != null && seasonNumber != null && type == "episode") {
-        add(String.format("S%02dE%02d", seasonNumber, episodeNumber))
-    }
+    if (year > 0 && EpisodeLabel.englishAirDate(episodeLabels, airDate) == null) add(year.toString())
+    episodeBadge()?.let(::add)
 }.joinToString(" · ").takeIf { it.isNotEmpty() }
 
 private fun SectionItem.episodeBadge(): String? {
-    if (type != "episode" || seasonNumber == null || episodeNumber == null) return null
-    return String.format("S%02dE%02d", seasonNumber, episodeNumber)
+    if (type != "episode") return null
+    return EpisodeLabel.englishText(seasonNumber ?: return null, episodeNumber ?: return null, episodeLabels, airDate)
 }
 
 @Composable
@@ -1435,8 +1434,8 @@ internal fun BrowseItem.progressFraction(): Float? {
 }
 
 internal fun BrowseItem.caption(): String? = buildList {
-    if (year > 0) add(year.toString())
-    if (type == "episode" && seasonNumber != null && episodeNumber != null) {
-        add(String.format("S%02dE%02d", seasonNumber, episodeNumber))
-    }
+    if (year > 0 && EpisodeLabel.englishAirDate(episodeLabels, airDate) == null) add(year.toString())
+    val season = seasonNumber
+    val episode = episodeNumber
+    if (type == "episode" && season != null && episode != null) add(EpisodeLabel.englishText(season, episode, episodeLabels, airDate))
 }.joinToString(" · ").takeIf { it.isNotEmpty() }
