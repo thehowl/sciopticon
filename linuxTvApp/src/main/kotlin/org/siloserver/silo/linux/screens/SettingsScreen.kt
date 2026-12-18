@@ -126,7 +126,7 @@ private fun ControllerGuide(onBack: () -> Unit) {
         "{Move}" to "Move through menus and titles.",
         "{Select}" to "Select an item. During playback, show controls, then pause or resume.",
         "Hold {Select}" to "Open title actions for a movie or series in a library, Watchlist, Favorites or Search.",
-        "{Back}" to "Go back or close the open menu.",
+        "{Back}" to "Go back, close a menu or cancel a held seek during solo video.",
         "{SeekBack}  {SeekForward}" to "Switch tabs or video menus. During playback, tap to skip or hold to seek.",
         "{PlayPause}" to "Play the highlighted title, pause or resume.",
         "{Options}" to "Open title or library options, choose tracks for a version or skip a marked segment.",

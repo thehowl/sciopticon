@@ -336,8 +336,13 @@ Added desktop platform actuals/sources:
     reports an ended session or expired pause, the player leaves with a
     notice and settles the stop journal.
   - Holding a direction previews a continuous, accelerating seek and sends
-    one seek on release. Taps default to ten seconds each way. For solo
-    HLS playback, a target outside the current seek window uses Silo's
+    one seek on release. During a solo video preview, the transport row
+    shows the distance and a cancel action. Cancelling restores the previous
+    play or pause state without seeking. Taps default to ten seconds each
+    way. A solo video tap briefly shows the signed jump and, when the
+    controls are hidden, the target time and progress. Repeated taps in
+    one direction add up until the hint disappears. For solo HLS playback,
+    a target outside the current seek window uses Silo's
     negotiated `seek_reanchor` operation. The replacement must retain the
     same session, plan, file, tracks and delivery route. A paused timeline
     keeps the requested time even if the decoder lands on a nearby frame.

@@ -121,6 +121,7 @@ import org.siloserver.silo.model.catalog.isAudiobookItemType
 import org.siloserver.silo.model.section.SectionItem
 import org.siloserver.silo.model.settings.SeekIntervalPair
 import org.siloserver.silo.model.settings.SeekMedia
+import org.siloserver.silo.model.settings.SubtitlePositionPreset
 import uk.co.caprica.vlcj.player.base.State
 import java.awt.Dialog
 import java.awt.Window
@@ -128,6 +129,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -146,6 +148,8 @@ private class SeekGesture(val action: TvAction, val origin: Long, val duration: 
         return (origin + sign * distance.toLong()).coerceIn(0L, duration.takeIf { it > 0 } ?: Long.MAX_VALUE)
     }
 }
+
+private class TapFeedback(val deltaMs: Long, val targetMs: Long)
 
 @Composable
 internal fun PlayerScreen(
@@ -259,6 +263,12 @@ private fun PlayerAttempt(
     var controlsVisible by remember { mutableStateOf(true) }
     var controlsTick by remember { mutableStateOf(0) }
     var gesture by remember { mutableStateOf<SeekGesture?>(null) }
+    var tapFeedback by remember { mutableStateOf<TapFeedback?>(null) }
+    LaunchedEffect(tapFeedback) {
+        val current = tapFeedback ?: return@LaunchedEffect
+        delay(1_200)
+        if (tapFeedback === current) tapFeedback = null
+    }
 
     val scope = rememberCoroutineScope()
     var partyMenu by remember { mutableStateOf(false) }
@@ -285,6 +295,7 @@ private fun PlayerAttempt(
         else null
     }
     val binding = party?.binding
+    val soloVideo = party == null && activeSession?.audio == null
     val offered = binding?.offerLowerQuality?.collectAsState()?.value == true
     var declined by remember(offered) { mutableStateOf(false) }
     val lower = remember(offered, declined, activeSession) {
@@ -330,6 +341,7 @@ private fun PlayerAttempt(
     }
 
     fun showControls() {
+        tapFeedback = null
         controlsVisible = true
         controlsTick++
     }
@@ -448,9 +460,11 @@ private fun PlayerAttempt(
         }
     }
 
-    fun seekBy(deltaMs: Long) {
+    fun seekBy(deltaMs: Long, tap: Boolean = false) {
         val active = activeSession ?: return
-        showControls()
+        val shortSkip = tap && soloVideo
+        val previous = tapFeedback?.deltaMs ?: 0L
+        if (!shortSkip || controlsVisible) showControls()
         if (binding != null) {
             val origin = binding.relativeSeekOrigin(positionMs / 1000.0)
             val target = (origin + deltaMs / 1000.0).coerceIn(0.0, durationMs / 1000.0)
@@ -467,6 +481,7 @@ private fun PlayerAttempt(
         }
         val target = (positionMs + deltaMs).coerceIn(0L, durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE)
         if (active.needsNewPlaylist(target / 1000.0, engine)) {
+            if (!controlsVisible) showControls()
             if (!active.canReanchor) {
                 closeOptions()
                 notice = "This server can't seek outside the current stream."
@@ -475,7 +490,13 @@ private fun PlayerAttempt(
             replacePlan(active, active.request.qualityPreference, active.plan.selectedTracks, seekMs = target)
             return
         }
+        val from = positionMs
         positionMs = seekSource(target)
+        if (shortSkip) {
+            val moved = positionMs - from
+            val prior = if ((previous < 0) == (deltaMs < 0)) previous else 0L
+            tapFeedback = TapFeedback(prior + moved, positionMs)
+        }
         sendSample()
     }
 
@@ -841,7 +862,7 @@ private fun PlayerAttempt(
     }
 
     LaunchedEffect(isPlaying, controlsTick, loading, showNext, options, gesture) {
-        if (isPlaying && !loading && !showNext && !options && gesture == null && activeSession?.audio == null) {
+        if (controlsVisible && isPlaying && !loading && !showNext && !options && gesture == null && activeSession?.audio == null) {
             delay(4_200)
             controlsVisible = false
             appState.trace("hud-hidden")
@@ -856,7 +877,8 @@ private fun PlayerAttempt(
         val hold = gesture ?: return@LaunchedEffect
         delay(300)
         if (gesture !== hold || stopped || changing || ended) return@LaunchedEffect
-        hold.resume = isPlaying && party == null && activeSession?.audio == null
+        showControls()
+        hold.resume = isPlaying && soloVideo
         if (hold.resume) engine?.pause()
         var frames = 0
         while (isActive) {
@@ -886,7 +908,7 @@ private fun PlayerAttempt(
             val offset = activeSession?.audio?.offsetMs ?: 0L
             val delta = hold.preview?.let { it - positionMs - offset }
                 ?: if (hold.sign < 0) -taps.backMs else taps.forwardMs
-            seekBy(delta)
+            seekBy(delta, tap = hold.preview == null)
         }
         if (hold.resume) engine?.resume()
     }
@@ -894,7 +916,10 @@ private fun PlayerAttempt(
     RegisterTimedTvInput(onRelease = ::finishSeek) { action, heldMs ->
         if (heldMs != 0L) return@RegisterTimedTvInput
         viewerActive()
-        gesture?.let { finishSeek(it.action, true) }
+        gesture?.let { hold ->
+            finishSeek(hold.action, true)
+            if (action == TvAction.Back && soloVideo && hold.preview != null) return@RegisterTimedTvInput
+        }
         if (offer != null && (action == TvAction.Select || action == TvAction.Back)) {
             declined = true
             if (action == TvAction.Back) appState.trace("party-quality:dismissed")
@@ -919,8 +944,8 @@ private fun PlayerAttempt(
                 TvAction.Select -> if (controlsVisible) togglePlayback() else showControls()
                 TvAction.PlayPause -> togglePlayback()
                 TvAction.Left, TvAction.SeekBack, TvAction.Right, TvAction.SeekForward -> {
-                    showControls()
                     val audio = activeSession?.audio
+                    if (!soloVideo) showControls()
                     gesture = SeekGesture(action, positionMs + (audio?.offsetMs ?: 0L), audio?.durationMs ?: durationMs)
                 }
                 TvAction.Up, TvAction.Menu -> openOptions()
@@ -1095,8 +1120,24 @@ private fun PlayerAttempt(
                     next != null || onDeck.isNotEmpty() -> "Up next"
                     else -> null
                 }
+                val holdDelta = if (soloVideo) gesture?.let { it.preview?.minus(it.origin) } else null
                 PlayerHud(session, globalMs, audio?.durationMs ?: durationMs, remote?.speed ?: 1.0, isPlaying,
-                    down, taps, ::togglePlayback, ::seekBy)
+                    down, taps, holdDelta, ::togglePlayback) { seekBy(it, tap = true) }
+            }
+            if (!options && !showNext && !ended && !changing && !pill.isVisible &&
+                remote?.pending == null && notice == null
+            ) {
+                tapFeedback?.let { feedback ->
+                    // Keep the text clear of captions without moving them on every tap.
+                    val captionsBelow = session.plan.selectedTracks.subtitle != null &&
+                        (engine as? MpvVideoEngine)?.subtitlePosition != SubtitlePositionPreset.Top
+                    val placement = when {
+                        controlsVisible -> Modifier.align(Alignment.BottomCenter).padding(bottom = 39.dp)
+                        captionsBelow -> Modifier.align(Alignment.TopCenter).padding(top = 30.dp)
+                        else -> Modifier.align(Alignment.BottomCenter).padding(bottom = 106.dp)
+                    }
+                    TapIndicator(feedback, durationMs, !controlsVisible, placement)
+                }
             }
             if (previews != null) SeekPreview(appState, previews, gesture?.preview,
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 174.dp))
@@ -1426,6 +1467,38 @@ internal fun PlayerTimeline(session: DesktopPlaybackSession, positionMs: Long, d
 }
 
 @Composable
+private fun TapIndicator(feedback: TapFeedback, durationMs: Long, compact: Boolean, modifier: Modifier) {
+    val seconds = (feedback.deltaMs / 1000.0).roundToInt()
+    val label = when {
+        seconds > 0 -> "+${seconds}s"
+        seconds < 0 -> "−${-seconds}s"
+        else -> "0s"
+    }
+    Column(modifier.padding(horizontal = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(
+            Modifier.background(TvColors.Scrim, RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(label, color = TvColors.OnSurface, style = MaterialTheme.typography.titleLarge)
+            if (compact) {
+                Text(formatPlayerTime(feedback.targetMs), color = TvColors.SecondaryText, style = MaterialTheme.typography.titleSmall)
+            }
+        }
+        if (compact && durationMs > 0) {
+            Spacer(Modifier.height(8.dp))
+            Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+                val progress = (feedback.targetMs.toFloat() / durationMs).coerceIn(0f, 1f)
+                val start = Offset(0f, center.y)
+                drawLine(Color.Black.copy(alpha = .5f), start, Offset(size.width, center.y), size.height + 2.dp.toPx(), StrokeCap.Round)
+                drawLine(Color.White.copy(alpha = .32f), start, Offset(size.width, center.y), size.height, StrokeCap.Round)
+                drawLine(Color.White, start, Offset(size.width * progress, center.y), size.height, StrokeCap.Round)
+            }
+        }
+    }
+}
+
+@Composable
 private fun PlayerHud(
     session: DesktopPlaybackSession,
     positionMs: Long,
@@ -1434,6 +1507,7 @@ private fun PlayerHud(
     isPlaying: Boolean,
     down: String?,
     taps: SeekIntervalPair,
+    holdDelta: Long?,
     onToggle: () -> Unit,
     onSeek: (Long) -> Unit,
 ) {
@@ -1502,10 +1576,19 @@ private fun PlayerHud(
             PlayerTimeline(session, positionMs, durationMs, speed)
             Spacer(Modifier.height(12.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(58.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (holdDelta != null) {
+                    val sign = if (holdDelta < 0) "−" else "+"
+                    Text("$sign${formatPlayerTime(abs(holdDelta))}",
+                        color = TvColors.OnSurface, style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.weight(1f))
+                    PromptText("Release to seek   ·   {Back} Cancel",
+                        color = TvColors.OnSurface, style = MaterialTheme.typography.labelLarge)
+                    return@Row
+                }
                 TransportButton(MediaGlyph.SeekBack, "Back ${taps.backSeconds} seconds", TvAction.Left, taps.backSeconds) {
                     onSeek(-taps.backMs)
                 }

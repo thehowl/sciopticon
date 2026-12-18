@@ -69,12 +69,16 @@ orange marks recaps, purple marks credits and cyan marks previews.
 
 Taps jump 10 seconds by default. In **Settings → Playback and spoilers**,
 set separate back and forward intervals for video and audiobooks. These
-choices follow your profile. Hold to move the timeline continuously, then
-release to seek once. The longer you hold, the faster the preview moves.
-It scales with the title length so you can cross a whole film in under
-9 seconds. A video that was paused stays paused. If you rewind past the
-start of a resumed HLS stream, Sciopticon asks Silo for earlier segments
-and keeps your selected version, audio and subtitles.
+choices follow your profile. During solo video, a tap briefly shows the
+jump and where you landed. Tap again in the same direction to see the
+total jump.
+
+Hold to move the timeline continuously, then release to seek once. During
+solo video you can cancel the preview to stay where you were. The preview
+accelerates as you hold and scales with the title length, so you can cross
+a whole film in under 9 seconds. A paused video stays paused. If you
+rewind past the start of a resumed HLS stream, Sciopticon asks Silo for
+earlier segments and keeps your selected version, audio and subtitles.
 
 For multi-language Matroska video, Sciopticon checks that the player
 selected the requested audio track before starting Direct Play. If Silo

@@ -375,6 +375,18 @@ def held_seeking():
         return [int(p) for p in re.findall(r"player-seek:position_ms=(\d+)", read_log()[mark:])]
 
     mark = len(read_log())
+    drive.raw_press("right", 1)
+    try:
+        wait_log("seek-preview:", after=mark)
+        drive.tap("B", .35)
+    finally:
+        drive.raw_press("right", 0)
+    wait_screen(.35)
+    assert not positions(mark) and "player-back" not in read_log()[mark:]
+    assert "video-state:PLAYING" not in read_log()[mark:]
+    print("PASS cancelling a held seek keeps playback paused without seeking or leaving")
+
+    mark = len(read_log())
     drive.tap("right", .5, hold=3.6)
     targets = positions(mark)
     preview = [(int(p), int(ms)) for p, ms in re.findall(r"seek-preview:ms=(\d+):held=(\d+)", read_log()[mark:])]
@@ -456,13 +468,21 @@ def subtitles():
     wait_screen(.45)
     # White glyphs in the lower centre of this generated colour-bar frame
     # can only come from the SRT once the playback controls are gone.
-    frame = rig.shot("external-subtitle")
-    # This region peaks below 60% without text. VLC scales its glyphs with
-    # the video, so fully white pixels are rare even when the text is clear.
-    white = rig.run(["convert", str(frame), "-gravity", "South", "-crop", "18%x28%+0+0",
-                     "-colorspace", "Gray", "-threshold", "75%", "-format", "%[fx:mean]", "info:"])
-    assert float(white.stdout) > .001, "External subtitle wasn't visible"
+    def check_caption(name):
+        frame = rig.shot(name)
+        # This region peaks below 60% without text. VLC scales its glyphs with
+        # the video, so fully white pixels are rare even when the text is clear.
+        white = rig.run(["convert", str(frame), "-gravity", "South", "-crop", "18%x28%+0+0",
+                         "-colorspace", "Gray", "-threshold", "75%", "-format", "%[fx:mean]", "info:"])
+        assert float(white.stdout) > .001, f"External subtitle wasn't visible in {name}"
+
+    check_caption("external-subtitle")
     print("PASS authenticated external subtitle visible after paused reload, timing and server checks")
+    skip = len(read_log())
+    drive.tap("right", .55)
+    wait_log("player-seek:position_ms=", after=skip)
+    check_caption("skip-subtitle")
+    print("PASS a short skip keeps the current subtitle visible")
     held_seeking()
     actions("Back")
     wait_log("acknowledged=true", after=mark)
