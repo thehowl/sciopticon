@@ -35,7 +35,7 @@ def exercise(d):
     os.environ["SteamGameId"] = str(game)
     # Never open Steam on the host. Record requests on our private display.
     opener = rig.DATA / "xdg-open"
-    opener.write_text('#!/bin/sh\necho "$@" >> "$SILO_DATA_DIR/keyboard-requests"\n')
+    opener.write_text('#!/bin/sh\necho "$@" >> "$SCIOPTICON_DATA_DIR/keyboard-requests"\n')
     opener.chmod(0o700)
     os.environ["PATH"] = str(rig.DATA) + os.pathsep + os.environ["PATH"]
     os.environ["SCIOPTICON_STEAM_KEYBOARD"] = "1"
@@ -120,7 +120,7 @@ if __name__ == "__main__":
     if not __debug__ or not os.environ.get("RIG_GAMESCOPE") or not os.environ.get("GAMESCOPE_WAYLAND_DISPLAY"):
         raise RuntimeError("Run via rig/test-gamescope.sh --overlay")
     rig.STATE.mkdir(parents=True, exist_ok=True)
-    if not os.environ.get("SILO_RIG_BINARY"):
+    if not os.environ.get("SCIOPTICON_RIG_BINARY"):
         rig.run([str(rig.DIR / "build-app.sh")], env=rig.rig_env())
     rig.run([str(rig.DIR / "ensure-gamepad.sh")], env=rig.rig_env())
     with tempfile.TemporaryDirectory(dir=rig.STATE) as data, rig.private_keyring() as bus:

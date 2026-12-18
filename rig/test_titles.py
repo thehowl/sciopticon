@@ -57,13 +57,13 @@ def alternate_audio(folder):
 
 
 def check_vlc_exit(root):
-    jdk = os.environ.get("SILO_JDK") or os.environ.get("JAVA_HOME")
+    jdk = os.environ.get("SCIOPTICON_JDK") or os.environ.get("JAVA_HOME")
     java = str(Path(jdk) / "bin/java") if jdk else "java"
     movie = next((root / "media").rglob("*.360p.mp4"))
     result = subprocess.run(
         [java, "-XX:-CreateCoredumpOnCrash", "-XX:+UseSerialGC", "-Xmx128m", "-cp", qr_classpath(),
          rig.DIR / "CheckVlcExit.java", movie],
-        cwd=root, env=dict(os.environ, SILO_MUTE_AUDIO="1", SILO_SOFTWARE_DECODE="1"),
+        cwd=root, env=dict(os.environ, SCIOPTICON_MUTE_AUDIO="1", SCIOPTICON_SOFTWARE_DECODE="1"),
         stderr=subprocess.PIPE, text=True, timeout=90,
     )
     assert result.returncode == 0 and "callback object has been garbage collected" not in result.stderr, result.stderr
@@ -379,7 +379,7 @@ if __name__ == "__main__":
         media(root / "media")
         add_tracks(root / "media/movies")
         alternate_audio(root / "media/shows")
-        if os.environ.get("SILO_VIDEO_BACKEND", "vlc") == "vlc":
+        if os.environ.get("SCIOPTICON_VIDEO_BACKEND", "vlc") == "vlc":
             check_vlc_exit(root)
         with server(root / "media") as base:
             try:

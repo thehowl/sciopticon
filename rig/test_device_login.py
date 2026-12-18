@@ -32,7 +32,7 @@ def actions(sequence):
 
 def decode_qr(jar):
     pixels = subprocess.check_output(["import", "-display", rig.DISPLAY, "-window", "root", "png:-"])
-    jdk = os.environ.get("SILO_JDK") or os.environ.get("JAVA_HOME")
+    jdk = os.environ.get("SCIOPTICON_JDK") or os.environ.get("JAVA_HOME")
     java = str(Path(jdk) / "bin/java") if jdk else "java"
     return subprocess.check_output([java, "-cp", jar, rig.DIR / "DecodeSignIn.java"], input=pixels).decode()
 
@@ -54,7 +54,7 @@ def scan(jar):
 
 
 def exercise(jar):
-    password = os.environ.get("SILO_RIG_PASSWORD") or (rig.DIR / ".state/password").read_text().strip()
+    password = os.environ.get("SCIOPTICON_RIG_PASSWORD") or (rig.DIR / ".state/password").read_text().strip()
     token = call("login", {"username": "rig", "password": password})["access_token"]
     drive.reset_pad()
     rig.start_app(ORIGIN)
@@ -107,7 +107,7 @@ def exercise(jar):
 
 
 def qr_classpath():
-    binary = os.environ.get("SILO_RIG_BINARY")
+    binary = os.environ.get("SCIOPTICON_RIG_BINARY")
     if binary:
         # Use the packaged ZXing dependency when exercising the native launcher.
         return str(Path(binary).resolve().parents[1] / "lib/app/*")

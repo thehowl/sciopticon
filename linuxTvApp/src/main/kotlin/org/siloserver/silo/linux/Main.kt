@@ -105,7 +105,7 @@ fun main() {
     val koinApp = startKoin {
         modules(sharedModules() + desktopPlatformModule(paths))
     }
-    val fullscreen = when (System.getenv("SILO_FULLSCREEN") ?: System.getProperty("silo.fullscreen")) {
+    val fullscreen = when (System.getenv("SCIOPTICON_FULLSCREEN") ?: System.getProperty("silo.fullscreen")) {
         "0" -> false
         "1" -> true
         else -> !System.getenv("SteamGameId").isNullOrEmpty() || !System.getenv("GAMESCOPE_WAYLAND_DISPLAY").isNullOrEmpty() ||

@@ -36,7 +36,7 @@ class TvInputRegistry {
     internal fun useController(art: ControllerArt?) {
         if (controller === art) return
         controller = art
-        if (System.getenv("SILO_RIG_TRACE") == "1") {
+        if (System.getenv("SCIOPTICON_RIG_TRACE") == "1") {
             System.err.println("[rig] prompts:${art?.type ?: "keyboard"}")
         }
     }
@@ -145,7 +145,7 @@ internal fun direction(horizontal: Boolean, value: Int, threshold: Int = 16384):
 
 internal class GamepadReader(
     private val registry: TvInputRegistry,
-    private val deviceOverride: String? = System.getenv("SILO_GAMEPAD")?.takeIf { it.isNotBlank() },
+    private val deviceOverride: String? = System.getenv("SCIOPTICON_GAMEPAD")?.takeIf { it.isNotBlank() },
 ) {
     private val running = AtomicBoolean(false)
     private val gamescope = GamescopeFocus.connect()

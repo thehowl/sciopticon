@@ -183,7 +183,7 @@ if __name__ == "__main__":
         raise RuntimeError("Run with Python assertions enabled")
     # Never inject keys into the desktop or a shared rig display.
     if len(sys.argv) == 1:
-        if not os.environ.get("SILO_RIG_BINARY"):
+        if not os.environ.get("SCIOPTICON_RIG_BINARY"):
             rig.run([str(rig.DIR / "build-app.sh")], env=rig.rig_env())
         os.execvp("xvfb-run", ["xvfb-run", "-a", "-s", "-screen 0 1280x800x24 -noreset -nolisten tcp",
                                sys.executable, __file__, "--private"])

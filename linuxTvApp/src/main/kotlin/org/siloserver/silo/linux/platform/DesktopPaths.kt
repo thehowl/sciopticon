@@ -18,7 +18,7 @@ data class DesktopPaths(
 
     companion object {
         fun resolve(): DesktopPaths {
-            val override = System.getenv("SILO_DATA_DIR")?.trim()?.takeIf { it.isNotEmpty() }
+            val override = System.getenv("SCIOPTICON_DATA_DIR")?.trim()?.takeIf { it.isNotEmpty() }
             val dataDir = if (override != null) {
                 Paths.get(override).toAbsolutePath().normalize()
             } else {

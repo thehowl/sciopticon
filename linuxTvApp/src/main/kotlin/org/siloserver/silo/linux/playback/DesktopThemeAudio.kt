@@ -90,7 +90,7 @@ private class DesktopThemeAudio(
             var started = false
             var announced = false
             var position = 0L
-            val trace = System.getenv("SILO_RIG_TRACE") == "1"
+            val trace = System.getenv("SCIOPTICON_RIG_TRACE") == "1"
             val deadline = System.nanoTime() + 15_000_000_000L
             while (isActive) {
                 val state = video.state()

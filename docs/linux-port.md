@@ -332,7 +332,7 @@ Added desktop platform actuals/sources:
     messages and playback state. No signed media URL is passed on the command
     line. If mpv cannot show the first frame, the app tries VLC on the same
     session.
-  - Windowed playback, non-composited displays and `SILO_VIDEO_BACKEND=vlc`
+  - Windowed playback, non-composited displays and `SCIOPTICON_VIDEO_BACKEND=vlc`
     use **libvlc via VLCJ**. VLC copies RV32 frames into a reusable byte
     array. Only the UI thread updates the Skia bitmap. Fit and Zoom use
     the selected track's display aspect ratio, including pixel shape and
@@ -472,7 +472,7 @@ Added desktop platform actuals/sources:
     the shared subtitle repository for provider search, downloads to the
     server, synchronization, AI jobs and cancellation. The language picker
     uses the same ISO code mapping as the Android clients.
-  - Rig tests launch with `SILO_MUTE_AUDIO=1`: VLC uses a dummy audio sink
+  - Rig tests launch with `SCIOPTICON_MUTE_AUDIO=1`: VLC uses a dummy audio sink
     and mpv uses a null audio output. Normal launches keep audio.
 
 ### Build and packaging
@@ -509,7 +509,7 @@ The local checks used clean Git archives, JDK 21, the bundled player and
 the installer. Both players ran from the same package.
 The shared suite passed **2,681 tests** and the installer passed **seven
 checks**. Both controller runs used the unpacked
-Linux bundle at 1280×800 with `SILO_RIG_REMOTE=1`.
+Linux bundle at 1280×800 with `SCIOPTICON_RIG_REMOTE=1`.
 
 | Player | Controller checks | Disposable server checks | Two-hour seek |
 |---|---:|---:|---:|
@@ -654,11 +654,11 @@ and a test account. These checks require the Steam client on a physical Deck:
 
 ```bash
 # With the local Silo rig server already running on 127.0.0.1:8091:
-# Supply SILO_RIG_PASSWORD or the private rig/.state/password file.
+# Supply SCIOPTICON_RIG_PASSWORD or the private rig/.state/password file.
 python3 rig/test_linux_tv.py
 
 # Close while paused and verify resume after relaunch (requires python3-xlib):
-SILO_RIG_CLOSE_PLAYER=1 python3 rig/test_linux_tv.py
+SCIOPTICON_RIG_CLOSE_PLAYER=1 python3 rig/test_linux_tv.py
 
 # For headless Gamescope (requires gamescope, gamescopectl and Vulkan):
 rig/test-gamescope.sh
@@ -668,6 +668,6 @@ rig/test-gamescope.sh --overlay
 
 # Or build/run interactively on the invisible rig display:
 rig/build-app.sh
-SILO_SKIP_BUILD=1 rig/run-app.sh
+SCIOPTICON_SKIP_BUILD=1 rig/run-app.sh
 rig/stop-app.sh
 ```

@@ -9,7 +9,7 @@ unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS
 runtime="$(mktemp -d)"
 trap 'rm -rf "$runtime"' EXIT
 export XDG_RUNTIME_DIR="$runtime" XDG_CONFIG_HOME="$runtime" XDG_CACHE_HOME="$runtime"
-export XDG_SESSION_TYPE=x11 SILO_VIDEO_BACKEND="${SILO_VIDEO_BACKEND:-mpv}"
+export XDG_SESSION_TYPE=x11 SCIOPTICON_VIDEO_BACKEND="${SCIOPTICON_VIDEO_BACKEND:-mpv}"
 options=()
 suite=test_linux_tv.py
 case "${1:-}" in

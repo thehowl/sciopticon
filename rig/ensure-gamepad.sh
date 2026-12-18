@@ -10,7 +10,7 @@ if curl -fsS --max-time 1 "$PAD_URL/health" >/dev/null 2>&1; then
   exit 0
 fi
 
-VENV="${SILO_RIG_VENV:-$DIR/.venv}"
+VENV="${SCIOPTICON_RIG_VENV:-$DIR/.venv}"
 if [[ ! -x "$VENV/bin/python" ]]; then
   python3 -m venv "$VENV"
   "$VENV/bin/pip" install --quiet evdev

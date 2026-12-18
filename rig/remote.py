@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from test_device_login import qr_classpath
-from test_linux_tv import DIR, SILO_URL, drive, read_log, shot, wait_log, wait_screen
+from test_linux_tv import DIR, SCIOPTICON_URL, drive, read_log, shot, wait_log, wait_screen
 
 
 @contextmanager
@@ -65,9 +65,9 @@ def exercise():
             drive.action("Down")
         wait_screen(.25)
 
-    jdk = os.environ.get("SILO_JDK") or os.environ.get("JAVA_HOME")
+    jdk = os.environ.get("SCIOPTICON_JDK") or os.environ.get("JAVA_HOME")
     java = str(Path(jdk) / "bin/java") if jdk else "java"
-    server = base64.urlsafe_b64encode(SILO_URL.rstrip("/").encode()).decode().rstrip("=")
+    server = base64.urlsafe_b64encode(SCIOPTICON_URL.rstrip("/").encode()).decode().rstrip("=")
     port = int(subprocess.check_output([java, "-cp", qr_classpath(), DIR / "FindReceiver.java", server], timeout=20))
     assert 0 < port <= 65535
     print("PASS SiloCast advertises playing video automatically on the current server")

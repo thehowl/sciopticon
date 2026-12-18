@@ -117,8 +117,8 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
         add("--no-video-title-show")
         addAll(style.vlcOptions())
         add("--quiet")
-        if (System.getenv("SILO_MUTE_AUDIO") == "1") add("--aout=dummy")
-        if (System.getenv("SILO_SOFTWARE_DECODE") != "0") add("--avcodec-hw=none")
+        if (System.getenv("SCIOPTICON_MUTE_AUDIO") == "1") add("--aout=dummy")
+        if (System.getenv("SCIOPTICON_SOFTWARE_DECODE") != "0") add("--avcodec-hw=none")
     }
     private val factory = MediaPlayerFactory(*args.toTypedArray())
     private val player: EmbeddedMediaPlayer = factory.mediaPlayers().newEmbeddedMediaPlayer()

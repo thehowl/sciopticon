@@ -49,7 +49,7 @@ def exercise(root, link):
     login(root / "app", f"http://127.0.0.1:{link.server_port}", password)
     before = start()
     log = wait_log("player-started:", 20, after=before)[before:]
-    assert "video-engine:" + os.environ.get("SILO_VIDEO_BACKEND", "vlc") in log
+    assert "video-engine:" + os.environ.get("SCIOPTICON_VIDEO_BACKEND", "vlc") in log
     assert ":delivery=SERVER_REMUX_HLS" in log and "selected-tracks:audio=1:subtitle=0" in log
     # VLC can probe near the end first. Both players must decode from the beginning.
     assert len(link.segments) > 5 and 0 in link.reads[:6], link.reads[:6]

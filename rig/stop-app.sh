@@ -8,7 +8,7 @@ if [[ -f "$PID_FILE" ]]; then
   pid="$(cat "$PID_FILE")"
   is_app() {
     [[ "$pid" =~ ^[0-9]+$ && -r "/proc/$pid/cmdline" ]] || return 1
-    if [[ -n "${SILO_RIG_BINARY:-}" && "/proc/$pid/exe" -ef "$SILO_RIG_BINARY" ]]; then return 0; fi
+    if [[ -n "${SCIOPTICON_RIG_BINARY:-}" && "/proc/$pid/exe" -ef "$SCIOPTICON_RIG_BINARY" ]]; then return 0; fi
     grep -Fzxq -- "$LOG_DIR/sciopticon.jar" "/proc/$pid/cmdline"
   }
   if is_app; then

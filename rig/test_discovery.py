@@ -133,7 +133,7 @@ if __name__ == "__main__":
         raise RuntimeError("Run with Python assertions enabled")
     rig.STATE.mkdir(parents=True, exist_ok=True)
     jar = qr_classpath()
-    jdk = os.environ.get("SILO_JDK") or os.environ.get("JAVA_HOME")
+    jdk = os.environ.get("SCIOPTICON_JDK") or os.environ.get("JAVA_HOME")
     java = str(Path(jdk) / "bin/java") if jdk else "java"
     with ExitStack() as stack:
         rig.DATA = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=rig.STATE)))

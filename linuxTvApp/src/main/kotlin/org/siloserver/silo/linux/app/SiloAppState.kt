@@ -324,7 +324,7 @@ fun ApiResult<*>.displayError(fallback: String = "Something went wrong"): String
 class SiloAppState(
     koin: Koin,
     val scope: CoroutineScope,
-    initialServerUrl: String? = System.getenv("SILO_SERVER_URL")?.trim()?.takeIf { it.isNotBlank() },
+    initialServerUrl: String? = System.getenv("SCIOPTICON_SERVER_URL")?.trim()?.takeIf { it.isNotBlank() },
 ) {
     val preferences: org.siloserver.silo.network.DesktopPreferences = koin.get()
     internal val startup = ProfileStartup(preferences)
@@ -508,7 +508,7 @@ class SiloAppState(
     private var bootstrapped = false
 
     fun trace(event: String) {
-        if (System.getenv("SILO_RIG_TRACE") == "1") System.err.println("[rig] " + event)
+        if (System.getenv("SCIOPTICON_RIG_TRACE") == "1") System.err.println("[rig] " + event)
     }
 
     fun bootstrap() {

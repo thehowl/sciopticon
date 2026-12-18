@@ -57,7 +57,7 @@ def eventually(probe, timeout=60):
 @contextmanager
 def server(root):
     # No inherited database, volumes, public ports, downloaded images or account credentials.
-    image = os.environ.get("SILO_RIG_IMAGE", "ghcr.io/silo-server/silo-server:latest")
+    image = os.environ.get("SCIOPTICON_RIG_IMAGE", "ghcr.io/silo-server/silo-server:latest")
     cpus = ",".join(map(str, sorted(os.sched_getaffinity(0))))
     command = ["docker", "run", "--pull=never", "--rm", "-d", "--cpus=1", "--cpuset-cpus", cpus,
                "--memory=1536m", "--memory-swap=1536m", "--tmpfs", "/config:size=1g",

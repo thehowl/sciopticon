@@ -14,16 +14,16 @@ pad through `/dev/uinput` and send X11 key events for text entry.
 | Xvfb | `:99` | 1280×800 private display (`RIG_DISPLAY` overrides) |
 | App logs | `rig/logs/app.log` | Rig trace enabled by default |
 | Screenshots | `rig/screenshots/` | Written by the rig test (gitignored) |
-| App state | `rig/.state/` | Disposable per-run data (`SILO_DATA_DIR` overrides) |
+| App state | `rig/.state/` | Disposable per-run data (`SCIOPTICON_DATA_DIR` overrides) |
 
 The app lives in `../linuxTvApp`. Start the Silo fixture server separately.
-`SILO_URL` overrides its address for the suite; only use a trusted rig.
+`SCIOPTICON_URL` overrides its address for the suite; only use a trusted rig.
 The account password is supplied locally.
 
 ## Prerequisites
 
 - Linux JDK 21+ with `javac` (Gradle's shared JVM compilation needs a compiler;
-  `SILO_JDK` overrides autodetection).
+  `SCIOPTICON_JDK` overrides autodetection).
 - `Xvfb`, `xdpyinfo`, `xwininfo`, ImageMagick `import`/`identify`/`convert`.
 - `libsecret-1-0`, `dbus-daemon` and `gnome-keyring-daemon`. The suite starts
   its own temporary bus and keyring for desktop tests. The main Gamescope
@@ -40,7 +40,7 @@ The account password is supplied locally.
 
 ## Run the smoke suite
 
-Use the disposable `rig` account on the test server. Set `SILO_RIG_PASSWORD`
+Use the disposable `rig` account on the test server. Set `SCIOPTICON_RIG_PASSWORD`
 or store its password on a single line in `rig/.state/password` (mode 0600,
 ignored by Git). Run from the repository root:
 
@@ -49,10 +49,10 @@ python3 rig/test_linux_tv.py
 
 # Optional: close the player from X11 and check resume after restart.
 # Runs through the first movie pause, then takes the exit path (python3-xlib).
-SILO_RIG_CLOSE_PLAYER=1 python3 rig/test_linux_tv.py
+SCIOPTICON_RIG_CLOSE_PLAYER=1 python3 rig/test_linux_tv.py
 
 # Optional: scan the app's QR code in memory and check both pairing decisions.
-# Requires a JDK 21+ on PATH or SILO_JDK and the local server on port 8091.
+# Requires a JDK 21+ on PATH or SCIOPTICON_JDK and the local server on port 8091.
 python3 rig/test_device_login.py
 
 # Local DNS-SD, HTTP identity, connection consent. Requires a JDK as above.
@@ -86,27 +86,27 @@ python3 rig/test_input.py
 python3 rig/test_install.py
 bundle=$(mktemp -d)
 tar xzf "linuxTvApp/build/distributions/sciopticon-$(cat VERSION)-linux-x64.tar.gz" -C "$bundle"
-SILO_RIG_BINARY="$bundle/sciopticon-linux-x64/bin/sciopticon" rig/test-gamescope.sh
+SCIOPTICON_RIG_BINARY="$bundle/sciopticon-linux-x64/bin/sciopticon" rig/test-gamescope.sh
 
 # Optional: test the native launcher without installing the Debian package.
 tmp=$(mktemp -d)
 dpkg-deb -x linuxTvApp/build/compose/binaries/main/deb/*.deb "$tmp"
-SILO_RIG_BINARY="$tmp/opt/sciopticon/bin/sciopticon" python3 rig/test_linux_tv.py
+SCIOPTICON_RIG_BINARY="$tmp/opt/sciopticon/bin/sciopticon" python3 rig/test_linux_tv.py
 
 # Optional: headless Gamescope with Xwayland, Vulkan and gamescopectl.
 # Runs the full suite and checks the final composited frames at 1280×800.
-SILO_RIG_BINARY="$tmp/opt/sciopticon/bin/sciopticon" rig/test-gamescope.sh
+SCIOPTICON_RIG_BINARY="$tmp/opt/sciopticon/bin/sciopticon" rig/test-gamescope.sh
 
 # Optional: Steam focus protocol in Gamescope. Requires python3-xlib.
-SILO_RIG_BINARY="$tmp/opt/sciopticon/bin/sciopticon" rig/test-gamescope.sh --overlay
+SCIOPTICON_RIG_BINARY="$tmp/opt/sciopticon/bin/sciopticon" rig/test-gamescope.sh --overlay
 
 # Optional: native mpv output on a separate composited display.
 # Requires mpv, xcompmgr and a hardware decoder accessible to this user.
-# Omit SILO_RIG_REQUIRE_HW to also accept software decoding.
+# Omit SCIOPTICON_RIG_REQUIRE_HW to also accept software decoding.
 xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp' bash -ec '
   xcompmgr -n & compositor=$!
   trap "kill $compositor 2>/dev/null || true" EXIT
-  RIG_DISPLAY="$DISPLAY" SILO_VIDEO_BACKEND=mpv SILO_RIG_REQUIRE_HW=1 \
+  RIG_DISPLAY="$DISPLAY" SCIOPTICON_VIDEO_BACKEND=mpv SCIOPTICON_RIG_REQUIRE_HW=1 \
     python3 rig/test_linux_tv.py'
 
 # Optional: verify a different screen size on a separate invisible display.
@@ -126,11 +126,11 @@ those logical CPUs.
 ```bash
 systemd-run --user --scope -p CPUQuota=200% -p CPUWeight=10 -p IOWeight=10 \
   -p MemoryHigh=800M -p MemoryMax=1G -p MemorySwapMax=64M \
-  nice -n 16 ionice -c3 env SILO_RIG_BINARY="$tmp/opt/sciopticon/bin/sciopticon" \
+  nice -n 16 ionice -c3 env SCIOPTICON_RIG_BINARY="$tmp/opt/sciopticon/bin/sciopticon" \
   python3 rig/test_linux_tv.py
 ```
 
-Unless `SILO_RIG_BINARY` is set, the suite builds the
+Unless `SCIOPTICON_RIG_BINARY` is set, the suite builds the
 `:linuxTvApp:packageUberJarForCurrentOS` target with dependency verification.
 It resets encrypted preferences, the local key, legacy preferences and the journal in
 `rig/.state/test-app-data`, then launches with muted audio, fullscreen and
@@ -172,7 +172,7 @@ checks temporary subtitle positioning with mpv, including older numeric
 values, and verifies that VLC declines the same command.
 
 The server features suite creates a loopback-only container from a locally
-available `ghcr.io/silo-server/silo-server:latest` image (`SILO_RIG_IMAGE`
+available `ghcr.io/silo-server/silo-server:latest` image (`SCIOPTICON_RIG_IMAGE`
 overrides it). It runs first-admin and profile setup by controller, then
 scans a generated movie and a two-part MP3 audiobook. It checks switching
 between two accounts, distinct profile pickers, Watch Party opt-in,
@@ -222,7 +222,7 @@ Deck's 16:10 display.
 Rewinding before the first segment must preserve the session, track
 choices, pause and requested time on the timeline. The suite also checks
 watched state, collection edits and shuffle. With VLC it starts a second
-JVM using the app's classes (JDK 21+ on PATH or `SILO_JDK`). It forces garbage
+JVM using the app's classes (JDK 21+ on PATH or `SCIOPTICON_JDK`). It forces garbage
 collection during 12 early exits and fails if a native callback is lost.
 
 The detail actions suite moves focus and immediately selects Favorites
@@ -251,23 +251,23 @@ early Up Next and resetting playback without clearing profile spoiler settings.
 The subtitle style suite checks that previewing a custom opacity preserves
 it, that confirmed profile edits reach a second display and that device
 overrides leave that display alone. It samples rendered text after a restart.
-Set `SILO_RIG_REMOTE=1` to also switch the audio from an approved loopback
+Set `SCIOPTICON_RIG_REMOTE=1` to also switch the audio from an approved loopback
 phone and check that changing subtitles keeps the new audio and pause state.
 
 Useful environment switches:
 
-- `SILO_RIG_REMOTE=1` runs the SiloCast phone checks during the main controller
+- `SCIOPTICON_RIG_REMOTE=1` runs the SiloCast phone checks during the main controller
   suite. The phone resolves the receiver over loopback mDNS, checks the
   playing flag and server, requests approval, then turns discovery off
   and checks that it stays off on the next play. Requires Python 3.13+
   with OpenSSL PSK support. Rig sessions never advertise on your LAN.
-- `SILO_RIG_CLOSE_PLAYER=1` sends `WM_DELETE_WINDOW` during a paused movie,
+- `SCIOPTICON_RIG_CLOSE_PLAYER=1` sends `WM_DELETE_WINDOW` during a paused movie,
   checks the stop acknowledgement and terminal journal entry, then restarts
   the app and compares the new session's resume position to the paused frame.
-- `SILO_RIG_STATE=/path` moves the state root.
-- `SILO_RIG_VENV=/path` sets the gamepad's Python venv.
+- `SCIOPTICON_RIG_STATE=/path` moves the state root.
+- `SCIOPTICON_RIG_VENV=/path` sets the gamepad's Python venv.
 - `RIG_VISIBLE=1` uses the caller's display for manual launches only.
-- `SILO_JDK=/path/to/jdk` selects a JDK with `javac`.
+- `SCIOPTICON_JDK=/path/to/jdk` selects a JDK with `javac`.
 - `RIG_PRESS_HOLD`, `RIG_PRESS_GAP`, `RIG_ACTION_GAP` tune virtual-pad timing.
 
 ## Build and run manually
@@ -278,10 +278,10 @@ rig/run-app.sh            # builds if needed, starts app on Xvfb :99, writes log
 rig/stop-app.sh
 ```
 
-`run-app.sh` defaults: `SILO_SERVER_URL=http://127.0.0.1:8091`, fresh/reused
-data at `rig/.state/app-data`, audio muted (`SILO_MUTE_AUDIO=1`), undecorated
-fullscreen at the display resolution (`SILO_FULLSCREEN=1`), and rig trace logging
-(`SILO_RIG_TRACE=1`). For normal (unmuted, decorated) runs launch the jar
+`run-app.sh` defaults: `SCIOPTICON_SERVER_URL=http://127.0.0.1:8091`, fresh/reused
+data at `rig/.state/app-data`, audio muted (`SCIOPTICON_MUTE_AUDIO=1`), undecorated
+fullscreen at the display resolution (`SCIOPTICON_FULLSCREEN=1`), and rig trace logging
+(`SCIOPTICON_RIG_TRACE=1`). For normal (unmuted, decorated) runs launch the jar
 directly or set those env vars to `0`. The launcher copies the JAR into the
 ignored log directory so a rebuild cannot corrupt a running JVM's classpath.
 
@@ -312,7 +312,7 @@ and menu actions.
 
 ## App trace markers
 
-With `SILO_RIG_TRACE=1` the app writes `[rig]` lines to stderr (in
+With `SCIOPTICON_RIG_TRACE=1` the app writes `[rig]` lines to stderr (in
 `rig/logs/app.log`): `server-connected:`, `login-success:`, `authenticated`,
 `profile-selected:`, `shell:entered:Home`, `home-loaded:`, `open-detail:`,
 `detail-loaded:`, `seasons-loaded:`, `episodes-loaded:`, `open-player:`,

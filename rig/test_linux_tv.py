@@ -24,12 +24,12 @@ DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(DIR))
 import drive  # noqa: E402
 
-STATE = Path(os.environ.get("SILO_RIG_STATE", DIR / ".state"))
+STATE = Path(os.environ.get("SCIOPTICON_RIG_STATE", DIR / ".state"))
 DATA = STATE / "test-app-data"
 LOGS = Path(os.environ.get("RIG_LOG_DIR", DIR / "logs"))
 SHOTS = Path(os.environ.get("RIG_SHOTS", DIR / "screenshots"))
 DISPLAY = os.environ.get("RIG_DISPLAY", ":99")
-SILO_URL = os.environ.get("SILO_URL", "http://127.0.0.1:8091")
+SCIOPTICON_URL = os.environ.get("SCIOPTICON_URL", "http://127.0.0.1:8091")
 APP_LOG = LOGS / "app.log"
 NO_BUS = f"unix:path={STATE.resolve()}/missing-bus"
 TESTS = []
@@ -50,32 +50,32 @@ def run(cmd: list[str], env: dict | None = None, check_code: bool = True) -> sub
 
 def rig_env(**extra: str) -> dict:
     env = os.environ.copy()
-    env.pop("SILO_RIG_PASSWORD", None)
+    env.pop("SCIOPTICON_RIG_PASSWORD", None)
     if not os.environ.get("RIG_GAMESCOPE") or not (DATA / "xdg-open").is_file():
         env["SCIOPTICON_STEAM_KEYBOARD"] = "0"
     env.update({
         "RIG_LOG_DIR": str(LOGS),
-        "SILO_RIG_STATE": str(STATE),
-        "SILO_DATA_DIR": str(DATA),
+        "SCIOPTICON_RIG_STATE": str(STATE),
+        "SCIOPTICON_DATA_DIR": str(DATA),
         "RIG_DISPLAY": DISPLAY,
         "RIG_VISIBLE": "0",
         "GIO_USE_VFS": "local",
         "GIO_USE_PROXY_RESOLVER": "dummy",
-        "SILO_MUTE_AUDIO": "1",
-        "SILO_FULLSCREEN": "auto" if os.environ.get("RIG_GAMESCOPE") else "1",
-        "SILO_RIG_TRACE": "1",
-        "SILO_VIDEO_BACKEND": os.environ.get("SILO_VIDEO_BACKEND", "vlc"),
+        "SCIOPTICON_MUTE_AUDIO": "1",
+        "SCIOPTICON_FULLSCREEN": "auto" if os.environ.get("RIG_GAMESCOPE") else "1",
+        "SCIOPTICON_RIG_TRACE": "1",
+        "SCIOPTICON_VIDEO_BACKEND": os.environ.get("SCIOPTICON_VIDEO_BACKEND", "vlc"),
     })
     env.update(extra)
     return env
 
 
-def start_app(initial_url: str | None = SILO_URL, **extra: str) -> None:
-    env = rig_env(SILO_SKIP_BUILD="1", **extra)
+def start_app(initial_url: str | None = SCIOPTICON_URL, **extra: str) -> None:
+    env = rig_env(SCIOPTICON_SKIP_BUILD="1", **extra)
     if initial_url is None:
-        env["SILO_SERVER_URL"] = ""
+        env["SCIOPTICON_SERVER_URL"] = ""
     else:
-        env["SILO_SERVER_URL"] = initial_url
+        env["SCIOPTICON_SERVER_URL"] = initial_url
     run([str(DIR / "run-app.sh")], env=env)
     time.sleep(2.5)
     check(APP_LOG.exists(), "app log created")
@@ -388,11 +388,11 @@ def report() -> int:
 
 def main() -> int:
     password_file = DIR / ".state" / "password"
-    password = os.environ.get("SILO_RIG_PASSWORD")
+    password = os.environ.get("SCIOPTICON_RIG_PASSWORD")
     if not password and password_file.exists():
         password = password_file.read_text().rstrip("\r\n")
     if not password:
-        raise RuntimeError("Set SILO_RIG_PASSWORD or put the rig password in rig/.state/password")
+        raise RuntimeError("Set SCIOPTICON_RIG_PASSWORD or put the rig password in rig/.state/password")
     LOGS.mkdir(parents=True, exist_ok=True)
     SHOTS.mkdir(parents=True, exist_ok=True)
     stop_app()
@@ -401,19 +401,19 @@ def main() -> int:
         (DATA / name).unlink(missing_ok=True)
 
     build_env = rig_env()
-    if not os.environ.get("SILO_RIG_BINARY"):
+    if not os.environ.get("SCIOPTICON_RIG_BINARY"):
         print("building Linux TV app jar...", flush=True)
         run([str(DIR / "with-display.sh"), str(DIR / "build-app.sh")], env=build_env)
     run([str(DIR / "with-display.sh"), str(DIR / "ensure-gamepad.sh")], env=build_env)
 
     print("starting fresh app...", flush=True)
-    start_app(SILO_URL)
+    start_app(SCIOPTICON_URL)
     time.sleep(1.5)
 
     # --- Onboarding: server prefill -> connect -> login -> profiles ----------
     drive.reset_pad()
     drive.tap("A")
-    if SILO_URL.startswith("http:"):
+    if SCIOPTICON_URL.startswith("http:"):
         wait_log("http-approval-required")
         wait_screen(.35)
         shot("00-http-consent")
@@ -425,7 +425,7 @@ def main() -> int:
         drive.action("Right")
         drive.tap("A")
     try:
-        wait_log("[rig] server-connected:" + SILO_URL, 15)
+        wait_log("[rig] server-connected:" + SCIOPTICON_URL, 15)
         check(True, "controller connects to Silo server")
     except TimeoutError as exc:
         check(False, "controller connects to Silo server", str(exc))
@@ -509,15 +509,15 @@ def main() -> int:
         drive.action("Right")  # Start Over
     movie, start = select_player("Test Pattern")
     check(start == 0, "Play / Start Over starts at zero")
-    backend = os.environ.get("SILO_VIDEO_BACKEND", "vlc")
+    backend = os.environ.get("SCIOPTICON_VIDEO_BACKEND", "vlc")
     decoder = re.search(r"video-engine:(\w+):decoder=(\S+)", read_log())
     check(decoder and decoder[1] == backend, f"using {backend} video output", str(decoder))
-    binary = os.environ.get("SILO_RIG_BINARY")
-    if backend == "mpv" and binary and not os.getenv("SILO_MPV"):
+    binary = os.environ.get("SCIOPTICON_RIG_BINARY")
+    if backend == "mpv" and binary and not os.getenv("SCIOPTICON_MPV"):
         bundled = Path(binary).resolve().parents[1] / "resources/player/mpv"
         if bundled.is_file():
             check("mpv-source:bundle" in read_log(), "using the archive's mpv instead of a host player")
-    if os.environ.get("SILO_RIG_REQUIRE_HW") == "1":
+    if os.environ.get("SCIOPTICON_RIG_REQUIRE_HW") == "1":
         check(decoder and decoder[2] not in ("software", "vlc", "no"), "hardware decoder active", str(decoder))
     check_video("05-player-movie")
     wait_screen(1.3)
@@ -528,7 +528,7 @@ def main() -> int:
     check(True, "A pauses playback")
     wait_screen(.25)
     shot("06-player-paused")
-    if os.environ.get("SILO_RIG_CLOSE_PLAYER") == "1":
+    if os.environ.get("SCIOPTICON_RIG_CLOSE_PLAYER") == "1":
         position = int(re.search(r"video-state:PAUSED:position_ms=(\d+)", paused[mark:])[1])
         check_window_close(movie, position)
         return report()
@@ -569,7 +569,7 @@ def main() -> int:
     drive.tap("A", .25)
     wait_log("player-subtitle:id=-1", after=mark)
     check("video-state:PLAYING" not in read_log()[mark:], "subtitle selection respects the paused state")
-    if os.getenv("SILO_RIG_REMOTE") == "1":
+    if os.getenv("SCIOPTICON_RIG_REMOTE") == "1":
         import remote
         remote.exercise()
     mark = len(read_log())
@@ -588,7 +588,7 @@ def main() -> int:
     check(1000 <= start < 9000 and resumed != movie, "Back refreshes detail with the saved resume point", str(start))
     resumed_at = read_log().index("player-started:session=" + resumed)
     wait_log("hud-hidden", 8, after=resumed_at)
-    if os.getenv("SILO_RIG_REMOTE") == "1":
+    if os.getenv("SCIOPTICON_RIG_REMOTE") == "1":
         check("remote:listening:" not in read_log()[resumed_at:], "Remote Control stays off when reopening video")
     check_video("06b-hidden")
     drive.tap("A")  # reveal HUD, without pausing
@@ -787,7 +787,7 @@ def main() -> int:
 
     snapshot = (DATA / "state.enc").read_bytes()
     check(snapshot.startswith(b"SILO1") and b"access_token" not in snapshot and
-          SILO_URL.encode() not in snapshot and not (DATA / "state.properties").exists(),
+          SCIOPTICON_URL.encode() not in snapshot and not (DATA / "state.properties").exists(),
           "preferences and credentials are encrypted")
     for filename in ("state.enc", "playback-journal.json"):
         check((DATA / filename).stat().st_mode & 0o077 == 0, filename + " is private to the user")

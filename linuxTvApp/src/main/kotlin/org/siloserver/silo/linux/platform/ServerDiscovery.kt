@@ -29,7 +29,7 @@ import org.siloserver.silo.network.api.DefaultServerIdentityApi
 // Both discovery and SiloCast use a physical LAN, never VPNs or container
 // bridges. Keep the rig isolated even when the laptop is on a real network.
 internal fun lanAddress(): InetAddress? {
-    if (System.getenv("SILO_RIG_TRACE") == "1") return InetAddress.getByName("127.0.0.1")
+    if (System.getenv("SCIOPTICON_RIG_TRACE") == "1") return InetAddress.getByName("127.0.0.1")
     return NetworkInterface.networkInterfaces().use { interfaces ->
         interfaces.filter { it.isUp && it.supportsMulticast() && Files.exists(Path.of("/sys/class/net", it.name, "device")) }
             .flatMap { it.inetAddresses() }

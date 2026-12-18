@@ -24,21 +24,21 @@ To install a specific native release, set `SCIOPTICON_VERSION` to its version nu
 
 ## Configuration
 
-- `SILO_DATA_DIR` — durable state directory (default
+- `SCIOPTICON_DATA_DIR` — durable state directory (default
   `~/.local/share/sciopticon`). Existing Linux TV installs continue using `~/.local/share/silo-linux-tv` to preserve keyring access.
-- `SILO_SERVER_URL` — optional prefill for the server setup field.
-- `SILO_MUTE_AUDIO=1` — send decoded audio to a silent output for testing.
-- `SILO_VIDEO_BACKEND=vlc` — always use the VLC callback renderer.
-- `SILO_MPV` — absolute path to a trusted native mpv executable. To use one
-  elsewhere on the Deck, put `SILO_MPV="/home/deck/Applications/mpv" %command%`
+- `SCIOPTICON_SERVER_URL` — optional prefill for the server setup field.
+- `SCIOPTICON_MUTE_AUDIO=1` — send decoded audio to a silent output for testing.
+- `SCIOPTICON_VIDEO_BACKEND=vlc` — always use the VLC callback renderer.
+- `SCIOPTICON_MPV` — absolute path to a trusted native mpv executable. To use one
+  elsewhere on the Deck, put `SCIOPTICON_MPV="/home/deck/Applications/mpv" %command%`
   in Steam’s Launch Options, using your actual path.
-- `SILO_SOFTWARE_DECODE=1` — disable hardware decoding in mpv. VLC defaults
+- `SCIOPTICON_SOFTWARE_DECODE=1` — disable hardware decoding in mpv. VLC defaults
   to software decoding; set `0` to let VLC use hardware as well.
-- `SILO_FULLSCREEN=1` — fill the display. This is automatic under Steam
+- `SCIOPTICON_FULLSCREEN=1` — fill the display. This is automatic under Steam
   or Gamescope and in the archive; set `0` for a window with VLC.
 - `SCIOPTICON_STEAM_KEYBOARD=0` — disable the automatic keyboard request.
-- `SILO_RIG_TRACE=1` — emit `[rig]` state events on stderr for the test rig.
-- `SILO_GAMEPAD=/dev/input/jsN` — force a specific joystick device.
+- `SCIOPTICON_RIG_TRACE=1` — emit `[rig]` state events on stderr for the test rig.
+- `SCIOPTICON_GAMEPAD=/dev/input/jsN` — force a specific joystick device.
 
 ## Controller
 
@@ -167,7 +167,7 @@ audiobooks and account handoff are outside the scope of this receiver.
 
 ## Connecting and browsing
 
-For a TV, set `SILO_FULLSCREEN=1`. **Find servers** checks the local network
+For a TV, set `SCIOPTICON_FULLSCREEN=1`. **Find servers** checks the local network
 for Silo servers. Choose one to review its address, then select **Connect**
 only if you recognize it. If discovery is off or your server is on another
 network, enter its address. **Protocol and port** lets you change either

@@ -58,7 +58,7 @@ private val directRendering by lazy {
 // A Deck install can keep the player in the user's home on a read-only OS.
 // Only launch explicit absolute paths, never search the working directory.
 private val mpvExecutable by lazy {
-    val configured = System.getenv("SILO_MPV")?.takeIf { it.isNotBlank() }
+    val configured = System.getenv("SCIOPTICON_MPV")?.takeIf { it.isNotBlank() }
     val paths = if (configured != null) listOf(Path.of(configured)) else listOfNotNull(
         packageRoot?.resolve("resources/player/mpv"),
         Path.of("/usr/bin/mpv"), Path.of("/usr/local/bin/mpv"),
@@ -69,7 +69,7 @@ private val mpvExecutable by lazy {
 
 // The separate transparent HUD needs a compositing manager, even on Xvfb.
 fun nativePlaybackAvailable(): Boolean = runCatching {
-    if (System.getenv("SILO_VIDEO_BACKEND") == "vlc" || mpvExecutable == null) return false
+    if (System.getenv("SCIOPTICON_VIDEO_BACKEND") == "vlc" || mpvExecutable == null) return false
     if (!System.getenv("GAMESCOPE_WAYLAND_DISPLAY").isNullOrEmpty()) return true
     val x = Native.load("X11", X11::class.java)
     val dpy = x.XOpenDisplay(null) ?: return false
@@ -114,14 +114,14 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
 
     override fun play(url: String, startSeconds: Double, audioOnly: Boolean, startPaused: Boolean, hls: Boolean): Boolean {
         this.audioOnly = audioOnly
-        val mute = System.getenv("SILO_MUTE_AUDIO") == "1"
+        val mute = System.getenv("SCIOPTICON_MUTE_AUDIO") == "1"
         val hw = when {
-            System.getenv("SILO_SOFTWARE_DECODE") == "1" -> "no"
+            System.getenv("SCIOPTICON_SOFTWARE_DECODE") == "1" -> "no"
             directRendering -> "auto-safe"
             else -> "auto-copy-safe"
         }
         val executable = mpvExecutable ?: return false
-        val trace = System.getenv("SILO_RIG_TRACE") == "1"
+        val trace = System.getenv("SCIOPTICON_RIG_TRACE") == "1"
         if (trace) {
             System.err.println("[rig] mpv-source:" + if (executable == packageRoot?.resolve("resources/player/mpv")) "bundle" else "external")
         }

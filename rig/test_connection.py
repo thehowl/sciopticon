@@ -21,7 +21,7 @@ from test_server_features import api, server
 
 
 def direct_play(root):
-    jdk = os.environ.get("SILO_JDK") or os.environ.get("JAVA_HOME")
+    jdk = os.environ.get("SCIOPTICON_JDK") or os.environ.get("JAVA_HOME")
     java = str(Path(jdk) / "bin/java") if jdk else "java"
     hosts = root / "hosts"
     hosts.write_text("127.0.0.1 media.test localhost\n")

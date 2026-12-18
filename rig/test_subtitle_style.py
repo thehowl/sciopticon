@@ -123,7 +123,7 @@ def exercise(root, base, password, headers):
     native = "video-engine:mpv:" in read_log()
     assert (float(bright.stdout) > .004) == native, "Only mpv should change brightness mid-session"
     print("PASS edited subtitles in player, kept session, verified decoder-specific brightness")
-    if os.environ.get("SILO_RIG_REMOTE") == "1":
+    if os.environ.get("SCIOPTICON_RIG_REMOTE") == "1":
         change_subtitles()
 
 

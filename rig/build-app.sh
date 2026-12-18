@@ -22,9 +22,9 @@ find_jdk() {
   return 1
 }
 
-JDK="${SILO_JDK:-$(find_jdk || true)}"
+JDK="${SCIOPTICON_JDK:-$(find_jdk || true)}"
 if [[ -z "$JDK" ]]; then
-  echo "No JDK with javac found; set SILO_JDK to a JDK 21+ installation." >&2
+  echo "No JDK with javac found; set SCIOPTICON_JDK to a JDK 21+ installation." >&2
   exit 1
 fi
 export JAVA_HOME="$JDK"

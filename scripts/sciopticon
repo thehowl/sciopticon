@@ -1,5 +1,5 @@
 #!/bin/sh
 set -eu
 dir=$(dirname "$(readlink -f "$0")")
-export SILO_FULLSCREEN="${SILO_FULLSCREEN:-1}"
+export SCIOPTICON_FULLSCREEN="${SCIOPTICON_FULLSCREEN:-1}"
 exec "$dir/bin/sciopticon" "$@"
