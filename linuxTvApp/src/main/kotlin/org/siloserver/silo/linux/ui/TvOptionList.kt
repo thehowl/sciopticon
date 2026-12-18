@@ -49,13 +49,14 @@ internal fun TvOptionList(
     preview: (@Composable () -> Unit)? = null,
 ) {
     var position by focus
-    val focused = position.coerceIn(0, items.lastIndex.coerceAtLeast(0))
+    fun focusedIndex() = position.coerceIn(0, items.lastIndex.coerceAtLeast(0))
     fun activate(i: Int) {
         if (busy) return
         position = i
         items.getOrNull(i)?.select?.invoke()
     }
     RegisterTvInput { action ->
+        val focused = focusedIndex()
         when (action) {
             TvAction.Up -> position = (focused - 1).coerceAtLeast(0)
             TvAction.Down -> if (items.isNotEmpty()) position = (focused + 1).coerceAtMost(items.lastIndex)
@@ -66,7 +67,7 @@ internal fun TvOptionList(
             else -> Unit
         }
     }
-    OptionPanel(title, if (busy) busyLabel else hint, error, items.map { it.label }, focused, ::activate, heading, preview)
+    OptionPanel(title, if (busy) busyLabel else hint, error, items.map { it.label }, focusedIndex(), ::activate, heading, preview)
 }
 
 @Composable

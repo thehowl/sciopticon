@@ -67,6 +67,15 @@ class Actions(SlowLink):
         return super().dispatch()
 
 
+def move_and_select(direction):
+    # Both events can arrive before Compose draws the new focus.
+    drive.raw_press(direction, 1)
+    try:
+        drive.tap("A")
+    finally:
+        drive.raw_press(direction, 0)
+
+
 def exercise(root, link):
     password, headers, link.movie, _ = setup(link.origin)
     profile = headers["X-Profile-Id"]
@@ -80,6 +89,15 @@ def exercise(root, link):
     login(root / "app", f"http://127.0.0.1:{link.server_port}", password)
     actions("Select")
     wait_log("detail-actions:")
+    actions("Right")
+    for saved in ("true", "false"):
+        mark = len(read_log())
+        move_and_select("right")
+        log = wait_log("membership:", after=mark)
+        assert "membership:FAVORITE:" + saved in log[mark:], "Activated the previous list"
+        actions("Left")
+    actions("Left")
+    print("PASS quick selection after moving to Favorites leaves Watchlist unchanged")
     mark = len(read_log())
     actions("Up Select")
     wait_log("player-started:", 20, after=mark)
@@ -112,7 +130,7 @@ def exercise(root, link):
     # Moving while there are no rows used to leave the track menu with index -1.
     link.loading, link.hold_versions = threading.Event(), threading.Event()
     mark = len(read_log())
-    actions("Down Select")
+    move_and_select("down")
     assert link.loading.wait(5)
     actions("Down")
     link.hold_versions.set()

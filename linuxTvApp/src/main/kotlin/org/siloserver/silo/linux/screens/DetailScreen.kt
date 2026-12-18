@@ -437,7 +437,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         })
     }
     val playCount = if (startOver) 2 else 1
-    val focusedAction = actionIndex.coerceAtMost(actions.lastIndex)
+    fun focusedIndex() = actionIndex.coerceAtMost(actions.lastIndex)
     LaunchedEffect(item, playCount, present.size, episodesLoading) {
         if (item != null && !episodesLoading && (!isSeries || episodes.isNotEmpty()) && present.size == lists.size) {
             appState.trace("detail-actions:play=$playCount:watchlist=${present[MembershipPort.Kind.WATCHLIST]}:favorite=${present[MembershipPort.Kind.FAVORITE]}")
@@ -546,6 +546,8 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             titleOptions = true
             return@RegisterTvInput
         }
+        // A move and its activation can arrive before the next frame.
+        val focusedAction = focusedIndex()
         when (zone) {
             DetailZone.Overview -> when (action) {
                 TvAction.Down -> zone = DetailZone.Actions
@@ -638,7 +640,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 truncated = truncated,
                 onOverflow = { truncated = it },
                 onRead = { information = true },
-                actionIndex = focusedAction,
+                actionIndex = focusedIndex(),
                 actions = actions,
                 cast = cast,
                 castIndex = castIndex,

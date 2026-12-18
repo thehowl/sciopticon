@@ -215,8 +215,9 @@ watched state, collection edits and shuffle. With VLC it starts a second
 JVM using the app's classes (JDK 21+ on PATH or `SILO_JDK`). It forces garbage
 collection during 12 early exits and fails if a native callback is lost.
 
-The detail actions suite delays the version list while navigating, then
-opens the first version's track menu. It uses a loopback proxy to vary
+The detail actions suite moves focus and immediately selects Favorites
+to check that Watchlist stays untouched. It also navigates while versions
+load, then opens the first version's track menu. A loopback proxy varies
 description length, trailer permissions, responses and available trailers. It
 checks cancellation and decodes the selected trailer's QR code in memory
 without opening YouTube.
