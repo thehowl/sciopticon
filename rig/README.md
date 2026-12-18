@@ -307,8 +307,7 @@ started. It sends key events directly to that field, including Enter.
 python3 rig/drive.py actions Down,Right,Select
 ```
 
-See the [controller mapping](../README.md#controller) for player
-and menu actions.
+Open **Settings → Controller guide** in the app for player and menu actions.
 
 ## App trace markers
 
