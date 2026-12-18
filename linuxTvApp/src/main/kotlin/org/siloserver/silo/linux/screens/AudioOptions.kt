@@ -45,6 +45,7 @@ import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.audiobook.AudiobookBookmark
 import org.siloserver.silo.model.catalog.ItemDetail
+import org.siloserver.silo.model.catalog.isAudiobookItemType
 import org.siloserver.silo.model.settings.SettingKeys
 import org.siloserver.silo.network.getOrNull
 import java.util.UUID
@@ -108,14 +109,17 @@ internal fun BookCover(url: String?, modifier: Modifier = Modifier, size: Dp = 3
 }
 
 @Composable
-internal fun AudioArtwork(app: SiloAppState, session: DesktopPlaybackSession, libraryId: Int?, globalMs: Long, listening: ListeningState) {
-    val audio = requireNotNull(session.audio)
-    // WatchDetail often omits the cover and credits. Don't delay audio for either.
-    val detail by produceState<ItemDetail?>(null, session.contentId, libraryId) {
+internal fun rememberAudioDetail(app: SiloAppState, id: String, libraryId: Int?): ItemDetail? {
+    // Share the cover, credits and description without delaying playback.
+    return produceState<ItemDetail?>(null, id, libraryId) {
         val catalog = app.catalogRepository
-        value = catalog.getCachedItemDetail(session.contentId, libraryId)
-            ?: catalog.getItemDetail(session.contentId, libraryId).getOrNull()
-    }
+        value = catalog.getCachedItemDetail(id, libraryId) ?: catalog.getItemDetail(id, libraryId).getOrNull()
+    }.value
+}
+
+@Composable
+internal fun AudioArtwork(session: DesktopPlaybackSession, detail: ItemDetail?, globalMs: Long, listening: ListeningState) {
+    val audio = requireNotNull(session.audio)
     val poster = audio.poster ?: detail?.posterUrl
     val book = detail?.audiobook
     val chapters = audio.timeline.chapters
@@ -161,12 +165,14 @@ internal fun AudioArtwork(app: SiloAppState, session: DesktopPlaybackSession, li
 internal fun AudioOptions(
     app: SiloAppState,
     session: DesktopPlaybackSession,
+    detail: ItemDetail?,
     globalMs: Long,
     listening: ListeningState,
     seek: (Long) -> Unit,
     dismiss: () -> Unit,
 ) {
     val audio = requireNotNull(session.audio)
+    val about = detail?.takeIf { isAudiobookItemType(it.type) && !it.overview.isNullOrBlank() }
     val remaining = listening.countdown()
     val storageKey = "bookmarks:${app.serverRegistry.activeEntry.value?.id}:${app.activeProfile?.id}:${session.contentId}"
     var marks by remember {
@@ -244,11 +250,17 @@ internal fun AudioOptions(
                 }
                 skip(SettingKeys.PLAYER_AUDIOBOOK_SKIP_BACK_SECONDS, "Skip back")
                 skip(SettingKeys.PLAYER_AUDIOBOOK_SKIP_FORWARD_SECONDS, "Skip forward")
+                if (about != null) add(TvOption("About this book") { page = "About" })
                 add(TvOption("Return to player", dismiss))
             }
         }
     }
     Box(Modifier.fillMaxSize().background(TvColors.Background)) {
+        if (page == "About" && about != null) {
+            LaunchedEffect(Unit) { app.trace("book-about:open") }
+            TitleInformation(about, ::back)
+            return@Box
+        }
         interval?.let { key ->
             TapIntervalPicker(app, key) { interval = null }
             return@Box

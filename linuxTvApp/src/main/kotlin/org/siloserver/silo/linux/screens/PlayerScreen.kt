@@ -1025,8 +1025,10 @@ private fun PlayerAttempt(
     PlayerLayer(playerWindow?.takeIf { engine is MpvVideoEngine }) {
         val audio = session?.audio
         val globalMs = gesture?.preview ?: (positionMs + (audio?.offsetMs ?: 0L))
-        if (audio != null && !loading && !ended) {
-            AudioArtwork(appState, session, route.libraryId, globalMs, listening)
+        val showAudio = audio != null && !loading && !ended
+        val book = if (showAudio) rememberAudioDetail(appState, session.contentId, route.libraryId) else null
+        if (showAudio) {
+            AudioArtwork(session, book, globalMs, listening)
         } else if (session != null && audio == null && engine is DesktopVideoEngine && error == null) {
             VideoFrame(engine, frame, sizing.value, Modifier.fillMaxSize())
         }
@@ -1062,7 +1064,7 @@ private fun PlayerAttempt(
             if (changing) {
                 LoadingView("Changing playback…")
             } else if (options && audio != null && !ended) {
-                AudioOptions(appState, session, globalMs, listening, { seekBy(it - globalMs) }, ::closeOptions)
+                AudioOptions(appState, session, book, globalMs, listening, { seekBy(it - globalMs) }, ::closeOptions)
             } else if (options && engine != null && !ended) {
                 PlaybackOptions(
                     appState, session, engine, remote, listening, autoplay, positionMs, subtitleDelayMs(),

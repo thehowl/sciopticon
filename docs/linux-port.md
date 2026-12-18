@@ -239,6 +239,8 @@ Added desktop platform actuals/sources:
     unfinished asks for confirmation before clearing its resume point.
     The player reports whole-book progress separately from per-file sessions
     and offers chapters, speed, encrypted local bookmarks and a sleep timer.
+    When a description is available, **Listening → About this book** shows
+    the full text and credits without leaving the player.
     The saved narration speed is local to the viewer. Tap intervals follow
     the profile independently for audiobooks and video.
   - Settings groups related actions and explains the current choice next

@@ -188,8 +188,8 @@ after the playback controls hide and opens server timing data when available.
 On a paused movie, the suite measures preview acceleration, one seek per
 release and the next tap.
 It times a two-hour seek from beginning to end. It also checks author,
-narrator and series prefix filters, audiobook completion, chapter
-navigation, bookmarks, speed and whole-book resume. The test server
+narrator and series prefix filters, audiobook completion, the book description
+during playback, chapters, bookmarks, speed and whole-book resume. The test server
 inherits the driver's CPU affinity and has a one-core CPU quota. The database
 and generated media are discarded when the test ends.
 

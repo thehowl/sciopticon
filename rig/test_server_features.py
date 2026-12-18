@@ -38,6 +38,7 @@ def media(root):
     for i in (1, 2):
         subprocess.run([*ffmpeg, "sine=frequency=250:duration=18", "-metadata", f"title=Part {i}",
                         "-metadata", "artist=Silo Narrator", "-metadata", "album=Two Parts",
+                        "-metadata", "description=A journey to the source of a river.",
                         "-metadata", "series=Reading Order", "-metadata", "composer=Helen Reed",
                         "-metadata", f"track={i}/2", "-b:a", "96k", book / f"0{i}.mp3"], check=True)
 
@@ -595,6 +596,19 @@ def audiobook():
     actions("Select Select")
     wait_log("audio-ready:part=1:chapters=2:offset_ms=0")
     print("PASS detail opens chapters and parts using whole-book positions")
+
+    mark = len(read_log())
+    actions("Up " + "Down " * 7 + "Up Select")  # About is just above Return to player.
+    wait_log("book-about:open", after=mark)
+    rig.shot("book-about")
+    again = len(read_log())
+    actions("Back Select")
+    wait_log("book-about:open", after=again)
+    assert "player-play:" not in read_log()[mark:] and "player-seek:" not in read_log()[mark:]
+    actions("Back Back")
+    wait_log("player-play:", after=again)
+    print("PASS About this book restores focus and keeps playback paused until the menu closes")
+
     actions("Up Down Select Right Right Right Right Right Down Select")
     wait_log("audio-rate:1.25")
     wait_log("narration-default:1.25")
