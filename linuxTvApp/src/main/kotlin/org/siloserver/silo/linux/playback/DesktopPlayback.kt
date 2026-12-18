@@ -454,6 +454,7 @@ suspend fun DesktopPlaybackSession.replan(
     failure: String? = null,
     buffering: BufferingQualityReplan? = null,
     throughputKbps: Int? = null,
+    roomOffer: Boolean = false,
 ): DesktopPlaybackResult {
     if (failure != null && (attemptedKeys.size >= 2 || plan.planAttemptKey in attemptedKeys)) {
         return DesktopPlaybackResult.Failed("No compatible playback plan was found.")
@@ -467,7 +468,7 @@ suspend fun DesktopPlaybackSession.replan(
     // A rung carries its advertised bitrate. Auto restores the device's cap;
     // track changes and retries keep the pair that produced the current plan.
     val cap = when {
-        operation != QUALITY_CHANGE_V3_OPERATION -> request.bandwidthCapKbps
+        operation != QUALITY_CHANGE_V3_OPERATION || roomOffer -> request.bandwidthCapKbps
         quality == "auto" -> app.viewing.bitrate
         else -> plan.availableQualities.firstOrNull { it.label == quality }
             ?.takeUnless { it.preservesSource }?.bitrateKbps?.takeIf { it > 0 }

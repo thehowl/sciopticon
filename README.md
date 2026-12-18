@@ -186,6 +186,8 @@ it before confirming. **Browse series** lets you choose a different episode.
 In a voting room the host can play the winner. For a host pick, resume
 where the party stopped or start over when the server offers a resume point.
 The host or an authorized guest requests play/pause and seeks from the room.
+After repeated stalls, the player may suggest a lower resolution on the
+same file. It waits for you to accept and keeps your bitrate limit.
 B or Down opens the party controls. The host can stop playback for everyone
 and return to the lobby, or end the party from there.
 

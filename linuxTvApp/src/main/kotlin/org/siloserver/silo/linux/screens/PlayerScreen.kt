@@ -87,6 +87,7 @@ import org.siloserver.silo.linux.playback.VideoChoices
 import org.siloserver.silo.linux.playback.VideoSizing
 import org.siloserver.silo.linux.playback.atBrightness
 import org.siloserver.silo.linux.playback.absoluteUrl
+import org.siloserver.silo.linux.playback.lowerPartyQuality
 import org.siloserver.silo.linux.playback.nextEpisode
 import org.siloserver.silo.linux.playback.replan
 import org.siloserver.silo.linux.playback.startDesktopPlayback
@@ -267,6 +268,11 @@ private fun PlayerAttempt(
         else null
     }
     val binding = party?.binding
+    val offered = binding?.offerLowerQuality?.collectAsState()?.value == true
+    var declined by remember(offered) { mutableStateOf(false) }
+    val lower = remember(offered, declined, activeSession) {
+        if (offered && !declined) activeSession?.lowerPartyQuality() else null
+    }
     LaunchedEffect(binding) {
         binding?.notices?.collect {
             notice = when (it) {
@@ -381,6 +387,7 @@ private fun PlayerAttempt(
         failure: String? = null,
         refresh: Boolean = false,
         adjustment: BufferingQualityReplan? = null,
+        roomOffer: Boolean = false,
     ) {
         if (changing || stopped) return
         val pick = session.request.qualityPreference != quality && adjustment == null
@@ -392,7 +399,8 @@ private fun PlayerAttempt(
         options = false
         changing = true
         scope.launch {
-            val result = session.replan(appState, positionMs / 1000.0, quality, tracks, failure, adjustment, buffering.throughput())
+            val result = session.replan(appState, positionMs / 1000.0, quality, tracks, failure, adjustment,
+                buffering.throughput(), roomOffer)
             when (result) {
                 is DesktopPlaybackResult.Ready -> {
                     buffering.adapting = adjustment != null
@@ -401,8 +409,9 @@ private fun PlayerAttempt(
                 }
                 is DesktopPlaybackResult.Failed -> {
                     changing = false
-                    if (adjustment != null) {
-                        recovery.onReplanFailed()
+                    if (adjustment != null || roomOffer) {
+                        if (roomOffer) appState.trace("party-quality:kept")
+                        if (adjustment != null) recovery.onReplanFailed()
                         notice = "Couldn't change quality. Keeping the current stream."
                     } else fail(result.message)
                 }
@@ -418,6 +427,8 @@ private fun PlayerAttempt(
 
     val obscured = marker != null || options || showNext || gesture != null || loading || changing
     val focused = LocalWindowInfo.current.isWindowFocused
+    val offer = lower?.takeUnless { !focused || obscured || controlsVisible || partyMenu || ended || error != null }
+    LaunchedEffect(offer) { if (offer != null) appState.trace("party-quality-offer:${offer.id}") }
     LaunchedEffect(obscured, focused, viewing.bufferingMode) {
         recovery.setMode(viewing.bufferingMode)
         recovery.setOtherPillVisible(obscured)
@@ -594,7 +605,12 @@ private fun PlayerAttempt(
                     appState.trace("up-next:early")
                 }
                 if (state != previous) appState.trace("video-state:$state:position_ms=$positionMs")
-                if (!loading && time >= 0) party?.sample(session.sessionId, positionMs, durationMs, isPlaying, RoomPlayerState.Ready)
+                if (party != null && !loading && time >= 0) {
+                    // Both engines can report PLAYING while waiting for more bytes.
+                    val stalled = isPlaying && video.buffering && positionMs <= before
+                    party.sample(session.sessionId, positionMs, durationMs, isPlaying && !stalled,
+                        if (stalled) RoomPlayerState.Buffering else RoomPlayerState.Ready)
+                }
             } else if (!loading) {
                 party?.sample(session.sessionId, positionMs, durationMs, false, RoomPlayerState.Buffering)
             }
@@ -725,6 +741,14 @@ private fun PlayerAttempt(
         if (heldMs != 0L) return@RegisterTimedTvInput
         viewerActive()
         gesture?.let { finishSeek(it.action, true) }
+        if (offer != null && (action == TvAction.Select || action == TvAction.Back)) {
+            declined = true
+            if (action == TvAction.Back) appState.trace("party-quality:dismissed")
+            else activeSession?.let {
+                replacePlan(it, offer.id, it.plan.selectedTracks, roomOffer = true)
+            }
+            return@RegisterTimedTvInput
+        }
         if (!obscured && pill.isVisible) {
             if (action == TvAction.Select && recovery.selectPrimary()) return@RegisterTimedTvInput
             if (action == TvAction.Back && recovery.back()) return@RegisterTimedTvInput
@@ -926,6 +950,11 @@ private fun PlayerAttempt(
                         MediaIcon(MediaGlyph.Moon, TvColors.OnSurface, Modifier.size(18.dp), "Sleep timer")
                         Text(remaining, color = TvColors.OnSurface, style = MaterialTheme.typography.labelLarge)
                     }
+                }
+            }
+            if (offer != null) {
+                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp)) {
+                    HudChip("Playback keeps buffering    {Select} Try ${offer.name}    {Back} Dismiss")
                 }
             }
             if (!obscured && pill.isVisible) {

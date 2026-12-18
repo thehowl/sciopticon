@@ -1,6 +1,7 @@
 package org.siloserver.silo.linux.playback
 
 import org.siloserver.silo.model.playback.PlaybackTrackIdentityV3
+import org.siloserver.silo.model.playback.PlaybackQualityOption
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
 import org.siloserver.silo.model.playback.activePlaybackQualityId
 import org.siloserver.silo.model.playback.isUnplayableSubtitle
@@ -13,6 +14,16 @@ internal data class TrackOption(
     val detail: String? = null,
     val source: PlaybackTrackIdentityV3? = null,
 )
+
+/** A room can suggest one lower resolution on the same file, without changing its bitrate ceiling. */
+internal fun DesktopPlaybackSession.lowerPartyQuality(): PlaybackQualityOption? {
+    val options = playbackQualityMenu(plan.availableQualities)
+    val active = activePlaybackQualityId(options, request.qualityPreference, plan.effectiveRecipe, plan.source, plan.reportedQuality)
+    val height = options.firstOrNull { it.id == active }?.height?.takeIf { it > 0 }
+        ?: plan.effectiveRecipe.height?.takeIf { it > 0 } ?: plan.source.height.takeIf { it > 0 }
+    return options.filter { it.height > 0 && (height == null || it.height < height) && it.id != request.qualityPreference }
+        .maxByOrNull { it.height }
+}
 
 // The local menu and phone must offer the same tracks. An engine ID only
 // selects a decoded stream; a source identity requires a new server plan.
