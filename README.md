@@ -300,7 +300,9 @@ explore **More like this** when recommendations are available.
 You can also favorite an individual episode in its options. **For You**
 includes Watchlist, Favorites, dated **History** and **Discover**
 recommendations for the active profile. In Calendar, use Left/Right for
-days, Up for filters, and X to jump back to today.
+days, Up for filters, and X to jump back to today. Each date shows how many
+releases are scheduled. Selecting an episode goes straight to its place in
+the series. Back returns to the same date and release.
 
 During solo video playback, press Up → Subtitles → Find and manage subtitles.
 Available services depend on the server and profile. Download a matching

@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""Exercise episode navigation through a live inbox and changing calendar on an isolated server."""
+import base64
+import hashlib
+import http.server
+import json
+import os
+import struct
+import tempfile
+import threading
+import urllib.error
+import urllib.request
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import test_linux_tv as rig
+from test_accounts import connect, fill
+from test_device_login import actions
+from test_linux_tv import drive, read_log, wait_log, wait_screen
+from test_server_features import api, server
+from test_titles import media, setup
+
+
+class Feed(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def events(self):
+        assert "silo.ticket.rig" in self.headers["Sec-WebSocket-Protocol"]
+        assert not any(h.lower().startswith(("authorization", "x-profile-")) for h in self.headers)
+        self.protocol_version = "HTTP/1.1"
+        self.send_response(101)
+        challenge = self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+        self.send_header("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1(challenge.encode()).digest()).decode())
+        self.send_header("Sec-WebSocket-Protocol", "silo.events.v2")
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.end_headers()
+        self.close_connection = True
+        front.connected.set()
+        if not front.deliver.wait(30):
+            return
+        payload = json.dumps(dict(type="event", channel="notifications", event="notification.created",
+                                  data=front.rows[0])).encode()
+        self.wfile.write(b"\x81\x7e" + struct.pack("!H", len(payload)) + payload)
+        self.connection.settimeout(45)
+        try:
+            while True:
+                frame = self.connection.recv(8192)
+                if not frame or frame[0] & 15 == 8:
+                    break
+        except (ConnectionResetError, BrokenPipeError):
+            pass
+        front.closed.set()
+
+    def notifications(self, path, body):
+        assert self.headers.get("X-Profile-Id") == front.profile
+        if path.endswith("/capabilities"):
+            front.checked = True
+            return dict(in_app=dict(enabled=front.enabled))
+        if path.endswith("/unread-count"):
+            return dict(count=sum(not r.get("read_at") for r in front.rows))
+        if path.endswith("/preferences"):
+            return dict(profile_id=front.profile, enabled=True, notify_next_up=True)
+        if path.endswith("/read-all"):
+            assert json.loads(body)["through"] == "displayed"
+            for row in front.rows:
+                row["read_at"] = row["created_at"]
+            front.marked = True
+            return
+        if path.endswith("/read"):
+            delivery = path.split("/")[-2]
+            front.reads.append(delivery)
+            for row in front.rows:
+                if row["id"] == delivery:
+                    row["read_at"] = row["created_at"]
+            return
+        if "cursor=earlier" in self.path:
+            front.paged = True
+            old = dict(front.rows[0], id="old", read_at=front.rows[0]["created_at"], series_title="Archived")
+            return dict(items=[old], read_cutoff="displayed", page=dict(has_more=False))
+        return dict(items=front.rows, read_cutoff="displayed", page=dict(has_more=True, next_cursor="earlier"))
+
+    def calendar(self):
+        assert self.headers.get("X-Profile-Id") == front.profile
+        start = date.fromisoformat(parse_qs(urlsplit(self.path).query)["start"][0])
+        front.weeks.append(start)
+        events = []
+        for offset in range(7):
+            day = (start + timedelta(days=offset)).isoformat()
+            items = [dict(content_id=ep, type="episode", title="Series", episode_title=f"Part {i}",
+                          series_id=front.series, season_number=1, episode_number=i, air_date=day,
+                          local_air_date=day, badges=["series_premiere" if i == 1 else "finale"])
+                     for i, ep in enumerate(front.episodes, 1)]
+            if front.reversed:
+                items.reverse()
+            events.append(dict(date=day, items=items))
+        return dict(events=events)
+
+    def dispatch(self):
+        path = urlsplit(self.path).path
+        body = self.rfile.read(int(self.headers["Content-Length"])) if "Content-Length" in self.headers else None
+        if path == "/api/v2/events/ws":
+            return self.events()
+        if path == "/art":
+            front.image = not any(h.lower().startswith(("authorization", "x-profile-", "x-silo-")) for h in self.headers)
+            self.send_response(404)
+            reply = b""
+        elif path == "/api/v2/events/ws-ticket" or path.startswith("/api/v2/notifications") or path == "/api/v2/calendar":
+            assert self.headers.get("Authorization")
+            if path.endswith("/ws-ticket"):
+                data = dict(ticket="rig", expires_in=20, max_connection_seconds=125, protocol="silo.events.v2")
+            elif path.endswith("/calendar"):
+                data = self.calendar()
+            else:
+                data = self.notifications(path, body)
+            self.send_response(204 if data is None else 200)
+            self.send_header("Content-Type", "application/json")
+            reply = b"" if data is None else json.dumps(data).encode()
+        else:
+            headers = {k: v for k, v in self.headers.items()
+                       if k.lower() not in ("connection", "host", "content-length", "accept-encoding")}
+            request = urllib.request.Request(front.origin + self.path, data=body, headers=headers, method=self.command)
+            try:
+                upstream = urllib.request.urlopen(request, timeout=10)
+            except urllib.error.HTTPError as error:
+                upstream = error
+            with upstream:
+                self.send_response(upstream.status)
+                for k, v in upstream.headers.items():
+                    if k.lower() not in ("connection", "transfer-encoding", "content-length"):
+                        self.send_header(k, v)
+                reply = upstream.read()
+        self.send_header("Content-Length", str(len(reply)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(reply)
+
+    do_GET = do_POST = do_HEAD = do_PATCH = do_PUT = do_DELETE = dispatch
+
+
+def exercise(root, password, headers, _movie, series):
+    base = f"http://127.0.0.1:{front.server_port}"
+    front.profile, front.series = headers["X-Profile-Id"], series
+    episodes = api(front.origin, f"catalog/series/{series}/seasons/1/episodes", headers=headers)
+    front.episodes = [ep["content_id"] for ep in episodes["items"]]
+    front.deliver, front.connected, front.closed = threading.Event(), threading.Event(), threading.Event()
+    front.reads, front.weeks = [], []
+    front.image = front.paged = front.marked = front.reversed = False
+    front.enabled = True
+    front.rows = [dict(id=str(n), type="request.fulfilled", profile_id=front.profile, series_id=series,
+                       series_title="Series", created_at=(datetime.now(timezone.utc) - timedelta(hours=n)).isoformat())
+                  for n in (1, 2, 3)]
+    front.rows[0].update(type="episode.available", episode_id=front.episodes[1], episode_title="Part 2",
+                         episode_number=2, season_number=1, poster_url=base + "/art")
+    connect(base, root / "app")
+    fill("owner", password)
+    actions("Select")
+    wait_log("authenticated")
+    wait_screen(.65)
+    actions("Select")
+    wait_log("home-loaded:")
+    wait_log("inbox-unread:3")
+    assert front.connected.wait(5)
+    drive.tap("START", .4)
+    actions("Down Select Down Down Select")
+    wait_log("notifications:count=3:unread=3:ok=true")
+    actions("Down " * 4)
+    wait_screen(.65)
+    assert front.image and front.paged
+    front.rows.insert(0, dict(front.rows[1], id="new", series_title="New arrival"))
+    front.deliver.set()
+    wait_log("inbox-unread:4")
+    wait_screen(.5)
+    rig.shot("inbox-updated")
+    actions("Select")
+    wait_log("episode-focus:season=1:episode=2:")
+    assert front.reads == ["1"]
+    print("PASS live insert kept the selected alert, read only that delivery and opened episode two")
+    actions("Back")
+    wait_log("notifications:count=5:unread=3:ok=true")
+    wait_screen(.45)
+    actions("Up Up Select")
+    wait_log("inbox-unread:0")
+    assert front.marked
+    actions("Back Back")
+    print("PASS older deliveries, credential-free artwork and mark through displayed cutoff")
+    front.enabled = front.checked = False
+    mark = len(read_log())
+    drive.tap("START", .4)
+    actions("Select")
+    wait_log("navigate:Profiles", after=mark)
+    assert front.closed.wait(6)
+    front.connected.clear()
+    wait_screen(.6)
+    actions("Select")
+    wait_log("home-loaded:", after=mark)
+    wait_screen(.5)
+    assert front.checked and not front.connected.is_set()
+    print("PASS socket closed at profile picker and disabled capability did not reconnect")
+
+    drive.tap("LB", .35)
+    drive.tap("LB", .35)
+    wait_log("tab:Calendar")
+    wait_log(":following:ok=true", after=mark)
+    mark = len(read_log())
+    actions("Right " * 7)
+    wait_log(":following:ok=true", after=mark)
+    wait_screen(.5)
+    actions("Down Right")
+    wait_log("calendar-focus:index=1:episode=2")
+    rig.shot("calendar")
+    mark = len(read_log())
+    actions("Select")
+    wait_log("episode-focus:season=1:episode=2:", after=mark)
+    front.reversed = True
+    actions("Back")
+    wait_log("calendar-focus:index=0:episode=2", after=mark)
+    wait_screen(.5)
+    assert front.weeks[-1] == front.weeks[-2] == front.weeks[0] + timedelta(days=7), front.weeks
+    rig.shot("calendar-return")
+    print("PASS calendar opened the exact episode and restored its focus after reordering")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Run with Python assertions enabled")
+    rig.STATE.mkdir(parents=True, exist_ok=True)
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = rig.NO_BUS
+    with tempfile.TemporaryDirectory(dir=rig.STATE) as folder:
+        root = Path(folder).resolve()
+        media(root / "media")
+        with server(root / "media") as origin, http.server.ThreadingHTTPServer(("127.0.0.1", 0), Feed) as front:
+            front.origin = origin
+            threading.Thread(target=front.serve_forever, daemon=True).start()
+            try:
+                exercise(root, *setup(origin))
+            finally:
+                rig.stop_app()
+                front.shutdown()

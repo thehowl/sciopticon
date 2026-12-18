@@ -68,6 +68,7 @@ import org.siloserver.silo.repository.RequestsRepository
 import org.siloserver.silo.repository.SubtitlesRepository
 import org.siloserver.silo.repository.SectionRepository
 import org.siloserver.silo.viewmodel.HomeViewModel
+import org.siloserver.silo.viewmodel.CalendarViewModel
 
 enum class ShellTab { Home, Movies, Shows, Audio, ForYou, Calendar, Search }
 
@@ -82,6 +83,7 @@ data class LibraryFilter(
 
 data class ShelfLink(val page: AppRoute.Shelf, val poster: String?, val caption: String?)
 data class BookIndex(val libraryId: Int, val field: String)
+data class CalendarReturn(val calendar: CalendarViewModel, val contentId: String, val index: Int)
 
 sealed interface AppRoute {
     class Links(
@@ -213,6 +215,13 @@ fun UiText.toDisplayString(): String = when (this) {
         SharedString.PinWrong, SharedString.PinIncorrect -> "Incorrect PIN. Try again."
         SharedString.PinNetworkError -> "Couldn't verify the PIN. Check your connection."
         SharedString.HomeLoadFailed -> "Couldn't load Home."
+        SharedString.CalendarLoadFailed -> "Couldn't load the calendar."
+        SharedString.CalendarSignedOut -> "Sign in again to see the calendar."
+        SharedString.CalendarSeriesPremiere -> "Premiere"
+        SharedString.CalendarSeasonPremiere -> "New season"
+        SharedString.CalendarFinale -> "Finale"
+        SharedString.CalendarDigital -> "Digital"
+        SharedString.CalendarPhysical -> "Disc"
         SharedString.ExtraTrailer -> "Trailer"
         SharedString.ExtraTeaser -> "Teaser"
         SharedString.ExtraFeaturette -> "Featurette"
@@ -292,6 +301,7 @@ class SiloAppState(
     internal val profileApi: ProfileApi = koin.get()
     val catalogRepository: CatalogRepository = koin.get()
     val calendarRepository: CalendarRepository = koin.get()
+    var calendarReturn: CalendarReturn? = null
     val personalDataRepository: PersonalDataRepository = koin.get()
     val recommendations: RecommendationRepository = koin.get()
     val sectionRepository: SectionRepository = koin.get()
@@ -832,6 +842,8 @@ class SiloAppState(
         parties.reset()
         homeViewModel?.viewModelScope?.cancel()
         homeViewModel = null
+        calendarReturn?.calendar?.viewModelScope?.cancel()
+        calendarReturn = null
         homeRow = 0
         homeCol = 0
         browseFocus.clear()

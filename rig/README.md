@@ -61,7 +61,8 @@ python3 rig/test_server_features.py
 
 # These suites each start a new disposable server. Use the same binary,
 # display and muted playback setup as above. Run them one at a time.
-python3 rig/test_accounts.py  # invitations and temporary passwords
+python3 rig/test_accounts.py  # invitations, temporary passwords and profile pictures
+python3 rig/test_alerts.py    # realtime inbox, calendar, exact episode and return focus
 python3 rig/test_titles.py    # watched status, grouped encodes, collections, shuffle
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
 python3 rig/test_badges.py    # profile isolation and badge placement at 1280×800
