@@ -59,7 +59,7 @@ import org.siloserver.silo.linux.playback.playTarget
 import org.siloserver.silo.linux.playback.resumeSeconds
 import org.siloserver.silo.playback.theme.ThemeMusicCoordinator
 import org.siloserver.silo.linux.ui.BackdropCard
-import org.siloserver.silo.linux.ui.ImageCache
+import org.siloserver.silo.linux.ui.titleLogo
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.MediaIcon
@@ -790,11 +790,7 @@ private fun DetailHero(
             .artworkRef(item.backdropThumbhash)
         ?: item.posterUrl?.takeUnless { spoilers.hidesImage(unwatched, item.posterIsEpisodeStill) }
             .artworkRef(item.posterThumbhash)
-    val logo = item.logoUrl?.trim()?.takeIf { showTitleArt && it.isNotEmpty() }
-    var artwork by remember(logo) { mutableStateOf(logo?.let(ImageCache::cached)) }
-    LaunchedEffect(logo) {
-        if (logo != null && artwork == null) artwork = ImageCache.load(logo)
-    }
+    val artwork = titleLogo(item.logoUrl.takeIf { showTitleArt })
     Box(Modifier.fillMaxSize()) {
         if (book) Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(TvColors.Background, Color(0xFF264448)))))
         else RemoteImage(

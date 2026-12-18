@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -86,6 +87,20 @@ object ImageCache {
 
 internal fun String?.artworkRef(thumbhash: String? = null) =
     this?.takeIf { it.isNotBlank() }?.let { ArtworkRef(it, thumbhash) }
+
+/** Leave the text title visible until its own transparent logo is ready. */
+@Composable
+internal fun titleLogo(url: String?, dwellMillis: Long = 0): ImageBitmap? {
+    val logo = url?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return key(logo) {
+        produceState(initialValue = ImageCache.cached(logo)) {
+            if (value == null) {
+                delay(dwellMillis)
+                value = ImageCache.load(logo)
+            }
+        }.value
+    }
+}
 
 @Composable
 fun RemoteImage(

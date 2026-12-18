@@ -2,6 +2,7 @@ package org.siloserver.silo.linux.screens
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,12 +88,14 @@ import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.linux.ui.TvPanelShape
 import org.siloserver.silo.linux.ui.TvPillButton
 import org.siloserver.silo.linux.ui.artworkRef
+import org.siloserver.silo.linux.ui.titleLogo
 import org.siloserver.silo.model.catalog.ArtworkRef
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.parentPoster
 import org.siloserver.silo.model.catalog.seriesHeroBackdrop
 import org.siloserver.silo.model.catalog.CatalogResponse
 import org.siloserver.silo.model.catalog.EpisodeLabel
+import org.siloserver.silo.model.catalog.ExternalRatings
 import org.siloserver.silo.model.catalog.boxSetCard
 import org.siloserver.silo.model.catalog.cardCaption
 import org.siloserver.silo.model.catalog.watchedFraction
@@ -603,7 +607,7 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
         }
         else -> Column(Modifier.fillMaxSize()) {
             val current = sections[appState.homeRow.coerceIn(0, sections.lastIndex)]
-            HomeSelection(current, appState.homeCol)
+            HomeSelection(appState, current, appState.homeCol, menu == null && LocalContentFocused.current)
             HomeRailList(sections, appState, rowListState)
         }
     }
@@ -616,7 +620,7 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
 }
 
 @Composable
-private fun HomeSelection(section: ResolvedSection, column: Int) {
+private fun HomeSelection(app: SiloAppState, section: ResolvedSection, column: Int, focused: Boolean) {
     val item = section.items.getOrNull(column)
     val collection = section.collections.getOrNull(column)
     val title = item?.cardTitle() ?: collection?.title ?: section.title
@@ -631,23 +635,34 @@ private fun HomeSelection(section: ResolvedSection, column: Int) {
         } else {
             item?.runtime?.takeIf { it > 0 }?.let { add(formatRuntime(it)) }
         }
-        item?.contentRating?.let(::add)
-        item?.genres?.take(2)?.let(::addAll)
+        item?.contentRating?.takeIf { it.isNotBlank() }?.let(::add)
+        if (item != null && item.type != "episode") {
+            ExternalRatings.primary(item.ratingImdb, item.ratingTmdb)?.let { add("${it.name} ${it.display}") }
+        }
+        item?.genres?.firstOrNull { it.isNotBlank() }?.let(::add)
         if (item?.userState?.played == true) add("Watched")
         if (collection != null) add("${collection.itemCount} titles")
     }.joinToString("    ·    ")
     val spoilers = LocalSpoilers.current
     val unwatched = item != null && item.type == "episode" && EpisodeSpoilers.isUnwatched(item)
-    val backdrop = item?.seriesHeroBackdrop()
+    val hideText = spoilers.hidesOverview(unwatched)
+    val detail = homePreviewDetail(app, item, focused && LocalWindowInfo.current.isWindowFocused,
+        translate = section.featured && !hideText)
+    val credits = remember(detail) { detail?.homeCredits().orEmpty() }
+    val logo = titleLogo((item?.logoUrl ?: detail?.logoUrl).takeIf { app.viewing.titleArt.showTitleArt }, dwellMillis = 180)
+    val backdrop = item?.seriesHeroBackdrop() ?: detail?.seriesHeroBackdrop()
         ?: item?.backdropUrl?.takeUnless { spoilers.hidesImage(unwatched, item.backdropIsEpisodeStill) }
             ?.artworkRef(item.backdropThumbhash)
+        ?: detail?.backdropUrl?.takeUnless { spoilers.hidesImage(unwatched, detail.backdropIsEpisodeStill) }
+            ?.artworkRef(detail.backdropThumbhash)
+    val cover = if (backdrop == null) item?.artwork() ?: collection?.posterUrl.artworkRef(collection?.posterThumbhash) else null
     var art by remember { mutableStateOf(backdrop) }
     // Skip artwork requests for titles passed over while holding the stick.
     LaunchedEffect(backdrop) {
         delay(180)
         art = backdrop
     }
-    Box(Modifier.fillMaxWidth().height(172.dp)) {
+    Box(Modifier.fillMaxWidth().height(192.dp)) {
         Crossfade(art, Modifier.matchParentSize(), tween(240), label = "homeBackdrop") { image ->
             if (image != null) {
                 Box(Modifier.fillMaxSize()) {
@@ -661,18 +676,31 @@ private fun HomeSelection(section: ResolvedSection, column: Int) {
                 }
             }
         }
+        if (cover != null && art == null) {
+            RemoteImage(cover.url, Modifier.align(Alignment.CenterEnd).padding(end = 76.dp)
+                .height(174.dp).width(116.dp).clip(TvPanelShape), thumbhash = cover.thumbhash)
+        }
         Column(
             Modifier.align(Alignment.CenterStart).padding(start = 52.dp).width(780.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(title, style = MaterialTheme.typography.displaySmall, color = TvColors.OnSurface,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (logo != null) {
+                Image(logo, contentDescription = title, modifier = Modifier.width(420.dp).height(54.dp),
+                    alignment = Alignment.CenterStart, contentScale = ContentScale.Fit)
+            } else Text(title, style = MaterialTheme.typography.displaySmall, color = TvColors.OnSurface,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.bodyMedium,
                 color = TvColors.SecondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            item?.overview?.takeIf { it.isNotBlank() && !spoilers.hidesOverview(unwatched) }?.let {
-                Text(it.markTranslation(item.machineTranslatedFields), style = MaterialTheme.typography.bodyMedium, color = TvColors.SecondaryText,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (item != null && !hideText) {
+                val updated = detail?.takeIf { !it.overview.isNullOrBlank() && !item.pendingTranslationLanguage.isNullOrBlank() }
+                (updated?.overview ?: item.overview)?.takeIf { it.isNotBlank() }?.let {
+                    Text(it.markTranslation(updated?.machineTranslatedFields ?: item.machineTranslatedFields),
+                        style = MaterialTheme.typography.bodyMedium, color = TvColors.SecondaryText,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
             }
+            if (credits.isNotBlank()) Text(credits, style = MaterialTheme.typography.bodySmall,
+                color = TvColors.SecondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             PromptText(
                 when {
                     item == null -> "{Select} Open"
