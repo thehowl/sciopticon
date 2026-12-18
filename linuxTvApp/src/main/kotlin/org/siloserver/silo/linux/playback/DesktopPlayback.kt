@@ -29,6 +29,9 @@ import org.siloserver.silo.model.playback.PlaybackOutputContext
 import org.siloserver.silo.model.playback.PlaybackStartRequestV3
 import org.siloserver.silo.model.playback.PlaybackStreamProtocol
 import org.siloserver.silo.model.playback.PlaybackFailureV3
+import org.siloserver.silo.domain.player.BufferingQualityMode
+import org.siloserver.silo.domain.player.BufferingQualityReplan
+import org.siloserver.silo.model.playback.LEARNED_LIMIT_IGNORE
 import org.siloserver.silo.model.playback.PlaybackPlanV3
 import org.siloserver.silo.model.playback.PlaybackReplanRequestV3
 import org.siloserver.silo.model.catalog.isAudiobookItemType
@@ -292,6 +295,7 @@ suspend fun startDesktopPlayback(
         playbackAttemptId = UUID.randomUUID().toString(),
         qualityPreference = if (audio != null) QUALITY_ORIGINAL_V3 else settings.resolution,
         bandwidthCapKbps = settings.bitrate.takeIf { audio == null },
+        learnedLimit = LEARNED_LIMIT_IGNORE.takeIf { audio == null && settings.bufferingMode == BufferingQualityMode.NEVER },
         subtitleFidelityPreference = SubtitleFidelityPreference.PRESERVE,
         audioTrackId = audioIndex?.let { "file:${version.fileId}:audio:$it" },
         audioTrackIndex = audioIndex,
@@ -436,13 +440,15 @@ suspend fun DesktopPlaybackSession.replan(
     quality: String = request.qualityPreference,
     tracks: SelectedPlaybackTracksV3 = plan.selectedTracks,
     failure: String? = null,
+    buffering: BufferingQualityReplan? = null,
+    throughputKbps: Int? = null,
 ): DesktopPlaybackResult {
     if (failure != null && (attemptedKeys.size >= 2 || plan.planAttemptKey in attemptedKeys)) {
         return DesktopPlaybackResult.Failed("No compatible playback plan was found.")
     }
     val operation = when {
         failure != null -> null
-        quality != request.qualityPreference -> QUALITY_CHANGE_V3_OPERATION
+        buffering != null || quality != request.qualityPreference -> QUALITY_CHANGE_V3_OPERATION
         else -> TRACK_CHANGE_V3_OPERATION
     }
     val keys = if (failure == null) emptyList() else attemptedKeys + plan.planAttemptKey
@@ -454,6 +460,10 @@ suspend fun DesktopPlaybackSession.replan(
         else -> plan.availableQualities.firstOrNull { it.label == quality }
             ?.takeUnless { it.preservesSource }?.bitrateKbps?.takeIf { it > 0 }
     }
+    // Keep an Auto reduction through track changes and decoder recovery. Only
+    // the lowering itself is new evidence of the connection's speed.
+    val estimate = if (operation == QUALITY_CHANGE_V3_OPERATION) buffering?.bandwidthEstimateKbps
+        else request.bandwidthEstimateKbps
     val change = PlaybackReplanRequestV3(
         clientFeatures = request.clientFeatures,
         operation = operation,
@@ -466,6 +476,10 @@ suspend fun DesktopPlaybackSession.replan(
         attemptCount = keys.size.coerceAtLeast(1),
         qualityPreference = quality,
         bandwidthCapKbps = cap,
+        bandwidthEstimateKbps = estimate,
+        bandwidthEstimateSource = buffering?.bandwidthEstimateSource,
+        observedThroughputKbps = throughputKbps.takeIf { buffering?.bandwidthEstimateSource != null },
+        learnedLimit = buffering?.learnedLimit ?: request.learnedLimit,
         positionSeconds = position,
         selectedTracks = tracks,
         failure = failure?.let { PlaybackFailureV3(it) },
@@ -486,6 +500,6 @@ suspend fun DesktopPlaybackSession.replan(
         else -> return validated.failure()
     }
     val next = copy(plan = replacement, attemptedKeys = keys,
-        request = request.copy(qualityPreference = quality, bandwidthCapKbps = cap))
+        request = request.copy(qualityPreference = quality, bandwidthCapKbps = cap, bandwidthEstimateKbps = estimate))
     return next.resolvePlan(app, validated, position)
 }

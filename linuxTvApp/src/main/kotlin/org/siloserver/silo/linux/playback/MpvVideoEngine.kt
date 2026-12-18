@@ -150,7 +150,7 @@ class MpvVideoEngine(window: Window, private val style: SubtitleAppearance) : Vi
                     socket.connect(UnixDomainSocketAddress.of(endpoint))
                     channel = socket
                     val keys = mutableListOf("hwdec-current", "video-out-params/w", "track-list", "aid", "sid",
-                        "pause", "time-pos", "duration", "audio-delay")
+                        "pause", "paused-for-cache", "time-pos", "duration", "audio-delay")
                     if (trace) keys.addAll(listOf("speed", "volume"))
                     keys.forEachIndexed { index, key -> command("observe_property", index, key) }
                     command("loadfile", url)
@@ -201,6 +201,7 @@ class MpvVideoEngine(window: Window, private val style: SubtitleAppearance) : Vi
     private fun value(key: String) = properties[key]?.jsonPrimitive?.content
     override val ready get() = playing && if (audioOnly) audioTrack() >= 0 else value("video-out-params/w")?.toIntOrNull() != null
     override fun decoder() = value("hwdec-current") ?: "software"
+    override val buffering get() = value("paused-for-cache") == "true"
     override fun state() = terminal ?: when {
         !ready -> State.OPENING
         value("pause") == "true" -> State.PAUSED

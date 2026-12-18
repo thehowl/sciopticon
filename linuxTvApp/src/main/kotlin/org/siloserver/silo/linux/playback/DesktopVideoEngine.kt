@@ -17,6 +17,7 @@ import java.nio.ByteBuffer
 interface VideoEngine : AutoCloseable {
     val name: String
     val ready: Boolean
+    val buffering: Boolean
     fun decoder(): String
     fun play(url: String, startSeconds: Double, audioOnly: Boolean = false, startPaused: Boolean = false): Boolean
     fun setRate(rate: Float)
@@ -130,8 +131,12 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
     // vlcj can advance from ENDED to STOPPED between two HUD samples.
     @Volatile private var terminalState: State? = null
 
+    @Volatile override var buffering = false
+        private set
+
     init {
         player.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
+            override fun buffering(mediaPlayer: MediaPlayer, newCache: Float) { buffering = newCache < 100f }
             override fun finished(mediaPlayer: MediaPlayer) { if (!looping) terminalState = State.ENDED }
             override fun error(mediaPlayer: MediaPlayer) { terminalState = State.ERROR }
         })

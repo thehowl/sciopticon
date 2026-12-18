@@ -25,7 +25,7 @@ import org.siloserver.silo.network.ApiResult
 internal fun TrackPreferences(app: SiloAppState, media: VideoChoices, onBack: () -> Unit) {
     val session = media.session
     val key = requireNotNull(seriesTrackChoiceKey(session.seriesId, session.contentId))
-    val api = app.trackPreferences
+    val api = app.settingsApi
     val scope = rememberCoroutineScope()
     val focus = remember { mutableIntStateOf(0) }
     var page by remember { mutableStateOf<String?>(null) }

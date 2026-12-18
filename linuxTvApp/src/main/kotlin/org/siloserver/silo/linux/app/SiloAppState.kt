@@ -198,7 +198,7 @@ class SiloAppState(
     val preferences: org.siloserver.silo.network.DesktopPreferences = koin.get()
     internal val startup = ProfileStartup(preferences)
     internal val settings: SettingsRepository = koin.get()
-    internal val trackPreferences: org.siloserver.silo.network.apiv2.SettingsV2Api = koin.get()
+    internal val settingsApi: org.siloserver.silo.network.apiv2.SettingsV2Api = koin.get()
     internal val libraryPlayback: org.siloserver.silo.repository.LibraryPlaybackPrefsRepository = koin.get()
     internal val viewing = ViewingSettings(this, settings, koin.get())
     internal val homeLayouts: ProfileHomeLayoutRepository = koin.get()
@@ -721,8 +721,9 @@ class SiloAppState(
 
     private var playbackStop: Job? = null
 
-    fun stopPlayback(sessionId: String, positionSeconds: Double?, bookProgress: Job? = null) {
+    fun stopPlayback(sessionId: String, positionSeconds: Double?, bookProgress: Job? = null, summary: Job? = null) {
         playbackStop = scope.launch {
+            if (summary != null) withTimeoutOrNull(1_000) { summary.join() }
             val result = playbackRepository.stopPlayback(sessionId, positionSeconds, finalIsPaused = true)
             trace("player-stop:session=$sessionId:acknowledged=${result is ApiResult.Success}")
             bookProgress?.join()

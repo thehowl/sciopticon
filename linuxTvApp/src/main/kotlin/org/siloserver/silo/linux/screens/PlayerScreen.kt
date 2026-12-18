@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -54,6 +55,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.jetbrains.skia.Bitmap
+import org.siloserver.silo.domain.player.BufferingQualityNotice
+import org.siloserver.silo.domain.player.BufferingQualityPill
+import org.siloserver.silo.domain.player.BufferingQualityReplan
 import org.siloserver.silo.domain.player.MarkerKind
 import org.siloserver.silo.domain.player.NextUpPrompt
 import org.siloserver.silo.linux.app.AppRoute
@@ -64,6 +68,7 @@ import org.siloserver.silo.linux.input.RegisterTimedTvInput
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.platform.keepScreenAwake
+import org.siloserver.silo.linux.playback.DesktopBuffering
 import org.siloserver.silo.linux.playback.DesktopPlaybackResult
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
 import org.siloserver.silo.linux.playback.DesktopVideoEngine
@@ -126,6 +131,8 @@ internal fun PlayerScreen(
     var replacement by remember { mutableStateOf<DesktopPlaybackSession?>(null) }
     var paused by remember { mutableStateOf(false) }
     val starts = remember { mutableIntStateOf(route.automaticStarts) }
+    val scope = rememberCoroutineScope()
+    val buffering = remember { DesktopBuffering(appState, scope) }
     // Keep the last VLC frame on screen across a paused track/quality change.
     val frame = remember { Bitmap() }
     DisposableEffect(frame) { onDispose { frame.close() } }
@@ -133,7 +140,7 @@ internal fun PlayerScreen(
     // A replacement plan keeps its session; Replay starts a new one.
     key(attempt) {
         PlayerAttempt(
-            appState, request, replacement, paused, playerWindow.takeIf { useNative }, listening, starts, frame, remote,
+            appState, request, replacement, paused, playerWindow.takeIf { useNative }, listening, starts, frame, remote, buffering,
             fallback = { session ->
                 useNative = false
                 replacement = session
@@ -174,6 +181,7 @@ private fun PlayerAttempt(
     starts: MutableIntState,
     frame: Bitmap,
     remote: VideoRemote?,
+    buffering: DesktopBuffering,
     fallback: (DesktopPlaybackSession) -> Unit,
     remount: (DesktopPlaybackSession, Boolean) -> Unit,
     restart: (AppRoute.Player, Boolean) -> Unit,
@@ -215,6 +223,8 @@ private fun PlayerAttempt(
     val scope = rememberCoroutineScope()
     var partyMenu by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+    val recovery = buffering.controller
+    val pill by recovery.pill.collectAsState()
 
     fun seekSource(targetMs: Long): Long {
         val timeline = activeSession?.timeline ?: return positionMs
@@ -223,6 +233,7 @@ private fun PlayerAttempt(
         val high = timeline.seekWindowEndSeconds?.let { (it * 1000).toLong() }
             ?: durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE
         val target = targetMs.coerceIn(low, high.coerceAtLeast(low))
+        buffering.seek()
         engine?.seekTo(target - offsetMs)
         pausedSeek = !isPlaying && route.party == null
         appState.trace("player-seek:position_ms=$target")
@@ -261,7 +272,7 @@ private fun PlayerAttempt(
         if (stopped) return
         stopped = true
         val finalPosition = if (loading || party?.preparing == true) null else positionMs / 1000.0
-        appState.stopPlayback(session.sessionId, finalPosition, if (loading) null else saveBookPosition())
+        appState.stopPlayback(session.sessionId, finalPosition, if (loading) null else saveBookPosition(), buffering.stop())
     }
 
     fun fail(message: String) {
@@ -347,23 +358,31 @@ private fun PlayerAttempt(
         tracks: SelectedPlaybackTracksV3,
         failure: String? = null,
         refresh: Boolean = false,
+        adjustment: BufferingQualityReplan? = null,
     ) {
         if (changing || stopped) return
-        if (!refresh && failure == null && session.request.qualityPreference == quality && tracks == session.plan.selectedTracks) {
+        val pick = session.request.qualityPreference != quality && adjustment == null
+        if (!refresh && failure == null && adjustment == null && !pick && tracks == session.plan.selectedTracks) {
             closeOptions()
             return
         }
+        if (pick) recovery.onQualityPickSent()
         options = false
         changing = true
         scope.launch {
-            when (val result = session.replan(appState, positionMs / 1000.0, quality, tracks, failure)) {
+            val result = session.replan(appState, positionMs / 1000.0, quality, tracks, failure, adjustment, buffering.throughput())
+            when (result) {
                 is DesktopPlaybackResult.Ready -> {
+                    buffering.adapting = adjustment != null
                     stopped = true // The replacement owns the session from here.
-                    remount(result.session, failure == null && !resumeAfterMenu && !isPlaying)
+                    remount(result.session, !loading && failure == null && !resumeAfterMenu && !isPlaying)
                 }
                 is DesktopPlaybackResult.Failed -> {
                     changing = false
-                    fail(result.message)
+                    if (adjustment != null) {
+                        recovery.onReplanFailed()
+                        notice = "Couldn't change quality. Keeping the current stream."
+                    } else fail(result.message)
                 }
             }
         }
@@ -375,7 +394,28 @@ private fun PlayerAttempt(
         controlsVisible = controlsVisible && gesture == null,
     ) { seekBy((it * 1000).toLong() - positionMs) }
 
+    val obscured = marker != null || options || showNext || gesture != null || loading || changing
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(obscured, focused, viewing.bufferingMode) {
+        recovery.setMode(viewing.bufferingMode)
+        recovery.setOtherPillVisible(obscured)
+        recovery.setViewHidden(!focused)
+    }
+    LaunchedEffect(pill::class) {
+        if (pill.isVisible) appState.trace("buffering-offer:${pill::class.simpleName}")
+    }
     DisposableEffect(Unit) {
+        buffering.replan = { change ->
+            val session = activeSession
+            if (session == null || stopped || changing) recovery.onReplanFailed()
+            else replacePlan(session, change.qualityPreference, session.plan.selectedTracks, adjustment = change)
+        }
+        buffering.notice = {
+            notice = when (it) {
+                BufferingQualityNotice.LOWERED -> "Quality lowered to stop buffering"
+                BufferingQualityNotice.CANT_LOWER -> "No lower quality is available"
+            }
+        }
         onDispose {
             binding?.dispose()
             stopSession()
@@ -404,6 +444,7 @@ private fun PlayerAttempt(
             return@LaunchedEffect
         }
         proxy = relay
+        buffering.adopt(session, relay, party != null)
         val timeline = session.timeline
         val offsetMs = (timeline.timelineOffsetSeconds * 1000).toLong()
         val startMs = (timeline.playerStartSeconds * 1000).toLong()
@@ -438,8 +479,11 @@ private fun PlayerAttempt(
                 }
                 return@LaunchedEffect
             }
+            if (state != State.ENDED) buffering.sample(state, video)
+            if (changing) continue
             if (loading && System.nanoTime() - startedAt > 30_000_000_000L) {
-                failedToStart("Timed out waiting for video.")
+                val timeout = { failedToStart("Timed out waiting for video.") }
+                if (!recovery.onStartDeadlineMissed(timeout)) timeout()
                 return@LaunchedEffect
             }
             if (state == State.ENDED && loading) {
@@ -638,6 +682,10 @@ private fun PlayerAttempt(
         if (heldMs != 0L) return@RegisterTimedTvInput
         viewerActive()
         gesture?.let { finishSeek(it.action, true) }
+        if (!obscured && pill.isVisible) {
+            if (action == TvAction.Select && recovery.selectPrimary()) return@RegisterTimedTvInput
+            if (action == TvAction.Back && recovery.back()) return@RegisterTimedTvInput
+        }
         when {
             action == TvAction.Back -> {
                 if (!ended && error == null && marker?.controller?.dismiss() == true) return@RegisterTimedTvInput
@@ -747,7 +795,9 @@ private fun PlayerAttempt(
             PartyControls(appState, ended) { partyMenu = false }
             return@PlayerLayer
         }
-        notice?.let { Box(Modifier.align(Alignment.TopCenter).padding(40.dp)) { HudChip(it) } }
+        notice?.let {
+            Box(Modifier.align(Alignment.TopCenter).padding(top = if (controlsVisible) 94.dp else 40.dp)) { HudChip(it) }
+        }
         if (loading) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.86f))) {
                 LoadingView("Preparing playback…")
@@ -811,11 +861,21 @@ private fun PlayerAttempt(
                 PlayerHud(session, globalMs, audio?.durationMs ?: durationMs, isPlaying, next != null, taps, ::togglePlayback, ::seekBy)
             }
             SeekPreview(appState, session, gesture?.preview, Modifier.align(Alignment.BottomCenter).padding(bottom = 174.dp))
+            if (!obscured && pill.isVisible) {
+                val text = when (pill) {
+                    is BufferingQualityPill.Prompt -> "Playback keeps buffering    {Select} Lower quality    {Back} Keep quality"
+                    is BufferingQualityPill.Undo -> "Quality lowered    {Select} Restore quality    {Back} Dismiss"
+                    BufferingQualityPill.Hidden -> ""
+                }
+                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = if (controlsVisible) 160.dp else 48.dp)) {
+                    HudChip("$text    ·    ${pill.secondsRemainingOrNull}s")
+                }
+            }
             if (marker != null && gesture == null && !ended && !changing && !showNext && !options) {
                 // Leave room for the timeline and transport controls when they're visible.
                 val bottom = if (controlsVisible) 160.dp else 48.dp
                 Box(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = bottom)) {
-                    HudChip("{Options} ${marker.label}", background = TvColors.Scrim)
+                    HudChip("{Options} ${marker.label}")
                 }
             }
         }
@@ -1133,11 +1193,11 @@ private fun TransportButton(icon: MediaGlyph, description: String, primary: Bool
 }
 
 @Composable
-private fun HudChip(label: String, background: Color = TvColors.SelectedContainer) {
+private fun HudChip(label: String) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(background)
+            .background(TvColors.Scrim)
             .padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
         PromptText(label, color = TvColors.OnSurface, style = MaterialTheme.typography.labelLarge)

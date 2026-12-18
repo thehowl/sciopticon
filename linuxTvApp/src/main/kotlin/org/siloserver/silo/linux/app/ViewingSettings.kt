@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import org.siloserver.silo.domain.player.BufferingQualityMode
 import org.siloserver.silo.domain.player.IntroSkipMode
 import org.siloserver.silo.domain.settings.ProfileSettingsController
 import org.siloserver.silo.domain.settings.TitleArtController
@@ -57,6 +58,9 @@ internal class ViewingSettings(
     private var rewindKey = ""
     private var audioTabKey = ""
     private var audioDelayKey = ""
+    private var modeKey = ""
+    var bufferingMode by mutableStateOf(BufferingQualityMode.Default)
+        private set
     var audioDelayMs by mutableStateOf(0)
         private set
     var showAudio by mutableStateOf(true)
@@ -109,6 +113,7 @@ internal class ViewingSettings(
         operation?.cancel()
         operation = null
         values = emptyMap()
+        bufferingMode = BufferingQualityMode.Default
         titleArt = TitleArtPreference()
         localAutoplay = false
         error = null
@@ -121,6 +126,8 @@ internal class ViewingSettings(
         val profile = app.activeProfile ?: return
         rewindKey = "rewind:${entry.id}:${entry.accountId}:${profile.id}"
         audioTabKey = "audio-tab:${entry.id}:${entry.accountId}:${profile.id}"
+        modeKey = "buffering:${entry.id}:${entry.accountId}:${profile.id}"
+        bufferingMode = BufferingQualityMode.fromWire(app.preferences.getString(modeKey)) ?: BufferingQualityMode.Default
         showAudio = app.preferences.getBoolean(audioTabKey, true)
         audioDelayKey = "${Keys.AudioSyncMs}:${entry.id}:${entry.accountId}:${profile.id}"
         audioDelayMs = app.preferences.getInt(audioDelayKey).coerceIn(-5000, 5000)
@@ -241,10 +248,20 @@ internal class ViewingSettings(
                         return@launch
                     }
                 }
-                val result = repo.getEffectiveValues(keys, authority = owner)
+                // Older servers reject the entire batch if they don't know a key.
+                val mode = Keys.BufferingQualityMode
+                val manifest = if (key == null) app.settingsApi.contractKeys() else null
+                if (!isActive) return@launch
+                val available = if (manifest is ApiResult.Success) mode in manifest.data else supports(mode)
+                val result = repo.getEffectiveValues(if (available) keys + mode else keys, authority = owner)
                 if (!isActive) return@launch
                 if (result is ApiResult.Success) {
                     values = result.data
+                    if (available || manifest is ApiResult.Success) {
+                        bufferingMode = BufferingQualityMode.fromWire(this@ViewingSettings.value(mode)) ?: BufferingQualityMode.Default
+                        app.preferences.edit().putString(modeKey, bufferingMode.wireValue.takeIf { available }).apply()
+                    }
+                    app.trace("buffering-mode:${bufferingMode.wireValue}:supported=$available")
                     titleArt = values[TitleArtController.KEY]?.let(TitleArtController.Companion::preferenceOf) ?: TitleArtPreference()
                     if (key == Keys.AutoPlayNext) app.trace("autoplay:$autoplay")
                     app.trace("viewing-settings:count=${values.size}:intro=${intro.wireValue}:credits=$skipCredits" +

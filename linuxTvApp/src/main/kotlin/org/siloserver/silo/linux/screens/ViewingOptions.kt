@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.serialization.json.JsonPrimitive
+import org.siloserver.silo.domain.player.BufferingQualityMode
 import org.siloserver.silo.domain.player.IntroSkipMode
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.ui.TvOption
@@ -17,6 +18,12 @@ import org.siloserver.silo.model.settings.PlaybackSettingsKeys as Keys
 import org.siloserver.silo.model.settings.QualityChoices
 import org.siloserver.silo.model.settings.SeekIntervals
 import org.siloserver.silo.model.settings.SettingKeys
+
+private fun BufferingQualityMode.label() = when (this) {
+    BufferingQualityMode.NEVER -> "Never"
+    BufferingQualityMode.ASK -> "Ask first"
+    BufferingQualityMode.ALWAYS -> "Automatically"
+}
 
 private fun IntroSkipMode.label() = when (this) {
     IntroSkipMode.NEVER -> "Never"
@@ -50,6 +57,21 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
     var picker by remember { mutableStateOf<String?>(null) }
     val key = picker
     LaunchedEffect(Unit) { app.trace("viewing-options") }
+    if (key == Keys.BufferingQualityMode) {
+        val choices = BufferingQualityMode.entries.map { mode ->
+            TvOption(mode.label() + if (mode == settings.bufferingMode) "    ·    Selected" else "") {
+                settings.save(key, JsonPrimitive(mode.wireValue))
+                picker = null
+            }
+        } + if (settings.overridden(key)) listOf(TvOption("Use profile setting") {
+            settings.save(key, null)
+            picker = null
+        }) else emptyList()
+        TvOptionList("Lower quality when buffering", choices, { picker = null },
+            "Choose how Auto responds to repeated buffering. You’ll always be asked before a manual quality is lowered.",
+            focus = remember { mutableIntStateOf(settings.bufferingMode.ordinal) })
+        return
+    }
     if (key != null && key in intervals) {
         val selected = settings.tapSeconds(key)
         val times = SeekIntervals.CHOICES
@@ -156,6 +178,9 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         })
         if (settings.overridden(Keys.ThemeMusicLoop)) add(TvOption("Use profile repeat setting") {
             settings.save(Keys.ThemeMusicLoop, null)
+        })
+        if (settings.supports(Keys.BufferingQualityMode)) add(TvOption("Lower quality when buffering    ·    ${settings.bufferingMode.label()}") {
+            picker = Keys.BufferingQualityMode
         })
         add(TvOption("Refresh from server", settings::refresh))
         add(TvOption("Back", onBack))

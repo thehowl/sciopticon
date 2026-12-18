@@ -22,12 +22,15 @@ class StreamProxy(source: String, headers: Map<String, String>) : AutoCloseable 
     private val origin = source.toHttpUrl()
     private val targets = ConcurrentHashMap<String, HttpUrl>()
     private val paths = ConcurrentHashMap<HttpUrl, String>()
+    private val subtitles = ConcurrentHashMap.newKeySet<HttpUrl>()
+    internal val transfers = MediaTransfers()
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .addNetworkInterceptor { chain ->
             val request = chain.request()
             val target = request.url
+            if (target !in subtitles) chain.connection()?.socket()?.localAddress?.let(transfers::connected)
             val trusted = target.scheme == origin.scheme && target.host == origin.host && target.port == origin.port
             val outgoing = request.newBuilder()
             headers.forEach { (name, value) ->
@@ -49,7 +52,7 @@ class StreamProxy(source: String, headers: Map<String, String>) : AutoCloseable 
     }
     val streamUrl = urlFor(origin)
 
-    fun subtitleUrl(url: String): String = urlFor(url.toHttpUrl())
+    fun subtitleUrl(url: String): String = urlFor(url.toHttpUrl().also(subtitles::add))
 
     private fun urlFor(url: HttpUrl): String = paths.computeIfAbsent(url) {
         val path = "/s/${UUID.randomUUID()}"
@@ -58,6 +61,7 @@ class StreamProxy(source: String, headers: Map<String, String>) : AutoCloseable 
     }
 
     private fun handle(exchange: HttpExchange) {
+        var media = false
         try {
             val target = targets[exchange.requestURI.rawPath]
             if (target == null) {
@@ -71,12 +75,14 @@ class StreamProxy(source: String, headers: Map<String, String>) : AutoCloseable 
             }
             val builder = Request.Builder().url(target).method(method, null)
                 .header("Accept-Encoding", "identity")
+            media = method == "GET" && target !in subtitles
             for (name in listOf("Range", "If-Range")) {
                 exchange.requestHeaders.getFirst(name)?.let { builder.header(name, it) }
             }
             client.newCall(builder.build()).execute().use { response ->
                 val body = response.body
                 val url = response.request.url
+                if (media && !response.isSuccessful) transfers.failed()
                 if (method == "GET" && response.isSuccessful && body != null &&
                     isPlaylist(url.encodedPath, response.header("Content-Type"))
                 ) {
@@ -95,12 +101,18 @@ class StreamProxy(source: String, headers: Map<String, String>) : AutoCloseable 
                     exchange.sendResponseHeaders(response.code, -1)
                 } else {
                     exchange.sendResponseHeaders(response.code, body.contentLength().coerceAtLeast(0))
-                    exchange.responseBody.use { output -> body.byteStream().copyTo(output) }
+                    exchange.responseBody.use { output ->
+                        if (media && response.isSuccessful) transfers.relay(body.byteStream(), output)
+                        else body.byteStream().copyTo(output)
+                    }
                 }
             }
         } catch (_: IOException) {
             // VLC also closes the old connection here on a seek.
-            if (exchange.responseCode < 0) runCatching { exchange.respondText(502, "stream relay error") }
+            if (exchange.responseCode < 0) {
+                if (media) transfers.failed()
+                runCatching { exchange.respondText(502, "stream relay error") }
+            }
         } finally {
             exchange.close()
         }

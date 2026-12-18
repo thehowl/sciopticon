@@ -294,6 +294,11 @@ The same menu lets you set separate resolution and bitrate limits for
 video on this device. Choosing a specific quality during playback uses
 that stream’s bitrate. Choose **Auto** to restore your saved bitrate limit.
 
+**Lower quality when buffering** can reduce Auto after repeated stalls,
+ask first or stay at the current quality. An automatic reduction offers
+**Restore quality** for 15 seconds. If you picked a specific quality,
+Sciopticon asks before lowering it. These controls apply to solo video.
+
 Open **Sleep timer** during solo playback to pause after 15, 30, 45, 60
 or 90 minutes. The timer continues across episodes, shuffled titles and
 audiobook chapters. You can cancel it in the same menu or exit playback.

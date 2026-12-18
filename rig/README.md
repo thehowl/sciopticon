@@ -64,6 +64,7 @@ python3 rig/test_server_features.py
 python3 rig/test_accounts.py  # invitations and temporary passwords
 python3 rig/test_titles.py    # watched status, grouped encodes, collections, shuffle
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
+python3 rig/test_buffering.py # throttle video, verify a lower plan and restore
 python3 rig/test_subtitle_style.py  # saved preferences and rendered subtitle color
 
 # Optional: SDL3 physical and Steam virtual gamepad icons, hotplug, overlay focus and mixed entry (python3-evdev, libXtst, xprop).
@@ -160,6 +161,11 @@ It times a two-hour seek from beginning to end. It also checks audiobook
 chapter navigation, bookmarks, speed and whole-book resume. The test server
 inherits the driver's CPU affinity and has a one-core CPU quota. The database
 and generated media are discarded when the test ends.
+
+The buffering suite creates its own server. A loopback proxy throttles a
+generated video after startup. The test checks the measured throughput, the
+server's lower HLS stream, the controller prompt and a return to the original
+file. Any learned limit stays on that disposable server.
 
 The viewing suite covers a profile switch, library filter isolation, clearing
 a device override, saved rewind time, skip and undo, and early Up Next. The
