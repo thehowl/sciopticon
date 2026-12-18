@@ -54,6 +54,10 @@ class CheckDirect {
             int reported = second && mode.equals("wrong-offset") ? start + 1 : start;
             if (range != null) response.set("Content-Range", "bytes " + reported + "-" + (end - 1) + "/" + VIDEO.length);
             exchange.sendResponseHeaders(range == null ? 200 : 206, end - start);
+            if (mode.equals("short") && start == 0) {
+                exchange.getResponseBody().write(VIDEO, 0, 123456);
+                return;
+            }
             exchange.getResponseBody().write(VIDEO, start, end - start);
         }
     }
@@ -93,6 +97,7 @@ class CheckDirect {
                 case "parallel" -> { assert readers.getCount() == 0 && requests.size() == 7; }
                 case "error", "wrong-offset" -> { assert requests.contains("bytes=" + CHUNK + "-"); }
                 case "untagged" -> { assert requests.size() == 2 && requests.contains("full"); }
+                case "short" -> { assert requests.contains("bytes=123456-"); }
                 case "changed" -> { assert !requests.contains("bytes=" + CHUNK + "-"); }
                 default -> { assert requests.size() == 1; }
             }
@@ -105,7 +110,7 @@ class CheckDirect {
     public static void main(String[] args) throws Exception {
         if (!CheckDirect.class.desiredAssertionStatus()) throw new IllegalStateException("Use -ea");
         new Random(42).nextBytes(VIDEO);
-        for (String mode : new String[]{"parallel", "error", "wrong-offset", "untagged", "changed", "local", "bounded", "hls"}) {
+        for (String mode : new String[]{"parallel", "short", "error", "wrong-offset", "untagged", "changed", "local", "bounded", "hls"}) {
             new CheckDirect(mode).check();
         }
     }
