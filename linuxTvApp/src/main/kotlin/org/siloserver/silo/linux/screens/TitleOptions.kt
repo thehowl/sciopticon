@@ -3,6 +3,7 @@ package org.siloserver.silo.linux.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,6 +47,12 @@ internal fun TitleOptions(
     var error by remember { mutableStateOf<String?>(null) }
     var versions by remember { mutableStateOf(false) }
     var collections by remember { mutableStateOf(false) }
+    val focus = remember { mutableIntStateOf(0) }
+    var information by remember { mutableStateOf(false) }
+    if (information) {
+        TitleInformation(item) { information = false }
+        return
+    }
     if (collections) {
         TitleCollections(app, item.contentId, item.title, onChanged) { collections = false }
         return
@@ -106,10 +113,12 @@ internal fun TitleOptions(
         if (similar.isNotEmpty()) add(TvOption("More like this") {
             app.navigate(AppRoute.Shelf.Similar(item.title, similar))
         })
+        add(TvOption("About this title") { information = true })
         add(TvOption("Back", onBack))
     }
     LaunchedEffect(Unit) { app.trace("title-options:${item.type}:played=${item.userData?.played == true}") }
-    TvOptionList(item.title, actions, onBack, error = shuffle.error, busy = shuffle.starting, busyLabel = "Starting shuffle…")
+    TvOptionList(item.title, actions, onBack, error = shuffle.error, busy = shuffle.starting,
+        busyLabel = "Starting shuffle…", focus = focus)
 }
 
 @Composable

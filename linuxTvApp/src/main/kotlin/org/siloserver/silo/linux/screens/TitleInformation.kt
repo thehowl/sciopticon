@@ -1,0 +1,105 @@
+package org.siloserver.silo.linux.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import org.siloserver.silo.linux.app.LocalSpoilers
+import org.siloserver.silo.linux.input.RegisterTvInput
+import org.siloserver.silo.linux.input.TvAction
+import org.siloserver.silo.linux.ui.PromptText
+import org.siloserver.silo.linux.ui.TvColors
+import org.siloserver.silo.model.catalog.ItemDetail
+import org.siloserver.silo.model.catalog.titleRatings
+import org.siloserver.silo.model.settings.EpisodeSpoilers
+
+@Composable
+internal fun TitleInformation(item: ItemDetail, onBack: () -> Unit) {
+    val unwatched = item.type == "episode" && EpisodeSpoilers.isUnwatched(item.userData)
+    val hide = LocalSpoilers.current.hidesOverview(unwatched)
+    val facts = buildList {
+        fun fact(label: String, text: String?) {
+            if (!text.isNullOrBlank()) add(label to text)
+        }
+        fun credits(vararg jobs: String) = item.crew.filter { member ->
+            jobs.any { it.equals(member.job, ignoreCase = true) }
+        }.map { it.name }.distinct().joinToString()
+        fact("Original title", item.originalTitle?.takeUnless { it == item.title })
+        fact("Released", item.releaseDate ?: item.firstAirDate ?: item.year.takeIf { it > 0 }?.toString())
+        fact("Duration", item.runtime.takeIf { it > 0 }?.let(::formatRuntime))
+        item.audiobook?.let { book ->
+            fact("By", book.authorNames)
+            fact("Narrated by", book.narratorNames)
+            fact("Series", book.series?.name)
+            fact("Publisher", book.publisher)
+        }
+        fact("Directed by", credits("Director"))
+        fact("Written by", credits("Writer", "Screenplay", "Story", "Teleplay"))
+        fact("Genres", item.genres.joinToString())
+        fact("Content rating", item.contentRating)
+        fact("Ratings", item.titleRatings().joinToString("    ·    ") { "${it.name} ${it.display}" })
+        fact("Language", item.originalLanguage?.takeIf { it.isNotBlank() }?.let(::language))
+        fact("Studios", item.studios.joinToString())
+        fact("Networks", item.networks.joinToString())
+        fact("Countries", item.countries.joinToString())
+    }
+    val description = if (hide) null else listOfNotNull(item.tagline, item.overview)
+        .filter { it.isNotBlank() }.joinToString("\n\n")
+    InformationPage(item.title, description, facts, onBack)
+}
+
+@Composable
+internal fun InformationPage(
+    title: String,
+    description: String?,
+    facts: List<Pair<String, String>>,
+    onBack: () -> Unit,
+) {
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    RegisterTvInput { action ->
+        when (action) {
+            TvAction.Up, TvAction.Down -> {
+                val distance = scroll.viewportSize * 2 / 3
+                val position = scroll.value + if (action == TvAction.Up) -distance else distance
+                scope.launch { scroll.animateScrollTo(position.coerceIn(0, scroll.maxValue)) }
+            }
+            TvAction.Back, TvAction.Select -> onBack()
+            else -> Unit
+        }
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 98.dp, vertical = 48.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        Text(title, color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (!description.isNullOrBlank()) {
+                Text(description, color = TvColors.OnSurface, style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(bottom = 12.dp))
+            } else if (facts.isEmpty()) {
+                Text("No information available.", color = TvColors.SecondaryText)
+            }
+            facts.forEach { (label, text) ->
+                Row(Modifier.fillMaxWidth()) {
+                    Text(label, Modifier.width(206.dp), color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyLarge)
+                    Text(text, color = TvColors.OnSurface, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        }
+        val hint = if (scroll.maxValue > 0) "{Up}{Down} Scroll     " else ""
+        PromptText("$hint{Back} Back", color = TvColors.SecondaryText)
+    }
+}

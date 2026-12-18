@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +70,7 @@ import org.siloserver.silo.model.catalog.CastMember
 import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.EpisodeRange
 import org.siloserver.silo.model.catalog.ItemDetail
+import org.siloserver.silo.model.catalog.titleRatings
 import org.siloserver.silo.model.catalog.LeafItemUserData
 import org.siloserver.silo.model.catalog.Season
 import org.siloserver.silo.model.catalog.initialSeasonDisplayPlan
@@ -296,6 +298,11 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
     }
     val startOver = !retry && resume > 0
     var ratingOpen by remember { mutableStateOf(false) }
+    var information by remember { mutableStateOf(false) }
+    if (information && item != null) {
+        TitleInformation(item) { information = false }
+        return
+    }
     val actions = buildList {
         add(DetailAction(playLabel, MediaGlyph.Play.takeUnless { retry || isSeries && target == null }) {
             if (retry) reload++ else play(target, resume)
@@ -323,6 +330,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
             })
         }
         if (partyItem != null) add(DetailAction("Watch Party") { appState.navigate(AppRoute.Party(partyItem)) })
+        if (item?.audiobook != null) add(DetailAction("About") { information = true })
         if (hasOptions || related.isNotEmpty()) add(DetailAction("More") {
             if (hasOptions) titleOptions = true
             else appState.navigate(AppRoute.Links(item?.title ?: "Crew and collections", cards = related))
@@ -559,14 +567,27 @@ private fun EpisodeOptions(
     }
 
     val code = "S${episode.seasonNumber} · E${episode.episodeNumber}"
+    val title = episode.title?.takeIf { it.isNotBlank() }?.let { "$code   $it" } ?: code
+    val focus = remember { mutableIntStateOf(0) }
+    val hide = LocalSpoilers.current.hidesOverview(EpisodeSpoilers.isUnwatched(episode.userData))
+    val description = episode.overview?.takeUnless { hide || it.isBlank() }
+    var information by remember { mutableStateOf(false) }
+    if (information) {
+        InformationPage(title, description, buildList {
+            episode.airDate?.let { add("Aired" to it) }
+            if (episode.runtime > 0) add("Duration" to formatRuntime(episode.runtime))
+        }) { information = false }
+        return
+    }
     var versions by remember { mutableStateOf(false) }
     if (versions) {
         Versions(appState, episode.contentId, libraryId) { versions = false }
         return
     }
     TvOptionList(
-        title = episode.title?.takeIf { it.isNotBlank() }?.let { "$code   $it" } ?: code,
-        items = listOf(
+        title = title,
+        focus = focus,
+        items = listOfNotNull(
             TvOption(if (watched) "Mark watched" else "Mark unwatched", ::save),
             TvOption(when (starred) {
                 true -> "Remove episode from Favorites"
@@ -574,6 +595,7 @@ private fun EpisodeOptions(
                 null -> if (error == null) "Checking Favorites…" else "Retry Favorites"
             }, ::toggleFavorite),
             TvOption("Play a version") { versions = true },
+            if (description != null) TvOption("Episode description") { information = true } else null,
             TvOption("Back", onBack),
         ),
         onBack = onBack,
@@ -667,7 +689,10 @@ private fun DetailHero(
             LaunchedEffect(zone, scroll.maxValue) {
                 scroll.animateScrollTo(if (zone == DetailZone.Episodes || zone == DetailZone.Seasons) scroll.maxValue else 0)
             }
-            Column(Modifier.fillMaxWidth().verticalScroll(scroll)) {
+            Column(
+                Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll),
+                verticalArrangement = Arrangement.Center,
+            ) {
                 Spacer(Modifier.height(16.dp))
                 Text(
                     text = item.title.ifBlank { titleHint ?: "" },
@@ -693,7 +718,7 @@ private fun DetailHero(
                 if (overview.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        text = overview,
+                        text = overview.replace('\n', ' '),
                         color = TvColors.OnSurface.copy(alpha = 0.88f),
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 3,
@@ -863,12 +888,11 @@ private fun metaLine(item: ItemDetail): String = buildList {
     item.contentRating?.takeIf { it.isNotBlank() }?.let { add(it) }
     if (item.runtime > 0) add(formatRuntime(item.runtime))
     if (item.genres.isNotEmpty()) add(item.genres.take(3).joinToString(", "))
-    item.ratingImdb?.takeIf { it > 0 }?.let { add("IMDb " + String.format("%.1f", it)) }
-    item.ratingTmdb?.takeIf { it > 0 }?.let { add("TMDB " + String.format("%.1f", it)) }
+    item.titleRatings().forEach { add("${it.name} ${it.display}") }
     item.overlaySummary?.resolution?.takeIf { it.isNotBlank() }?.let { add(it) }
 }.joinToString("  ·  ")
 
-private fun formatRuntime(minutes: Int): String {
+internal fun formatRuntime(minutes: Int): String {
     val h = minutes / 60
     val m = minutes % 60
     return when {

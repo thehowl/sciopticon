@@ -120,6 +120,9 @@ Added desktop platform actuals/sources:
     For You opens the active profile's
     Watchlist, Favorites, paged viewing history and Discover rows. Detail
     actions and episode favorites use the shared membership writer.
+  - **More → About this title** opens a scrollable description, credits,
+    ratings and release information. Audiobooks have a direct **About**
+    action. Episode descriptions follow the profile's spoiler preferences.
   - Calendar follows the system time zone. Browse days, move between weeks,
     return to today, and filter releases by Following, Trending or All.
   - Search screen with a text field, Ktor `browse(query)` results grid,
