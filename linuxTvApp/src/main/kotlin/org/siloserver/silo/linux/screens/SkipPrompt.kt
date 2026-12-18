@@ -53,6 +53,7 @@ internal fun skipPrompt(
         val mode = when {
             inRoom -> IntroSkipMode.ASK
             kind == MarkerKind.Intro -> app.viewing.intro
+            kind == MarkerKind.Recap && app.viewing.skipRecap -> IntroSkipMode.ALWAYS
             kind == MarkerKind.Credits && app.viewing.skipCredits -> IntroSkipMode.ALWAYS
             else -> IntroSkipMode.ASK
         }
@@ -65,7 +66,11 @@ internal fun skipPrompt(
                 introRange = time.map { session.markers.occurrenceAt(kind, it) },
                 mode = flowOf(mode),
                 introKey = flowOf(session.sessionId),
-                onSeek = { onSeek(it) },
+                onSeek = {
+                    // Like Android TV, resolve an automatic recap immediately so rewinding can play it.
+                    if (kind == MarkerKind.Recap) controller.dismiss()
+                    onSeek(it)
+                },
                 playbackActive = snapshotFlow { active },
                 controlsVisible = snapshotFlow { controls },
             )

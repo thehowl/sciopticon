@@ -411,10 +411,11 @@ enable **Play next automatically** under **Playback**. During the five-second
 countdown, move focus to cancel automatic playback.
 
 **Settings → Playback and spoilers** controls intro prompts, automatic
-credits skipping, autoplay, when Up Next appears, and resume rewind.
+recap and credit skipping, autoplay, when Up Next appears, and resume rewind.
 Playback overrides apply to this profile on this device. Autoplay stays
-off unless enabled here or by a saved profile preference. Automatic skips
-offer a timed undo. Watch Party keeps skips under room control. Solo video
+off unless enabled here or by a saved profile preference. Automatic intro
+and credit skips offer a timed undo. **Skip recaps** skips each recap once.
+Rewind to watch it. Watch Party keeps skips under room control. Solo video
 resumes seven seconds earlier by default once you’ve watched at least
 30 seconds. Hide images and descriptions for unstarted episodes across
 the profile on compatible servers.

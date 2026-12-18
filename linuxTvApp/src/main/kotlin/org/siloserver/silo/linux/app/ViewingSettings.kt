@@ -122,6 +122,7 @@ internal class ViewingSettings(
         tapSeconds(SeekIntervals.key(media, SeekDirection.Forward)),
     )
     val intro get() = IntroSkipMode.fromWire(value(Keys.IntroSkipMode)) ?: IntroSkipMode.Default
+    val skipRecap get() = value(SettingKeys.PLAYBACK_AUTO_SKIP_RECAP).toBoolean()
     val skipCredits get() = value(Keys.AutoSkipCredits).toBoolean()
     val themeMusic get() = value(Keys.ThemeMusicEnabled).toBoolean()
     val loopThemes get() = value(Keys.ThemeMusicLoop).toBoolean()
@@ -312,7 +313,8 @@ internal class ViewingSettings(
                 val mode = Keys.BufferingQualityMode
                 val manifest = if (key == null) app.settingsApi.contractKeys() else null
                 if (!isActive) return@launch
-                val extras = (badgeKeys + mode + Keys.SubtitleBrightness + SettingKeys.CATALOG_SHOW_ADVISORY_AGE).filter { id ->
+                val extras = (badgeKeys + mode + Keys.SubtitleBrightness + SettingKeys.CATALOG_SHOW_ADVISORY_AGE +
+                    SettingKeys.PLAYBACK_AUTO_SKIP_RECAP).filter { id ->
                     if (manifest is ApiResult.Success) id in manifest.data else supports(id)
                 }
                 val available = mode in extras
@@ -330,7 +332,7 @@ internal class ViewingSettings(
                     if (key == Keys.AutoPlayNext) app.trace("autoplay:$autoplay")
                     app.trace("viewing-settings:count=${values.size}:intro=${intro.wireValue}:credits=$skipCredits" +
                         ":next=$nextPrompt:autoplay=$autoplay:images=${spoilers.hideImages}:overviews=${spoilers.hideOverviews}" +
-                        ":resolution=$resolution:bitrate=$bitrate")
+                        ":resolution=$resolution:bitrate=$bitrate:recap=$skipRecap")
                     app.trace("description-language:${this@ViewingSettings.value(SettingKeys.CATALOG_METADATA_LANGUAGE) ?: "library"}")
                     app.trace("cards:${cards.posterSize.raw}:${cardScope ?: "default"}")
                     if (badgeKeys.any(::supports)) {

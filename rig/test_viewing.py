@@ -21,6 +21,10 @@ def exercise(root, base, password, headers, movie, series):
         api(base, f"markers/files/{file['file_id']}",
             {"intro": {"start_seconds": 0, "end_seconds": 15}, "credits": {"start_seconds": 70, "end_seconds": 86}},
             headers, method="PUT")
+    first = api(base, f"catalog/series/{series}/seasons/1/episodes", headers=headers)["items"][0]
+    for file in api(base, "catalog/items/" + first["content_id"], headers=headers)["versions"]:
+        api(base, f"markers/files/{file['file_id']}", {"recap": {"start_seconds": 0, "end_seconds": 10}},
+            headers, method="PUT")
     connect(base, root / "app")
     fill("owner", password)
     actions("Select")
@@ -39,6 +43,8 @@ def exercise(root, base, password, headers, movie, series):
     actions("Select Down Down Select")
     wait_log("intro=always:credits=false", 5)
     actions("Down Select")
+    wait_log(":recap=true", 5)
+    actions("Down Select")
     wait_log("intro=always:credits=true", 5)
     actions("Down Select")
     wait_log("autoplay:true", 5)
@@ -55,12 +61,13 @@ def exercise(root, base, password, headers, movie, series):
     actions("Down Select" + " Down" * 8 + " Select")
     wait_log("resolution=1080p:bitrate=6000", 5)
     rig.shot("device-settings")
-    actions("Down " * 8 + "Select Up Up Select")
+    actions("Down " * 9 + "Select Up Up Select")
     wait_log("buffering-mode:never:supported=true")
     rig.stop_app()
     rig.start_app(None)
     wait_log("home-loaded:")
     wait_log("intro=always:credits=true:next=5:autoplay=true:images=true:overviews=true")
+    wait_log(":recap=true")
     wait_log("resolution=1080p:bitrate=6000")
     wait_log("buffering-mode:never:supported=true")
     wait_screen(.55)
@@ -99,8 +106,16 @@ def exercise(root, base, password, headers, movie, series):
     assert 40 <= saved <= 48, saved
     drive.tap("RB", .6)
     wait_log("library-loaded:Shows:")
+    mark = len(read_log())
     drive.tap("X", .6)
     wait_log("next-ready:")
+    wait_log("player-seek:position_ms=10000", after=mark)
+    wait_screen(.7)
+    drive.tap("LB", .8)
+    positions = re.findall(r"player-seek:position_ms=(\d+)", read_log()[mark:])
+    assert len(positions) == 2 and int(positions[1]) < 5000, positions
+    assert "skip-prompt:recap:" not in read_log()[mark:]
+    print("PASS automatic recap skip survives relaunch and rewinding plays the same recap")
     wait_log("on-deck:count=1", after=read_log().rindex("open-player:"))
     drive.tap("X", .4)
     actions("Down Down")
@@ -132,8 +147,11 @@ def exercise(root, base, password, headers, movie, series):
     wait_screen(.5)
     mark = len(read_log())
     drive.tap("X", .5)
-    wait_log("video-state:PAUSED", after=mark)
-    for _ in range(8):
+    log = wait_log("video-state:PAUSED", after=mark)
+    # This episode now starts beyond the ten-second recap.
+    paused = int(re.search(r"video-state:PAUSED:position_ms=(\d+)", log[mark:])[1])
+    assert 10000 <= paused < 14500, paused
+    for _ in range(7):
         drive.tap("RB", .35)
     target = int(re.findall(r"player-seek:position_ms=(\d+)", read_log()[mark:])[-1])
     assert 80000 <= target < 84500, target
@@ -153,11 +171,15 @@ def exercise(root, base, password, headers, movie, series):
     wait_log("viewing-options", after=mark)
     actions("Select Down Down Down Select")
     wait_log("intro=ask:credits=true", after=mark)
-    actions("Down " * 8 + "Select" + " Down" * 5 + " Select")
+    actions("Down " * 9 + "Select" + " Down" * 5 + " Select")
     wait_log("resolution=auto:bitrate=6000", after=mark)
     actions("Down Select Select")
     wait_log("resolution=auto:bitrate=null", after=mark)
     print("PASS resolution and bitrate overrides clear independently")
+    mark = len(read_log())
+    actions("Down " * 6 + "Select")
+    wait_log(":recap=false", after=mark)
+    print("PASS removing the recap override restores the profile default")
     actions("Back Back")
     print("PASS removing an intro override restores the profile default")
 

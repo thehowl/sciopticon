@@ -149,20 +149,19 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
 
     fun enabled(on: Boolean) = if (on) "On" else "Off"
     val options = buildList {
-        if (settings.supports(Keys.IntroSkipMode)) add(TvOption("Intros    ·    ${settings.intro.label()}") { picker = Keys.IntroSkipMode })
-        if (settings.supports(Keys.AutoSkipCredits)) add(TvOption("Skip credits    ·    ${enabled(settings.skipCredits)}") {
-            settings.save(Keys.AutoSkipCredits, JsonPrimitive(!settings.skipCredits))
-        })
-        add(TvOption("Play next automatically    ·    ${enabled(settings.autoplay)}") { settings.setAutoplay(!settings.autoplay) })
-        if (settings.supports(Keys.NextUpPromptSeconds)) add(TvOption("Up Next    ·    ${seconds(settings.nextPrompt, "At the end")}") {
-            picker = Keys.NextUpPromptSeconds
-        })
-        add(TvOption("Resume rewind    ·    ${seconds(settings.rewind, "Off")}") { picker = Keys.ResumeRewindSeconds })
         fun toggle(key: String, label: String, current: Boolean) {
             if (settings.supports(key)) add(TvOption("$label    ·    ${enabled(current)}") {
                 settings.save(key, JsonPrimitive(!current))
             })
         }
+        if (settings.supports(Keys.IntroSkipMode)) add(TvOption("Intros    ·    ${settings.intro.label()}") { picker = Keys.IntroSkipMode })
+        toggle(SettingKeys.PLAYBACK_AUTO_SKIP_RECAP, "Skip recaps", settings.skipRecap)
+        toggle(Keys.AutoSkipCredits, "Skip credits", settings.skipCredits)
+        add(TvOption("Play next automatically    ·    ${enabled(settings.autoplay)}") { settings.setAutoplay(!settings.autoplay) })
+        if (settings.supports(Keys.NextUpPromptSeconds)) add(TvOption("Up Next    ·    ${seconds(settings.nextPrompt, "At the end")}") {
+            picker = Keys.NextUpPromptSeconds
+        })
+        add(TvOption("Resume rewind    ·    ${seconds(settings.rewind, "Off")}") { picker = Keys.ResumeRewindSeconds })
         toggle(SettingKeys.CATALOG_HIDE_UNWATCHED_EPISODE_IMAGES, "Hide unwatched episode images", settings.spoilers.hideImages)
         toggle(SettingKeys.CATALOG_HIDE_UNWATCHED_EPISODE_OVERVIEWS, "Hide unwatched descriptions", settings.spoilers.hideOverviews)
         add(TvOption("Still watching?    ·    ${limit(settings.autoplayLimit)}") { picker = Keys.PassOutThreshold })
@@ -176,6 +175,9 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
             if (settings.supports(id)) add(TvOption("$label    ·    ${settings.tapSeconds(id)} seconds") { picker = id })
         }
         if (settings.overridden(Keys.AutoPlayNext)) add(TvOption("Use profile autoplay") { settings.save(Keys.AutoPlayNext, null) })
+        if (settings.overridden(SettingKeys.PLAYBACK_AUTO_SKIP_RECAP)) add(TvOption("Use profile recap setting") {
+            settings.save(SettingKeys.PLAYBACK_AUTO_SKIP_RECAP, null)
+        })
         if (settings.overridden(Keys.AutoSkipCredits)) add(TvOption("Use profile credits setting") { settings.save(Keys.AutoSkipCredits, null) })
         toggle(Keys.ThemeMusicEnabled, "Theme music on detail pages", settings.themeMusic)
         if (settings.themeMusic) toggle(Keys.ThemeMusicLoop, "Repeat theme music", settings.loopThemes)
