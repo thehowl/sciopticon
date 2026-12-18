@@ -159,7 +159,7 @@ internal fun PlaybackOptions(
     if (appearance) {
         val settings = app.viewing
         val position = remote?.positionOverride?.takeIf { engine is MpvVideoEngine }
-        SubtitleOptions(settings, deferred = engine !is MpvVideoEngine, positionOverride = position) {
+        SubtitleOptions(settings, inPlayer = true, deferred = engine !is MpvVideoEngine, positionOverride = position) {
             if (engine is MpvVideoEngine) {
                 val style = settings.appearance
                 engine.applySubtitleStyle(style.copy(position = position?.value ?: style.position).atBrightness(settings.brightness.sdr))
@@ -279,7 +279,12 @@ internal fun PlaybackOptions(
             if (media.canDelay) {
                 add(Choice("Earlier (−100 ms)") { onDelay((subtitleDelayMs - 100).coerceIn(-10000, 10000)) })
                 add(Choice("Later (+100 ms)") { onDelay((subtitleDelayMs + 100).coerceIn(-10000, 10000)) })
-                add(Choice("Reset timing", detail = "$subtitleDelayMs ms") { onDelay(0) })
+                val scope = when {
+                    !app.viewing.supports(PlaybackSettingsKeys.SubtitleSyncMs) -> "This video"
+                    app.viewing.profileSubtitles && app.viewing.profileTimingSupported -> "Profile"
+                    else -> "This device"
+                }
+                add(Choice("Reset timing", detail = "$subtitleDelayMs ms · $scope") { onDelay(0) })
             }
             if (remote != null) {
                 add(Choice("Find and manage subtitles") { tools = true })

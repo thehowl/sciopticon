@@ -40,12 +40,27 @@ def exercise(root, base, password, headers):
                      headers={**headers, "X-Silo-Device-Id": "other-display"})
         return values["items"][0]
 
+    # Other clients allow percentages between our five-point steps.
+    style = profile_style()["value"]
+    if "textOpacity" in style:
+        api(base, "settings/values/playback.subtitle_appearance?scope=profile",
+            dict(value=dict(style, textOpacity=82)), headers, method="PUT")
     mark = len(read_log())
     actions("Down " * 7 + "Select Select")
     assert "subtitle-scope:" not in read_log()[mark:]
     change("Select Down Select")
     wait_log("subtitle-scope:profile=true:confirmed=true", after=mark)
-    change("Up Up Up Select Select Down Select")
+    actions("Up Up Up Select")
+    if "textOpacity" in style:
+        actions("Down Down Down Select")
+        rig.shot("opacity-82")
+        actions("Select Select Down Back")
+        assert profile_style()["value"]["textOpacity"] == 82
+        change("Select Down Down Down Down Select")
+        assert profile_style()["value"]["textOpacity"] == 100
+        actions("Up Up Up")
+        print("PASS custom opacity survives confirmation and preview cancellation; applying 100% saves it")
+    change("Select Up Select")
     shared = profile_style()
     assert shared["scope"] == "profile" and shared["value"]["fontSize"] == "medium"
     mark = len(read_log())
@@ -56,7 +71,7 @@ def exercise(root, base, password, headers):
     change("Down Down Select Down Select")
     actions("Down Down Select")
     rig.shot("appearance")
-    change("Select Down Down Down Select")
+    change("Select Down Down Select")
     change("Down Down Select Down Select")
     rig.shot("appearance-yellow")
     change("Down " * 8 + "Select " + "Down " * 6 + "Select")

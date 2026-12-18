@@ -514,8 +514,11 @@ out. Starting playback stops it immediately.
 show subtitles and how text subtitles look. Plain captions default to
 a black background at 75% opacity unless you have a saved style. Preferences for
 a series or library take priority. Open **Subtitles → Subtitle
-appearance** during a video to try a style on a sample. The bundled
-player applies it when you leave the editor. VLC applies it on the next start.
+appearance** during a video to try a style on a sample. Each picker starts
+at the current value. Move to preview a change, then apply it or go back to
+cancel. Settings offers opacity in 5% steps. During playback the steps are
+25%. Both keep custom percentages from other devices. The bundled player
+applies your style when you leave the editor. VLC applies it on the next start.
 Choose **Original language** to follow each title's audio language. If the
 language is unknown or unavailable, playback uses the file's default track.
 **Brightness** dims the text, outline and background together, independently

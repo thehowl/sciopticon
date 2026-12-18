@@ -145,8 +145,13 @@ internal fun LanguageOptions(app: SiloAppState, onBack: () -> Unit) {
 
 private val colors = linkedMapOf(
     "#ffffff" to "White", "#ffff00" to "Yellow", "#00ffff" to "Cyan", "#00ff00" to "Green",
-    "#ff00ff" to "Magenta", "#ff0000" to "Red", "#0000ff" to "Blue", "#000000" to "Black",
+    "#ff00ff" to "Magenta", "#ff0000" to "Red", "#0000ff" to "Blue", "#9ca3af" to "Gray", "#000000" to "Black",
 )
+
+private val darkColors = mapOf(
+    "#000000" to "Black", "#374151" to "Dark gray", "#1e3a5f" to "Navy",
+    "#7f1d1d" to "Dark red", "#14532d" to "Dark green",
+) + colors
 
 @Composable
 private fun LibraryLanguages(app: SiloAppState, onBack: () -> Unit) {
@@ -250,65 +255,90 @@ private fun LibraryLanguages(app: SiloAppState, onBack: () -> Unit) {
         error, busy, focus = field)
 }
 
+private class SubtitlePicker(
+    val title: String,
+    val items: List<TvOption>,
+    val selected: Int,
+    val preview: @Composable (Int) -> Unit,
+)
+
 @Composable
 internal fun SubtitleOptions(
     settings: ViewingSettings,
+    inPlayer: Boolean = false,
     deferred: Boolean = false,
     positionOverride: MutableState<SubtitlePositionPreset?>? = null,
     onBack: () -> Unit,
 ) {
     val focus = remember { mutableIntStateOf(0) }
-    var picker by remember { mutableStateOf<Pair<String, List<TvOption>>?>(null) }
+    var picker by remember { mutableStateOf<SubtitlePicker?>(null) }
     val page = picker
     if (page != null) {
-        TvOptionList(page.first, page.second, { picker = null })
+        val choice = remember(page) { mutableIntStateOf(page.selected) }
+        TvOptionList(page.title, page.items, { picker = null }, "{Select} Apply     {Back} Cancel",
+            focus = choice, preview = { page.preview(choice.intValue) })
         return
     }
     val style = settings.appearance
     // Preview the phone's position, but keep it out of unrelated preference writes.
     val shown = positionOverride?.value?.let { style.copy(position = it) } ?: style
     val options = buildList {
-        fun <T> option(title: String, current: T, values: Map<T, String>, change: (T) -> SubtitleAppearance) {
+        fun <T> option(
+            title: String, current: T, values: Map<T, String>, change: SubtitleAppearance.(T) -> SubtitleAppearance,
+        ) {
             add(TvOption("$title    ·    ${values[current] ?: current}") {
-                picker = title to values.map { (id, name) ->
-                    TvOption(name) {
-                        settings.saveAppearance(change(id))
+                // A different client can save colors and percentages outside our presets.
+                val ids = (values.keys + current).toList()
+                val choices = ids.map { id ->
+                    val label = values[id] ?: id.toString()
+                    TvOption(label + if (id == current) "    ·    Selected" else "") {
+                        if (id is SubtitlePositionPreset) positionOverride?.value = null
+                        val saved = if (id is SubtitlePositionPreset) style.position else current
+                        if (id != saved) settings.saveAppearance(style.change(id))
                         picker = null
                     }
+                }
+                picker = SubtitlePicker(title, choices, ids.indexOf(current)) { i ->
+                    SubtitleSample(shown.change(ids[i]), settings.brightness.sdr)
                 }
             })
         }
         val sizes = listOf("Small", "Medium", "Large", "Extra large", "Largest")
-        option("Size", style.fontSize, SubtitleFontSizePreset.entries.associateWith { sizes[it.ordinal] }) { style.copy(fontSize = it) }
+        option("Size", style.fontSize, SubtitleFontSizePreset.entries.associateWith { sizes[it.ordinal] }) { copy(fontSize = it) }
         option("Font", style.fontFamily, mapOf("sans-serif" to "Sans serif", "serif" to "Serif", "monospace" to "Monospace")) {
-            style.copy(fontFamily = it)
+            copy(fontFamily = it)
         }
-        option("Text color", style.fontColor.lowercase(), colors) { style.copy(fontColor = it) }
-        val opacities = listOf(25, 50, 75, 100).associateWith { "$it%" }
-        if (settings.supportsOpacity) option("Text opacity", style.textOpacity, opacities) { style.copy(textOpacity = it) }
+        option("Text color", style.fontColor.lowercase(), colors) { copy(fontColor = it) }
+        val interval = if (inPlayer) 25 else 5
+        fun opacity(current: Int, min: Int) =
+            ((min..100 step interval) + current).toSortedSet().associateWith { "$it%" }
+        if (settings.supportsOpacity) {
+            option("Text opacity", style.textOpacity, opacity(style.textOpacity, interval)) { copy(textOpacity = it) }
+        }
         option("Background", style.backgroundStyle, SubtitleBackgroundStylePreset.entries.associateWith { it.name }) {
-            style.copy(backgroundStyle = it)
+            copy(backgroundStyle = it)
         }
-        option("Background color", style.backgroundColor.lowercase(), colors) { style.copy(backgroundColor = it) }
-        option("Background opacity", style.backgroundOpacity, mapOf(0 to "0%") + opacities) { style.copy(backgroundOpacity = it) }
+        option("Background color", style.backgroundColor.lowercase(), darkColors) { copy(backgroundColor = it) }
+        option("Background opacity", style.backgroundOpacity, opacity(style.backgroundOpacity, 0)) { copy(backgroundOpacity = it) }
         add(TvOption("Outline    ·    ${if (style.textOutline) "On" else "Off"}") {
             settings.saveAppearance(style.copy(textOutline = !style.textOutline))
         })
-        option("Outline color", style.textOutlineColor.lowercase(), colors) { style.copy(textOutlineColor = it) }
+        option("Outline color", style.textOutlineColor.lowercase(), darkColors) { copy(textOutlineColor = it) }
         option("Position", shown.position, SubtitlePositionPreset.entries.associateWith {
             if (it == SubtitlePositionPreset.LowerThird) "Lower third" else it.name
-        }) {
-            positionOverride?.value = null
-            style.copy(position = it)
-        }
+        }) { copy(position = it) }
         if (settings.supports(Keys.SubtitleBrightness)) {
             val current = settings.brightness.sdr
             add(TvOption("Brightness    ·    $current%") {
-                picker = "Subtitle brightness" to SubtitleBrightness.STEPS.map { percent ->
+                val levels = (SubtitleBrightness.STEPS + current).distinct().sortedDescending()
+                val choices = levels.map { percent ->
                     TvOption("$percent%" + if (percent == current) "    ·    Selected" else "") {
-                        settings.saveBrightness(percent)
+                        if (percent != current) settings.saveBrightness(percent)
                         picker = null
                     }
+                }
+                picker = SubtitlePicker("Subtitle brightness", choices, levels.indexOf(current)) { i ->
+                    SubtitleSample(shown, levels[i])
                 }
             })
             if (settings.overridden(Keys.SubtitleBrightness)) add(TvOption("Use profile brightness") {
