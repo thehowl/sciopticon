@@ -475,6 +475,8 @@ private fun PlayerAttempt(
                         }
                     }
                     val subtitle = session.plan.subtitle
+                    val tracks = session.plan.selectedTracks
+                    appState.trace("selected-tracks:audio=${tracks.audio?.index}:subtitle=${tracks.subtitle?.index}")
                     when {
                         subtitle.artifact != null -> {
                             val artifact = requireNotNull(subtitle.artifact)

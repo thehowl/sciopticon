@@ -75,6 +75,11 @@ them. **Playback speed** changes the rate for solo video, including the
 next episode. **Media info** shows delivery, decoder, source video, audio
 and subtitles. Changing a setting preserves a pause you made yourself.
 
+**Series track preferences** or **Movie track preferences** saves audio
+and subtitles for future plays on this profile. Choose **Automatic** to
+clear either preference. The regular **Audio** and **Subtitles** menus
+change the current session only.
+
 For Steam Input, use the standard **Gamepad** template. SDL3 handles mapped
 controllers, including disconnects and reconnects. ControllerImage matches
 icons to the controller SDL identifies, including Steam's virtual gamepad

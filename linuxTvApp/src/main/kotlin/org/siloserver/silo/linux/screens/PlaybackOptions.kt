@@ -101,6 +101,11 @@ internal fun PlaybackOptions(
         choose(selection)
     }
     var tools by remember { mutableStateOf(false) }
+    var savingTracks by remember { mutableStateOf(false) }
+    if (savingTracks) {
+        TrackPreferences(app, media) { savingTracks = false }
+        return
+    }
     if (tools) {
         SubtitleTools(app, session, positionMs, onRefresh) { tools = false }
         return
@@ -216,6 +221,10 @@ internal fun PlaybackOptions(
             if (chapters.isNotEmpty()) add(Choice("Chapters", detail = chapters.size.toString()) { open("Chapters", currentChapter) })
             add(Choice("Media info") { open("Media info") })
             if (remote != null) add(Choice("Sleep timer", detail = remaining ?: "Off") { open("Sleep timer") })
+            if (remote != null) {
+                val label = if (session.seriesId == null) "Movie track preferences" else "Series track preferences"
+                add(Choice(label) { savingTracks = true })
+            }
             if ((session.episode != null || (app.route as? AppRoute.Player)?.shuffle != null) && remote != null) {
                 val detail = when {
                     app.viewing.busy -> "Saving…"

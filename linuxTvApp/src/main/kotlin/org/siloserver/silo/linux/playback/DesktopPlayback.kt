@@ -49,6 +49,7 @@ import org.siloserver.silo.model.settings.SettingKeys
 import org.siloserver.silo.model.playback.playbackClientFeaturesV3
 import org.siloserver.silo.model.playback.validateForMedia3
 import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.network.AuthScopeSnapshot
 import org.siloserver.silo.network.getOrNull
 import org.siloserver.silo.network.isSameHttpOrigin
 import org.siloserver.silo.playback.nextEpisodeAfter
@@ -59,6 +60,8 @@ import java.util.UUID
 
 data class DesktopPlaybackSession(
     val sessionId: String,
+    val owner: AuthScopeSnapshot,
+    val seriesId: String?,
     val contentId: String,
     val episode: EpisodeLocation?,
     val audio: AudioPart?,
@@ -327,6 +330,8 @@ suspend fun startDesktopPlayback(
     }
     val session = DesktopPlaybackSession(
         sessionId = requireNotNull(plan.sessionId ?: decision.sessionId),
+        owner = owner,
+        seriesId = watchDetail.seriesId?.takeIf { it.isNotBlank() },
         contentId = playableId,
         episode = episode,
         audio = audio,
