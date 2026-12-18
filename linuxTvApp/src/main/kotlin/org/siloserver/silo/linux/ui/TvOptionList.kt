@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -115,7 +116,7 @@ internal fun OptionPanel(
                     Text(parts.first(), Modifier.weight(1f), color = color, style = MaterialTheme.typography.titleMedium,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (parts.size == 2) {
-                        Text(parts.last(), Modifier.fillMaxWidth(.48f), color = if (active) color else TvColors.SecondaryText,
+                        Text(parts.last(), Modifier.widthIn(max = 300.dp).padding(start = 16.dp), color = if (active) color else TvColors.SecondaryText,
                             style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.End,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }

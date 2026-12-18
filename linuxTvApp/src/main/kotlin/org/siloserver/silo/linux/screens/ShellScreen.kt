@@ -626,6 +626,15 @@ private fun HomeSelection(section: ResolvedSection, column: Int) {
     val metadata = buildList {
         item?.caption()?.let(::add)
         if (item?.seriesTitle != null) add(item.title)
+        val duration = item?.durationSeconds ?: 0.0
+        val position = item?.positionSeconds ?: 0.0
+        if (position > 0 && duration > position) {
+            val seconds = duration - position
+            add(if (seconds < 60) "${kotlin.math.ceil(seconds).toInt()}s left"
+                else "${formatRuntime(kotlin.math.ceil(seconds / 60).toInt())} left")
+        } else {
+            item?.runtime?.takeIf { it > 0 }?.let { add(formatRuntime(it)) }
+        }
         item?.contentRating?.let(::add)
         item?.genres?.take(2)?.let(::addAll)
         if (item?.userState?.played == true) add("Watched")
