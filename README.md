@@ -214,7 +214,8 @@ stars to edit. Left and Right adjust by half a star. Press A to save,
 B to cancel or X to clear an existing rating.
 
 Browse **Cast** below the title details. Select a person to see their other
-titles. **More** opens title options, including crew, box sets and **More
+titles. Open options on a person to read their full biography and filter
+their work by media type. **More** opens title options, including crew, box sets and **More
 like this** when Silo has suggestions. You can mark a movie, season or
 series watched or unwatched. Confirming clears the affected resume points.
 Use **Play a version** on a movie or episode to choose an edition and file.

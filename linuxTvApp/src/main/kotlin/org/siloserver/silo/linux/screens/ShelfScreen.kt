@@ -4,12 +4,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.siloserver.silo.linux.app.AppRoute
@@ -28,6 +32,7 @@ import org.siloserver.silo.linux.app.LocalCards
 import org.siloserver.silo.linux.app.ShelfLink
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
+import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.playback.EpisodeLocation
@@ -36,12 +41,20 @@ import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.PosterCard
 import org.siloserver.silo.linux.ui.PromptText
+import org.siloserver.silo.linux.ui.RemoteImage
 import org.siloserver.silo.linux.ui.TvColors
+import org.siloserver.silo.linux.ui.TvOption
+import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.CatalogQueryGroup
 import org.siloserver.silo.model.catalog.CatalogQueryRule
 import org.siloserver.silo.model.catalog.CatalogResponse
+import org.siloserver.silo.model.catalog.Person
 import org.siloserver.silo.model.catalog.boxSetCard
+import org.siloserver.silo.model.catalog.personInitials
+import org.siloserver.silo.model.catalog.personMetadataBadges
+import org.siloserver.silo.model.catalog.personWorksFiltersForTv
+import org.siloserver.silo.model.navigation.isAudiobookLikeLibraryType
 import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.section.SectionCollectionCard
 import org.siloserver.silo.model.shuffle.ShuffleScopeKind
@@ -79,6 +92,9 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     val columns = posterColumns()
     var items by remember { mutableStateOf(emptyList<BrowseItem>()) }
     var description by remember { mutableStateOf<String?>(null) }
+    var person by remember { mutableStateOf<Person?>(null) }
+    var options by remember { mutableStateOf(false) }
+    val mediaType = (page as? Shelf.Person)?.mediaType
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var cursor by remember { mutableStateOf<CatalogContinuationV2?>(null) }
@@ -90,7 +106,7 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     val canShuffle = page is Shelf.Collection && items.isNotEmpty() && shuffle.supports(kind)
     val needsPage = page.focus >= items.size - 12
     val index = page.focus.coerceIn(0, items.lastIndex.coerceAtLeast(0))
-    LaunchedEffect(page, attempt, needsPage, cursor) {
+    LaunchedEffect(page, mediaType, attempt, needsPage, cursor) {
         if (!needsPage || (!loading && cursor == null)) return@LaunchedEffect
         val result = when (page) {
             is Shelf.Similar -> ApiResult.Success(CatalogResponse(items = page.items, total = page.items.size))
@@ -108,11 +124,11 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                 source = if (page.personal) "user_collection" else "library_collection",
             )
             is Shelf.Person -> {
-                if (cursor == null) {
-                    val person = app.catalogRepository.getPerson(page.id)
-                    if (person is ApiResult.Success) description = person.data.bio
+                if (person == null && cursor == null) {
+                    val response = app.catalogRepository.getPerson(page.id)
+                    if (response is ApiResult.Success) person = response.data
                 }
-                app.catalogRepository.getPersonItems(page.id, continuation = cursor, limit = 60)
+                app.catalogRepository.getPersonItems(page.id, mediaType, continuation = cursor, limit = 60)
             }
             is Shelf.BoxSet -> app.catalogRepository.getBoxSet(page.id, page.library).map {
                 description = it.boxSet.overview
@@ -125,9 +141,25 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
             val added = result.data.items.filterNot { isEbookLikeLibraryType(it.type) }
             items = (items + added).distinctBy { it.contentId }
             cursor = result.data.continuation
+            if (page is Shelf.Person && mediaType == null && cursor == null) {
+                page.works = items.mapTo(mutableSetOf()) { it.type }
+            }
             if (cursor == null) page.focus = page.focus.coerceAtMost(items.lastIndex.coerceAtLeast(0))
             app.trace("shelf-loaded:${page.title}:count=${items.size}")
         } else error = result.displayError("Couldn't open this page.")
+    }
+    if (options && page is Shelf.Person) {
+        PersonOptions(app, page, person, { options = false }) { type ->
+            options = false
+            if (mediaType != type) {
+                items = emptyList()
+                page.focus = 0
+                cursor = null
+                loading = true
+                page.mediaType = type
+            }
+        }
+        return
     }
     fun select(i: Int, play: Boolean = false) {
         val item = items.getOrNull(i) ?: return
@@ -145,6 +177,7 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                 error = null
                 attempt++
             }
+            action == TvAction.Options && page is Shelf.Person && !loading -> options = true
             items.isNotEmpty() -> when (action) {
                 TvAction.Select, TvAction.PlayPause -> select(index, action == TvAction.PlayPause)
                 TvAction.Left -> if (index % columns > 0) page.focus = index - 1
@@ -156,7 +189,8 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
         }
     }
     Column(Modifier.fillMaxSize().padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(page.title, color = TvColors.OnSurface, modifier = Modifier.padding(horizontal = 54.dp),
+        if (page is Shelf.Person) PersonHeader(page, person)
+        else Text(page.title, color = TvColors.OnSurface, modifier = Modifier.padding(horizontal = 54.dp),
             style = MaterialTheme.typography.displaySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         description?.takeIf { it.isNotBlank() }?.let {
             Text(it, color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp),
@@ -176,6 +210,55 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
             else -> CatalogGrid(items, index, true) { select(it) }
         }
     }
+}
+
+@Composable
+private fun PersonHeader(page: Shelf.Person, person: Person?) {
+    Row(Modifier.padding(horizontal = 54.dp), horizontalArrangement = Arrangement.spacedBy(26.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        RemoteImage(person?.photoUrl, Modifier.size(124.dp).clip(CircleShape), fallbackLabel = personInitials(page.title))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(person?.name ?: page.title, color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val badges = remember(person) { person?.let { personMetadataBadges(it, java.time.LocalDate.now().toString()) }
+                .orEmpty().joinToString("    ·    ") { it.toDisplayString() } }
+            if (badges.isNotBlank()) Text(badges, color = TvColors.SecondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            person?.bio?.takeIf { it.isNotBlank() }?.let {
+                Text(it.trim(), color = TvColors.SecondaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            val filter = personWorksFiltersForTv().first { it.serverMediaType == page.mediaType }
+            val label = if (person?.bio.isNullOrBlank()) "Filter titles" else "Biography and filters"
+            PromptText("{Options} $label    ·    ${filter.title}", color = TvColors.OnSurface)
+        }
+    }
+}
+
+@Composable
+private fun PersonOptions(
+    app: SiloAppState,
+    page: Shelf.Person,
+    person: Person?,
+    onBack: () -> Unit,
+    select: (String?) -> Unit,
+) {
+    var biography by remember { mutableStateOf(false) }
+    val bio = person?.bio?.takeIf { it.isNotBlank() }
+    if (biography) {
+        InformationPage(page.title, bio, emptyList()) { biography = false }
+        return
+    }
+    val choices = buildList {
+        if (bio != null) add(TvOption("Biography") { biography = true })
+        for (filter in personWorksFiltersForTv()) {
+            val type = filter.serverMediaType
+            if (type != null && page.works?.contains(type) == false) continue
+            if (type == "audiobook" && (!app.viewing.showAudio || app.libraries.none { isAudiobookLikeLibraryType(it.type) })) continue
+            if (type == "music" && app.libraries.none { it.type in setOf("music", "audio") }) continue
+            val current = if (page.mediaType == type) "    ·    Selected" else ""
+            add(TvOption(filter.title + current) { select(type) })
+        }
+    }
+    TvOptionList(page.title, choices, onBack, "Choose which titles to show for this person.")
 }
 
 @Composable

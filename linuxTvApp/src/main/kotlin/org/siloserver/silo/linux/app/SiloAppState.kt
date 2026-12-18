@@ -106,7 +106,10 @@ sealed interface AppRoute {
         class Section(val id: String, title: String, library: Int? = null, val detailLibrary: Int? = library) : Shelf(title, library)
         class Collection(val id: String, title: String, library: Int?, val personal: Boolean) : Shelf(title, library)
         class BoxSet(val id: String, title: String, val library: String) : Shelf(title, library.toIntOrNull())
-        class Person(val id: Long, name: String) : Shelf(name, null)
+        class Person(val id: Long, name: String) : Shelf(name, null) {
+            var mediaType by mutableStateOf<String?>(null)
+            var works: Set<String>? = null
+        }
         class Books(val index: BookIndex, name: String) : Shelf(name, index.libraryId)
         class Similar(title: String, val items: List<BrowseItem>) : Shelf("More like $title", null)
     }
@@ -162,16 +165,21 @@ fun UiText.toDisplayString(): String = when (this) {
         SharedString.ExtraDeletedScene -> "Deleted scene"
         SharedString.ExtraInterview -> "Interview"
         SharedString.ExtraOther -> "Extra"
+        SharedString.PersonBorn -> "Born ${(args[0] as UiText).toDisplayString()}"
+        SharedString.PersonDied -> "Died ${(args[0] as UiText).toDisplayString()}"
+        SharedString.PersonDiedAge -> "Died ${(args[0] as UiText).toDisplayString()} at ${(args[1] as UiText).toDisplayString()}"
         SharedString.HomeEditorLoadFailed -> "Couldn't load the Home layout."
         SharedString.HomeEditorSaveFailed -> "Couldn't save the Home layout. Check the rows and try again."
         SharedString.RecommendationsLoadFailed -> "Couldn't load recommendations. Check your connection."
         else -> key.name.replace(Regex("([a-z])([A-Z])"), "$1 $2")
     }
     is UiText.Res -> args.joinToString(" ") { it.toString() }
-    is UiText.Plural -> key.name.replace(Regex("([a-z])([A-Z])"), "$1 $2")
+    is UiText.Plural -> if (key == org.siloserver.silo.common.i18n.SharedPlural.PersonYearsOld) "Age $count"
+        else key.name.replace(Regex("([a-z])([A-Z])"), "$1 $2")
     is UiText.Number -> value.toInt().toString()
     is UiText.GroupedCount -> value.toString()
-    is UiText.CalendarDate -> "$year-$month-$day"
+    is UiText.CalendarDate -> java.time.LocalDate.of(year, month, day)
+        .format(java.time.format.DateTimeFormatter.ofPattern("MMM d, uuuu", java.util.Locale.ENGLISH))
     is UiText.LanguageName -> tag
 }
 
