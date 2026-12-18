@@ -5,6 +5,7 @@ import org.siloserver.silo.cast.SiloCastControlCommand as Command
 import org.siloserver.silo.cast.SiloCastPlaybackState
 import org.siloserver.silo.cast.SiloCastQualityOption
 import org.siloserver.silo.cast.SiloCastTrack
+import org.siloserver.silo.linux.playback.DesktopPlaybackSession
 import org.siloserver.silo.linux.playback.TrackOption
 import org.siloserver.silo.linux.playback.VideoChoices
 import org.siloserver.silo.linux.playback.VideoEngine
@@ -18,7 +19,8 @@ private fun TrackOption.wire(kind: String) = SiloCastTrack(kind, id.toLong(), ti
 internal class RemotePlayer(
     private val remote: VideoRemote,
     private val video: VideoEngine,
-    private val choices: VideoChoices,
+    private val session: DesktopPlaybackSession,
+    private val loading: Boolean,
     private val sizing: MutableState<VideoSizing>,
     private val onControl: () -> Unit,
     private val isPlaying: () -> Boolean,
@@ -35,24 +37,29 @@ internal class RemotePlayer(
     private val delay: (Long) -> Unit,
     private val replan: (String, SelectedPlaybackTracksV3) -> Unit,
 ) {
-    fun state() = with(choices) {
+    // Keep an approved phone on the new episode's clock while the decoder opens.
+    // Track IDs and transport controls belong to the ready decoder only.
+    private val choices = if (loading) null else VideoChoices(session, video)
+
+    fun state() =
         SiloCastPlaybackState(
             contentId = session.contentId, sessionId = session.sessionId, title = session.title, subtitle = session.subtitle,
-            isPlaying = isPlaying(), isLoading = changing(), isBuffering = video.state() == uk.co.caprica.vlcj.player.base.State.BUFFERING,
+            isPlaying = !loading && !changing() && isPlaying(), isLoading = loading || changing(),
+            isBuffering = !loading && video.state() == uk.co.caprica.vlcj.player.base.State.BUFFERING,
             currentTime = positionMs() / 1000.0, duration = durationMs() / 1000.0,
-            audioTracks = audio.map { it.wire("audio") }, subtitleTracks = subtitles.map { it.wire("subtitle") },
-            selectedAudioTrackId = audioId?.toLong(), selectedSubtitleTrackId = subtitleId?.toLong(),
-            qualityOptions = qualities.map { SiloCastQualityOption(it.id, it.name, it.bitrateLabel) },
-            activeQualityId = activeQuality ?: quality, isQualitySwitching = changing(),
+            audioTracks = choices?.audio.orEmpty().map { it.wire("audio") },
+            subtitleTracks = choices?.subtitles.orEmpty().map { it.wire("subtitle") },
+            selectedAudioTrackId = choices?.audioId?.toLong(), selectedSubtitleTrackId = choices?.subtitleId?.toLong(),
+            qualityOptions = choices?.qualities.orEmpty().map { SiloCastQualityOption(it.id, it.name, it.bitrateLabel) },
+            activeQualityId = choices?.activeQuality ?: session.request.qualityPreference, isQualitySwitching = changing(),
             videoGravity = sizing.value.wire, supportsVideoGravity = true, hdrEnabled = false, supportsHDRToggle = false,
-            supportsSubtitleDelay = canDelay, subtitleSyncMs = delayMs().toInt(), supportsSubtitlePosition = false,
+            supportsSubtitleDelay = choices?.canDelay == true, subtitleSyncMs = delayMs().toInt(), supportsSubtitlePosition = false,
             playbackSpeed = remote.speed, volume = remote.volume, isMuted = remote.muted,
             hasNextEpisode = nextTitle() != null, nextEpisodeTitle = nextTitle(),
         )
-    }
 
     fun control(command: Command): Boolean {
-        if (busy() || changing()) return false
+        if (choices == null || busy() || changing()) return false
         when (command.name) {
             Command.Play -> if (!isPlaying()) toggle()
             Command.Pause -> if (isPlaying()) toggle()

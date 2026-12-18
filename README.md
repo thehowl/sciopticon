@@ -125,7 +125,9 @@ shared TLS key cannot identify an individual phone.
 
 The phone can pause, resume, seek, change volume, mute, adjust speed,
 choose tracks, quality and video sizing, adjust subtitle timing, play the next episode
-or stop the video. Closing the phone remote leaves the video playing.
+or stop the video. While the next episode opens, the phone shows it as
+loading. Controls become available when the player is ready.
+Closing the phone remote leaves the video playing.
 Turn off Remote Control in playback options to disconnect and stop discovery.
 
 This setting defaults to off and is saved per account and profile. While

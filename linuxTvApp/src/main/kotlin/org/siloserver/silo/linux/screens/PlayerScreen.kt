@@ -963,11 +963,11 @@ private fun PlayerAttempt(
         appState.trace("subtitle-delay:ms=$delta")
     }
     if (remote != null && remote.enabled && session != null && session.audio == null &&
-        engine != null && !loading && !ended && error == null
+        engine != null && !ended && error == null
     ) {
-        DisposableEffect(remote, session) {
+        DisposableEffect(remote, session, loading) {
             remote.player = RemotePlayer(
-                remote, engine, VideoChoices(session, engine), sizing,
+                remote, engine, session, loading, sizing,
                 isPlaying = { isPlaying }, busy = { options || stopped || shuffling || gesture != null }, changing = { changing },
                 positionMs = { positionMs }, durationMs = { durationMs }, delayMs = ::subtitleDelayMs,
                 nextTitle = { next?.title }, toggle = ::togglePlayback, onControl = ::viewerActive,
