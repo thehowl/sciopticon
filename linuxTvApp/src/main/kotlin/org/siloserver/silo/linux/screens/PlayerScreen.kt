@@ -480,7 +480,10 @@ private fun PlayerAttempt(
         }
         val session = (result as DesktopPlaybackResult.Ready).session
         activeSession = session
-        val relay = runCatching { StreamProxy(session.streamUrl, session.headers) }.getOrNull()
+        val relay = runCatching {
+            StreamProxy(session.streamUrl, session.headers,
+                originalVideo = session.audio == null && session.delivery == PlaybackDelivery.ORIGINAL_HTTP)
+        }.getOrNull()
         if (relay == null) {
             fail("Couldn't open the local stream relay.")
             return@LaunchedEffect

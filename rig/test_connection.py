@@ -4,6 +4,7 @@ import http.server
 import json
 import os
 import secrets
+import subprocess
 import tempfile
 import threading
 import time
@@ -14,9 +15,18 @@ from urllib.parse import parse_qs, urlsplit
 
 import test_linux_tv as rig
 from test_accounts import connect, fill
-from test_device_login import actions
+from test_device_login import actions, qr_classpath
 from test_linux_tv import drive, read_log, wait_log, wait_screen
 from test_server_features import api, server
+
+
+def direct_play(root):
+    jdk = os.environ.get("SILO_JDK") or os.environ.get("JAVA_HOME")
+    java = str(Path(jdk) / "bin/java") if jdk else "java"
+    hosts = root / "hosts"
+    hosts.write_text("127.0.0.1 media.test localhost\n")
+    subprocess.run([java, "-ea", "-Xmx160m", f"-Djdk.net.hosts.file={hosts}", "-cp", qr_classpath(),
+                    rig.DIR / "CheckDirect.java"], check=True, timeout=60)
 
 
 class Probe(http.server.BaseHTTPRequestHandler):
@@ -149,6 +159,7 @@ if __name__ == "__main__":
         for proxy in (front, stream):
             threading.Thread(target=proxy.serve_forever, daemon=True).start()
         try:
+            direct_play(Path(folder).resolve())
             exercise(Path(folder).resolve())
         finally:
             rig.stop_app()

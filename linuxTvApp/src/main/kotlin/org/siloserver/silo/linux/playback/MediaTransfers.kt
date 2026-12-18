@@ -21,6 +21,11 @@ internal class MediaTransfers {
     @Volatile private var failure = false
 
     fun failed() { failure = true }
+    // Parallel reads prove the link is alive, but cannot estimate a single stream's speed.
+    fun activity() {
+        lastData = elapsedMs()
+        failure = false
+    }
     fun silent(limitMs: Long) = failure || elapsedMs() - lastData >= limitMs
 
     @Synchronized

@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
  * the selected stream and its playlist entries. Only the original stream
  * origin may receive the session headers, including on HTTP redirects.
  */
-class StreamProxy(source: String, headers: Map<String, String>) : AutoCloseable {
+class StreamProxy(source: String, headers: Map<String, String>, originalVideo: Boolean = false) : AutoCloseable {
     private val origin = source.toHttpUrl()
     private val targets = ConcurrentHashMap<String, HttpUrl>()
     private val paths = ConcurrentHashMap<HttpUrl, String>()
@@ -42,6 +42,7 @@ class StreamProxy(source: String, headers: Map<String, String>) : AutoCloseable 
         }
         .build()
 
+    private val ranges = if (originalVideo && origin.remoteVideoOrigin()) ParallelRanges(client, transfers) else null
     private val executor = Executors.newFixedThreadPool(8) { runnable ->
         Thread(runnable, "silo-stream-proxy").apply { isDaemon = true }
     }
@@ -79,7 +80,9 @@ class StreamProxy(source: String, headers: Map<String, String>) : AutoCloseable 
             for (name in listOf("Range", "If-Range")) {
                 exchange.requestHeaders.getFirst(name)?.let { builder.header(name, it) }
             }
-            client.newCall(builder.build()).execute().use { response ->
+            val request = builder.build()
+            if (media && target == origin && ranges?.serve(request, exchange) == true) return
+            client.newCall(request).execute().use { response ->
                 val body = response.body
                 val url = response.request.url
                 if (media && !response.isSuccessful) transfers.failed()
@@ -101,10 +104,9 @@ class StreamProxy(source: String, headers: Map<String, String>) : AutoCloseable 
                     exchange.sendResponseHeaders(response.code, -1)
                 } else {
                     exchange.sendResponseHeaders(response.code, body.contentLength().coerceAtLeast(0))
-                    exchange.responseBody.use { output ->
-                        if (media && response.isSuccessful) transfers.relay(body.byteStream(), output)
-                        else body.byteStream().copyTo(output)
-                    }
+                    val output = exchange.responseBody
+                    if (media && response.isSuccessful) transfers.relay(body.byteStream(), output)
+                    else body.byteStream().copyTo(output)
                 }
             }
         } catch (_: IOException) {
@@ -143,6 +145,7 @@ class StreamProxy(source: String, headers: Map<String, String>) : AutoCloseable 
     }
 
     override fun close() {
+        ranges?.close()
         client.dispatcher.cancelAll()
         runCatching { server.stop(0) }
         client.connectionPool.evictAll()
