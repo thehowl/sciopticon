@@ -21,7 +21,6 @@ import org.siloserver.silo.linux.app.ShellTab
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.cast.rememberVideoRemote
 import org.siloserver.silo.linux.input.LocalTvInputRegistry
-import org.siloserver.silo.linux.playback.nativePlaybackAvailable
 import org.siloserver.silo.network.getOrNull
 import org.siloserver.silo.linux.platform.SCIOPTICON_VERSION
 import org.siloserver.silo.linux.ui.TvColors
@@ -38,7 +37,7 @@ import org.siloserver.silo.model.settings.SettingKeys
 private class SettingsRow(val label: String, val description: String, val heading: String? = null, val select: () -> Unit)
 
 @Composable
-fun SettingsScreen(appState: SiloAppState) {
+fun SettingsScreen(appState: SiloAppState, useMpv: Boolean) {
     val focus = remember { mutableIntStateOf(0) }
     var viewing by remember { mutableStateOf(false) }
     var languages by remember { mutableStateOf(false) }
@@ -51,7 +50,7 @@ fun SettingsScreen(appState: SiloAppState) {
         return
     }
     if (diagnostics) {
-        SystemInformation(appState) { diagnostics = false }
+        SystemInformation(appState, useMpv) { diagnostics = false }
         return
     }
     if (home) {
@@ -138,7 +137,7 @@ private fun ControllerGuide(onBack: () -> Unit) {
 }
 
 @Composable
-private fun SystemInformation(app: SiloAppState, onBack: () -> Unit) {
+private fun SystemInformation(app: SiloAppState, useMpv: Boolean, onBack: () -> Unit) {
     val controller = when (val type = LocalTvInputRegistry.current.controller?.type) {
         null -> "Keyboard"
         "ps4" -> "DualShock 4"
@@ -150,7 +149,7 @@ private fun SystemInformation(app: SiloAppState, onBack: () -> Unit) {
         else -> type
     }
     val gamescope = !System.getenv("GAMESCOPE_WAYLAND_DISPLAY").isNullOrEmpty()
-    val player = remember { if (nativePlaybackAvailable()) "mpv" else "VLC" }
+    val player = if (useMpv) "mpv" else "VLC"
     var server by remember { mutableStateOf("Checking…") }
     LaunchedEffect(Unit) {
         val capabilities = app.settings.contractCapabilities().getOrNull()

@@ -252,7 +252,7 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
                     key(route) { PlayerScreen(appState, route, playerWindow, remote, listening) }
                 }
             }
-            AppRoute.Settings -> SettingsScreen(appState)
+            AppRoute.Settings -> SettingsScreen(appState, useMpv = playerWindow != null)
             AppRoute.Accounts, AppRoute.AddAccount -> AccountsScreen(appState, onExit, adding = route == AppRoute.AddAccount)
             is AppRoute.Forget -> ForgetScreen(appState, route)
             AppRoute.Experimental -> ExperimentalScreen(appState)
