@@ -158,8 +158,12 @@ internal fun PlaybackOptions(
     var appearance by remember { mutableStateOf(false) }
     if (appearance) {
         val settings = app.viewing
-        SubtitleOptions(settings, deferred = engine !is MpvVideoEngine) {
-            if (engine is MpvVideoEngine) engine.applySubtitleStyle(settings.appearance.atBrightness(settings.brightness.sdr))
+        val position = remote?.positionOverride?.takeIf { engine is MpvVideoEngine }
+        SubtitleOptions(settings, deferred = engine !is MpvVideoEngine, positionOverride = position) {
+            if (engine is MpvVideoEngine) {
+                val style = settings.appearance
+                engine.applySubtitleStyle(style.copy(position = position?.value ?: style.position).atBrightness(settings.brightness.sdr))
+            }
             appearance = false
         }
         return

@@ -13,7 +13,9 @@ import org.siloserver.silo.cast.SiloCastHello
 import org.siloserver.silo.cast.SiloCastPeerRole
 import org.siloserver.silo.cast.SiloCastProtocol
 import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.playback.MpvVideoEngine
 import org.siloserver.silo.linux.playback.VideoEngine
+import org.siloserver.silo.model.settings.SubtitlePositionPreset
 import java.util.UUID
 
 internal class Phone(name: String) {
@@ -35,6 +37,8 @@ internal class VideoRemote(private val app: SiloAppState, private val key: Strin
     var available by mutableStateOf(false)
     var volume = 1.0
     var muted = false
+    // Phone adjustments last through decoder changes and consecutive episodes.
+    val positionOverride = mutableStateOf<SubtitlePositionPreset?>(null)
     private var selectedSpeed by mutableStateOf<Double?>(null)
     val speed get() = selectedSpeed ?: app.viewing.videoSpeed
 
@@ -47,6 +51,7 @@ internal class VideoRemote(private val app: SiloAppState, private val key: Strin
     fun restore(engine: VideoEngine) {
         if (volume != 1.0 || muted) engine.setVolume(if (muted) 0.0 else volume)
         if (speed != 1.0) engine.setRate(speed.toFloat())
+        if (engine is MpvVideoEngine) positionOverride.value?.let { engine.subtitlePosition = it }
     }
 
     fun trace(event: String) = app.trace("remote:$event")

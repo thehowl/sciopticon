@@ -167,7 +167,9 @@ The remote episode test uses an approved SiloCast phone to change both
 audio and subtitles, then start the next episode. Both tracks move from
 second to first in the new file. During a delayed start the phone sees
 the new clock without stale track IDs. Once ready, the test checks the
-selected languages, pauses playback and stops the new session.
+selected languages, pauses playback and stops the new session. It also
+checks temporary subtitle positioning with mpv, including older numeric
+values, and verifies that VLC declines the same command.
 
 The server features suite creates a loopback-only container from a locally
 available `ghcr.io/silo-server/silo-server:latest` image (`SILO_RIG_IMAGE`

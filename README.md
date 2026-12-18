@@ -136,9 +136,14 @@ just made the request. Each connection needs your approval. SiloCast's
 shared TLS key cannot identify an individual phone.
 
 The phone can pause, resume, seek, change volume, mute, adjust speed,
-choose tracks, quality and video sizing, adjust subtitle timing, play the next episode
-or stop the video. While the next episode opens, the phone shows it as
-loading. Controls become available when the player is ready.
+choose tracks, quality and video sizing, adjust subtitle timing, play the
+next episode or stop the video. With mpv, compatible remotes can also move
+text captions to the top, lower third or bottom. That choice lasts through
+the next episode and clears when you leave playback. Styled subtitles may
+keep their own placement.
+
+While the next episode opens, the phone shows it as loading. Controls
+become available when the player is ready.
 Closing the phone remote leaves the video playing.
 Turn off Remote Control in playback options to disconnect and stop discovery.
 

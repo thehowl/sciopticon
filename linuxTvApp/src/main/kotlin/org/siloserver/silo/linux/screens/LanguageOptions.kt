@@ -2,6 +2,7 @@ package org.siloserver.silo.linux.screens
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -224,7 +225,12 @@ private fun LibraryLanguages(app: SiloAppState, onBack: () -> Unit) {
 }
 
 @Composable
-internal fun SubtitleOptions(settings: ViewingSettings, deferred: Boolean = false, onBack: () -> Unit) {
+internal fun SubtitleOptions(
+    settings: ViewingSettings,
+    deferred: Boolean = false,
+    positionOverride: MutableState<SubtitlePositionPreset?>? = null,
+    onBack: () -> Unit,
+) {
     val focus = remember { mutableIntStateOf(0) }
     var picker by remember { mutableStateOf<Pair<String, List<TvOption>>?>(null) }
     val page = picker
@@ -233,6 +239,8 @@ internal fun SubtitleOptions(settings: ViewingSettings, deferred: Boolean = fals
         return
     }
     val style = settings.appearance
+    // Preview the phone's position, but keep it out of unrelated preference writes.
+    val shown = positionOverride?.value?.let { style.copy(position = it) } ?: style
     val options = buildList {
         fun <T> option(title: String, current: T, values: Map<T, String>, change: (T) -> SubtitleAppearance) {
             add(TvOption("$title    ·    ${values[current] ?: current}") {
@@ -261,9 +269,12 @@ internal fun SubtitleOptions(settings: ViewingSettings, deferred: Boolean = fals
             settings.saveAppearance(style.copy(textOutline = !style.textOutline))
         })
         option("Outline color", style.textOutlineColor.lowercase(), colors) { style.copy(textOutlineColor = it) }
-        option("Position", style.position, SubtitlePositionPreset.entries.associateWith {
+        option("Position", shown.position, SubtitlePositionPreset.entries.associateWith {
             if (it == SubtitlePositionPreset.LowerThird) "Lower third" else it.name
-        }) { style.copy(position = it) }
+        }) {
+            positionOverride?.value = null
+            style.copy(position = it)
+        }
         if (settings.supports(Keys.SubtitleBrightness)) {
             val current = settings.brightness.sdr
             add(TvOption("Brightness    ·    $current%") {
@@ -279,6 +290,7 @@ internal fun SubtitleOptions(settings: ViewingSettings, deferred: Boolean = fals
             })
         }
         if (settings.overridden(Keys.SubtitleAppearance)) add(TvOption("Use profile appearance") {
+            positionOverride?.value = null
             settings.save(Keys.SubtitleAppearance, null)
         })
         add(TvOption("Back", onBack))
@@ -287,5 +299,5 @@ internal fun SubtitleOptions(settings: ViewingSettings, deferred: Boolean = fals
         if (deferred) "VLC applies these changes the next time a video starts. Position requires mpv."
         else "Changes apply to text subtitles on this device. Styled and image subtitles may keep their own layout.",
         error = settings.error, busy = settings.busy, focus = focus,
-        preview = { SubtitleSample(style, settings.brightness.sdr) })
+        preview = { SubtitleSample(shown, settings.brightness.sdr) })
 }

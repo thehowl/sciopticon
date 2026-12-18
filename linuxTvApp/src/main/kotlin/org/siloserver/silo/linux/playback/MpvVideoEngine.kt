@@ -16,6 +16,7 @@ import kotlinx.serialization.json.putJsonArray
 import uk.co.caprica.vlcj.player.base.State
 import org.siloserver.silo.linux.platform.packageRoot
 import org.siloserver.silo.model.settings.SubtitleAppearance
+import org.siloserver.silo.model.settings.SubtitlePositionPreset
 import java.awt.Window
 import java.io.IOException
 import java.net.StandardProtocolFamily
@@ -251,6 +252,10 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
         setSubtitleDelay(delayMs)
         return command("sub-add", url, "select")
     }
+
+    var subtitlePosition: SubtitlePositionPreset
+        get() = style.position
+        set(value) { applySubtitleStyle(style.copy(position = value)) }
 
     fun positionSubtitles(visible: Boolean) {
         if (controlsVisible == visible) return

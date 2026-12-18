@@ -72,11 +72,27 @@ def exercise(root, link):
         assert "selected-tracks:audio=0:subtitle=0" in read_log()
         send("control", name="pause")
         receive(matches=lambda s: not s["isPlaying"])
+        mpv = "video-engine:mpv:" in read_log()
+        assert first.get("supportsSubtitlePosition") == mpv, first.get("supportsSubtitlePosition")
+        if mpv:
+            assert first.get("subtitlePosition") == "bottom"
+            for value, expected in (("lower-third", "lower-third"), ("90", "bottom"), (".7", "lower-third"), ("top", "top")):
+                send("control", name="set_subtitle_position", value=value)
+                receive(matches=lambda s: not s["isPlaying"] and s.get("subtitlePosition") == expected)
+            rig.shot("position-top")
+            print("PASS approved phone positions text captions at the lower third, bottom and top while paused")
+        else:
+            assert first.get("subtitlePosition") is None
+            send("control", name="set_subtitle_position", value="top")
+            assert receive("error")["code"] == "command_failed"
+            print("PASS VLC declines unsupported subtitle positioning")
         for kind in ("audio", "subtitle"):
             track, = [t for t in first[kind + "Tracks"] if "Italian" in t["title"]]
             send("control", name="select_" + kind + "_track", trackId=track["trackId"])
             receive(matches=lambda s: not s["isLoading"] and s.get("selected" + kind.title() + "TrackId") == track["trackId"])
         assert "selected-tracks:audio=1:subtitle=1" in read_log()
+        if mpv:
+            receive(matches=lambda s: not s["isLoading"] and s.get("subtitlePosition") == "top")
         print("PASS approved phone changes English audio and captions to Italian before advancing")
         mark = len(read_log())
         link.delay = True
@@ -88,12 +104,16 @@ def exercise(root, link):
             assert preparing["contentId"] != first["contentId"] and preparing["currentTime"] < .5
             assert preparing["duration"] > 0 and not preparing["isBuffering"]
             assert not preparing["audioTracks"] and not preparing["subtitleTracks"]
+            assert not preparing.get("supportsSubtitlePosition") and preparing.get("subtitlePosition") is None
             assert "player-started:" not in read_log()[mark:]
             print("PASS approved phone shows the next episode loading before its first frame")
         finally:
             link.release.set()
         state = receive(matches=lambda s: not s["isLoading"] and s["isPlaying"])
         assert state["sessionId"] == preparing["sessionId"] and state["audioTracks"]
+        if mpv:
+            assert state["subtitlePosition"] == "top"
+            print("PASS mpv retains temporary subtitle position through track changes and the next episode")
         for kind in ("audio", "subtitle"):
             selected = state.get("selected" + kind.title() + "TrackId")
             track, = [t for t in state[kind + "Tracks"] if t["trackId"] == selected]

@@ -6,14 +6,30 @@ import org.siloserver.silo.cast.SiloCastPlaybackState
 import org.siloserver.silo.cast.SiloCastQualityOption
 import org.siloserver.silo.cast.SiloCastTrack
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
+import org.siloserver.silo.linux.playback.MpvVideoEngine
 import org.siloserver.silo.linux.playback.TrackOption
 import org.siloserver.silo.linux.playback.VideoChoices
 import org.siloserver.silo.linux.playback.VideoEngine
 import org.siloserver.silo.linux.playback.VideoSizing
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
 import org.siloserver.silo.model.settings.PlaybackSpeedRange
+import org.siloserver.silo.model.settings.SubtitlePositionPreset
 
 private fun TrackOption.wire(kind: String) = SiloCastTrack(kind, id.toLong(), title, detail)
+
+// Android TV also accepts legacy fractions and percentages from older remotes.
+private fun String.remotePosition(): SubtitlePositionPreset? {
+    val raw = trim().lowercase()
+    SubtitlePositionPreset.entries.firstOrNull { it.wire == raw }?.let { return it }
+    if (raw == "lower_third" || raw == "lowerthird") return SubtitlePositionPreset.LowerThird
+    val value = raw.toDoubleOrNull()?.takeIf { it in 0.0..100.0 } ?: return null
+    val fraction = value <= 1.0
+    return when {
+        value <= (if (fraction) .33 else 33.0) -> SubtitlePositionPreset.Top
+        value <= (if (fraction) .75 else 80.0) -> SubtitlePositionPreset.LowerThird
+        else -> SubtitlePositionPreset.Bottom
+    }
+}
 
 /** Access to the active decoder is confined to the Compose UI thread. */
 internal class RemotePlayer(
@@ -40,6 +56,7 @@ internal class RemotePlayer(
     // Keep an approved phone on the new episode's clock while the decoder opens.
     // Track IDs and transport controls belong to the ready decoder only.
     private val choices = if (loading) null else VideoChoices(session, video)
+    private val mpv = if (loading) null else video as? MpvVideoEngine
 
     fun state() =
         SiloCastPlaybackState(
@@ -53,7 +70,8 @@ internal class RemotePlayer(
             qualityOptions = choices?.qualities.orEmpty().map { SiloCastQualityOption(it.id, it.name, it.bitrateLabel) },
             activeQualityId = choices?.activeQuality ?: session.request.qualityPreference, isQualitySwitching = changing(),
             videoGravity = sizing.value.wire, supportsVideoGravity = true, hdrEnabled = false, supportsHDRToggle = false,
-            supportsSubtitleDelay = choices?.canDelay == true, subtitleSyncMs = delayMs().toInt(), supportsSubtitlePosition = false,
+            supportsSubtitleDelay = choices?.canDelay == true, subtitleSyncMs = delayMs().toInt(),
+            supportsSubtitlePosition = mpv != null, subtitlePosition = mpv?.subtitlePosition?.wire,
             playbackSpeed = remote.speed, volume = remote.volume, isMuted = remote.muted,
             hasNextEpisode = nextTitle() != null, nextEpisodeTitle = nextTitle(),
         )
@@ -95,6 +113,12 @@ internal class RemotePlayer(
                     choices.subtitles.find { it.id.toLong() == id } ?: return false
                 }
                 choices.selectSubtitle(track)?.let { replan(choices.quality, it) }
+            }
+            Command.SetSubtitlePosition -> {
+                val player = mpv ?: return false
+                val position = command.value?.remotePosition() ?: return false
+                player.subtitlePosition = position
+                remote.positionOverride.value = position
             }
             Command.SetSubtitleSyncMs -> {
                 if (!choices.canDelay) return false
