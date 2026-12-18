@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check optional Home metadata and Search rows against a disposable Silo."""
+"""Check Home, Discover and Search rows against a disposable Silo."""
 import http.server
 import json
 import os
@@ -33,6 +33,14 @@ class Catalog(http.server.BaseHTTPRequestHandler):
             return dict(id="1", target_kind="item", content_id=front.movie, target_language="fr", status="pending")
         if path.endswith("/catalog/search/capabilities"):
             return dict(revision="1", state="available", provider="local", people_media_scope=True)
+        if path.endswith("/recommendations/discover"):
+            film = dict(content_id=front.movie, type="movie", title="Film", year=2024)
+            series = dict(content_id=front.series, type="series", title="Series")
+            top = dict(kind="for-you-main", type="for-you", title="For You", items=[series])
+            popular = dict(kind="popular", type="popular", title="Popular",
+                           items=[film, series] if front.reverse else [series, film])
+            genre = dict(kind="genre", type="genre", key="comedy", title="Comedy", items=[series])
+            return dict(items=[top, genre, popular] if front.reverse else [top, popular, genre])
         people = [dict(id="13", name="Claudia Green"), dict(id="14", name="Oliver Jensen")]
         if path.endswith("/catalog/people"):
             front.scopes.append(query["media_scope"][0])
@@ -63,6 +71,11 @@ class Catalog(http.server.BaseHTTPRequestHandler):
             row["items"][0]["pending_translation_language"] = "de"
             data["sections"].remove(row)
             data["sections"].insert(0, row)
+            if front.translations:
+                # The same film moves both down a row and across a column.
+                other = dict(content_id=front.series, type="series", title="Series")
+                row["items"].insert(0, other)
+                data["sections"].insert(0, dict(row, id="added", title="New", items=[other]))
         elif path.endswith("/catalog/items/" + front.movie):
             if front.translations:
                 data.pop("pending_translation_language", None)
@@ -107,8 +120,9 @@ class Catalog(http.server.BaseHTTPRequestHandler):
     do_GET = do_POST = do_HEAD = do_PATCH = do_PUT = do_DELETE = dispatch
 
 
-def exercise(root, password, headers, movie, _series):
+def exercise(root, password, headers, movie, series):
     front.movie, front.profile = movie, headers["X-Profile-Id"]
+    front.series = series
     front.reverse = False
     front.allow_people = threading.Event()
     front.scopes, front.searches = [], []
@@ -122,9 +136,15 @@ def exercise(root, password, headers, movie, _series):
     wait_log("home-loaded:")
     wait_log("requests-enabled:true")
     wait_log("home-description-translated")
-    wait_screen(1.3)
+    wait_log("home-loaded:", after=read_log().index("home-description-translated"))
+    wait_screen(.65)
     assert front.translations == 1
-    print("PASS featured description uses the current language once despite a stale Home card")
+    mark = len(read_log())
+    actions("Select")
+    wait_log("detail-loaded:type=movie:title=Film", after=mark)
+    actions("Back")
+    wait_log("back:Shell", after=mark)
+    print("PASS featured description uses the current language once and keeps focus through a Home refresh")
 
     drive.tap("LB", .5)
     wait_log("tab:Search")
@@ -177,6 +197,23 @@ def exercise(root, password, headers, movie, _series):
     wait_log("search-people:2", after=mark)
     assert len(front.searches) == count
     print("PASS media filters apply to both rows and single-character searches skip Requests")
+
+    drive.tap("LB", .35)
+    drive.tap("LB", .5)
+    wait_log("library-loaded:Watchlist:")
+    actions("Right Right Right")
+    wait_log("discover:rows=3:")
+    actions("Down Down Right")
+    for reverse in (True, False):
+        wait_screen(.6)
+        rig.shot("discover" if reverse else "reordered")
+        mark = len(read_log())
+        actions("Select")
+        wait_log("detail-loaded:type=movie:title=Film", after=mark)
+        front.reverse = reverse
+        actions("Back")
+        wait_log("discover:rows=3:", after=mark)
+    print("PASS Discover reopens the same film after both rows and titles reorder")
 
 
 if __name__ == "__main__":

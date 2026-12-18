@@ -88,6 +88,7 @@ data class LibraryFilter(
 data class ShelfLink(val page: AppRoute.Shelf, val poster: String?, val caption: String?)
 data class BookIndex(val libraryId: Int, val field: String)
 data class CalendarReturn(val calendar: CalendarViewModel, val contentId: String, val index: Int)
+internal data class SectionFocus(val sectionId: String, val key: String?, val row: Int, val column: Int)
 
 sealed interface AppRoute {
     class Links(
@@ -353,12 +354,11 @@ class SiloAppState(
     var homeViewModel by mutableStateOf<HomeViewModel?>(null)
         private set
 
-    var homeRow by mutableStateOf(0)
-    var homeCol by mutableStateOf(0)
+    internal var homeFocus by mutableStateOf<SectionFocus?>(null)
     val browseFocus = mutableStateMapOf<ShellTab, Int>()
     val browsePrefix = mutableStateMapOf<ShellTab, String>()
     val browseSection = mutableStateMapOf<ShellTab, Int>()
-    var discoverRow by mutableStateOf<String?>(null)
+    internal var discoverFocus by mutableStateOf<SectionFocus?>(null)
 
     private fun filterKey(filterId: String): String {
         val server = serverRegistry.activeEntry.value
@@ -868,12 +868,11 @@ class SiloAppState(
         homeViewModel = null
         calendarReturn?.calendar?.viewModelScope?.cancel()
         calendarReturn = null
-        homeRow = 0
-        homeCol = 0
+        homeFocus = null
         browseFocus.clear()
         browsePrefix.clear()
         browseSection.clear()
-        discoverRow = null
+        discoverFocus = null
         searchGeneration++
         searchCursor = null
         searchQuery = ""

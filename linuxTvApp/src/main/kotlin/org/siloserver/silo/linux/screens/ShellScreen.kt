@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -64,6 +63,7 @@ import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.LocalSpoilers
 import org.siloserver.silo.linux.app.LibraryFilter
 import org.siloserver.silo.linux.app.SearchArea
+import org.siloserver.silo.linux.app.SectionFocus
 import org.siloserver.silo.linux.app.SearchKind
 import org.siloserver.silo.linux.app.ShellTab
 import org.siloserver.silo.linux.app.SiloAppState
@@ -448,6 +448,30 @@ private val ResolvedSection.lastCard: Int
         else -> items.lastIndex
     }
 
+// Both server ranking and a playback update can move the selected card.
+// Keep the nearest slot as a fallback when a row or title actually disappears.
+private fun List<ResolvedSection>.select(row: Int, column: Int, home: Boolean): SectionFocus {
+    val section = this[row]
+    val last = if (home) section.lastCard else section.items.lastIndex
+    val col = column.coerceIn(0, last)
+    val key = if (section.isCollectionRow) section.collections[col].rowKey else section.items.getOrNull(col)?.contentId
+    return SectionFocus(section.id, key, row, col)
+}
+
+private fun List<ResolvedSection>.restore(saved: SectionFocus?, home: Boolean): SectionFocus? {
+    if (isEmpty()) return null
+    if (saved == null) return select(0, 0, home)
+    val row = indexOfFirst { it.id == saved.sectionId }
+    if (row < 0) return select(saved.row.coerceAtMost(lastIndex), saved.column, home)
+    val section = this[row]
+    val match = when {
+        section.isCollectionRow -> section.collections.indexOfFirst { it.rowKey == saved.key }
+        saved.key == null && home && section.offersExploreAll -> section.items.size
+        else -> section.items.indexOfFirst { it.contentId == saved.key }
+    }
+    return select(row, if (match >= 0) match else saved.column, home)
+}
+
 private fun SiloAppState.explore(section: ResolvedSection) {
     navigate(AppRoute.Shelf.Section(section.id, section.title, detailLibrary = section.libraryIdInt))
 }
@@ -478,94 +502,58 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
             else section.copy(items = section.items.filterNot { isEbookLikeLibraryType(it.type) }).cappedForRow()
         }.filter { it.hasCards }
     }
-    val rowListState = rememberLazyListState()
+    val focus = remember(sections, appState.homeFocus) { sections.restore(appState.homeFocus, home = true) }
     var menu by remember { mutableStateOf<Pair<ResolvedSection, SectionItem>?>(null) }
 
     LaunchedEffect(sections) {
-        if (sections.isNotEmpty()) {
+        if (focus != null) {
+            appState.homeFocus = focus
             appState.trace("home-loaded:rows=" + sections.size + ":items=" + sections.sumOf { it.items.size })
         }
-        if (sections.isEmpty()) {
-            appState.homeRow = 0
-            appState.homeCol = 0
-        } else {
-            appState.homeRow = appState.homeRow.coerceIn(0, sections.lastIndex)
-            appState.homeCol = appState.homeCol.coerceIn(0, sections[appState.homeRow].lastCard)
-        }
     }
-    LaunchedEffect(appState.homeRow, sections.size) {
-        if (sections.isNotEmpty()) {
-            rowListState.animateScrollToItem(appState.homeRow.coerceIn(0, sections.lastIndex))
+    fun open(row: Int, column: Int) {
+        val section = sections[row]
+        appState.homeFocus = sections.select(row, column, home = true)
+        val item = section.items.getOrNull(column)
+        when {
+            section.isCollectionRow -> appState.openCollection(section.collections[column])
+            item != null -> appState.openHomeCard(item, section.libraryIdInt)
+            section.offersExploreAll -> appState.explore(section)
         }
     }
 
     SideEffect {
         shellInput.handler = handler@{ action ->
-            if (sections.isEmpty()) {
+            if (focus == null) {
                 if (action == TvAction.Select) {
                     viewModel.loadSections()
                     return@handler true
                 }
                 return@handler false
             }
-            val rowIndex = appState.homeRow.coerceIn(0, sections.lastIndex)
-            val rowItems = sections[rowIndex].items
-            val colIndex = appState.homeCol.coerceIn(0, sections[rowIndex].lastCard)
+            val row = focus.row
+            val col = focus.column
+            val section = sections[row]
+            val item = section.items.getOrNull(col)
             when (action) {
                 TvAction.Up -> {
-                    if (rowIndex > 0) {
-                        appState.homeRow = rowIndex - 1
-                        appState.homeCol = colIndex.coerceAtMost(sections[rowIndex - 1].lastCard)
-                        true
-                    } else false
+                    if (row == 0) return@handler false
+                    appState.homeFocus = sections.select(row - 1, col, home = true)
                 }
-                TvAction.Down -> {
-                    if (rowIndex < sections.lastIndex) {
-                        appState.homeRow = rowIndex + 1
-                        appState.homeCol = colIndex.coerceAtMost(sections[rowIndex + 1].lastCard)
-                    }
-                    true
+                TvAction.Down -> if (row < sections.lastIndex) appState.homeFocus = sections.select(row + 1, col, home = true)
+                TvAction.Left -> appState.homeFocus = sections.select(row, col - 1, home = true)
+                TvAction.Right -> appState.homeFocus = sections.select(row, col + 1, home = true)
+                TvAction.Select -> open(row, col)
+                TvAction.Options -> if (item != null) {
+                    menu = section to item
+                    appState.trace("home-actions:open")
                 }
-                TvAction.Left -> {
-                    if (colIndex > 0) appState.homeCol = colIndex - 1
-                    true
+                TvAction.PlayPause -> if (item != null) {
+                    appState.openPlayer(item.contentId, section.libraryIdInt, titleHint = item.title, series = item.type == "series")
                 }
-                TvAction.Right -> {
-                    if (colIndex < sections[rowIndex].lastCard) appState.homeCol = colIndex + 1
-                    true
-                }
-                TvAction.Select -> {
-                    val section = sections[rowIndex]
-                    val item = rowItems.getOrNull(colIndex)
-                    when {
-                        section.isCollectionRow -> appState.openCollection(section.collections[colIndex])
-                        item != null -> appState.openHomeCard(item, section.libraryIdInt)
-                        section.offersExploreAll -> appState.explore(section)
-                    }
-                    true
-                }
-                TvAction.Options -> {
-                    rowItems.getOrNull(colIndex)?.let { item ->
-                        menu = sections[rowIndex] to item
-                        appState.trace("home-actions:open")
-                    }
-                    true
-                }
-                TvAction.PlayPause -> {
-                    val section = sections[rowIndex]
-                    val item = rowItems.getOrNull(colIndex)
-                    if (item != null) {
-                        appState.openPlayer(
-                            contentId = item.contentId,
-                            libraryId = section.libraryIdInt,
-                            titleHint = item.title,
-                            series = item.type == "series",
-                        )
-                    }
-                    true
-                }
-                else -> false
+                else -> return@handler false
             }
+            true
         }
     }
 
@@ -605,10 +593,10 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
                 }
             }
         }
-        else -> Column(Modifier.fillMaxSize()) {
-            val current = sections[appState.homeRow.coerceIn(0, sections.lastIndex)]
-            HomeSelection(appState, current, appState.homeCol, menu == null && LocalContentFocused.current)
-            HomeRailList(sections, appState, rowListState)
+        focus != null -> Column(Modifier.fillMaxSize()) {
+            SectionPreview(appState, sections[focus.row], focus.column, menu == null && LocalContentFocused.current,
+                options = "More", onTranslated = viewModel::refresh)
+            SectionRows(sections, focus, home = true, highlighted = menu == null, open = ::open)
         }
     }
     menu?.let { (section, item) ->
@@ -620,7 +608,15 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
 }
 
 @Composable
-private fun HomeSelection(app: SiloAppState, section: ResolvedSection, column: Int, focused: Boolean) {
+private fun SectionPreview(
+    app: SiloAppState,
+    section: ResolvedSection,
+    column: Int,
+    focused: Boolean,
+    options: String,
+    header: Boolean = false,
+    onTranslated: () -> Unit,
+) {
     val item = section.items.getOrNull(column)
     val collection = section.collections.getOrNull(column)
     val title = item?.cardTitle() ?: collection?.title ?: section.title
@@ -633,7 +629,8 @@ private fun HomeSelection(app: SiloAppState, section: ResolvedSection, column: I
             add(if (seconds < 60) "${kotlin.math.ceil(seconds).toInt()}s left"
                 else "${formatRuntime(kotlin.math.ceil(seconds / 60).toInt())} left")
         } else {
-            item?.runtime?.takeIf { it > 0 }?.let { add(formatRuntime(it)) }
+            val runtime = item?.runtime?.takeIf { it > 0 } ?: (duration / 60).toInt()
+            if (runtime > 0) add(formatRuntime(runtime))
         }
         item?.contentRating?.takeIf { it.isNotBlank() }?.let(::add)
         if (item != null && item.type != "episode") {
@@ -647,9 +644,9 @@ private fun HomeSelection(app: SiloAppState, section: ResolvedSection, column: I
     val unwatched = item != null && item.type == "episode" && EpisodeSpoilers.isUnwatched(item)
     val hideText = spoilers.hidesOverview(unwatched)
     val detail = homePreviewDetail(app, item, focused && LocalWindowInfo.current.isWindowFocused,
-        translate = section.featured && !hideText)
+        translate = section.featured && !hideText, onTranslated = onTranslated)
     val credits = remember(detail) { detail?.homeCredits().orEmpty() }
-    val logo = titleLogo((item?.logoUrl ?: detail?.logoUrl).takeIf { app.viewing.titleArt.showTitleArt }, dwellMillis = 180)
+    val logo = titleLogo((item?.logoUrl?.takeIf { it.isNotBlank() } ?: detail?.logoUrl).takeIf { app.viewing.titleArt.showTitleArt }, dwellMillis = 180)
     val backdrop = item?.seriesHeroBackdrop() ?: detail?.seriesHeroBackdrop()
         ?: item?.backdropUrl?.takeUnless { spoilers.hidesImage(unwatched, item.backdropIsEpisodeStill) }
             ?.artworkRef(item.backdropThumbhash)
@@ -662,7 +659,7 @@ private fun HomeSelection(app: SiloAppState, section: ResolvedSection, column: I
         delay(180)
         art = backdrop
     }
-    Box(Modifier.fillMaxWidth().height(192.dp)) {
+    Box(Modifier.fillMaxWidth().height(200.dp)) {
         Crossfade(art, Modifier.matchParentSize(), tween(240), label = "homeBackdrop") { image ->
             if (image != null) {
                 Box(Modifier.fillMaxSize()) {
@@ -692,7 +689,9 @@ private fun HomeSelection(app: SiloAppState, section: ResolvedSection, column: I
             if (metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.bodyMedium,
                 color = TvColors.SecondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (item != null && !hideText) {
-                val updated = detail?.takeIf { !it.overview.isNullOrBlank() && !item.pendingTranslationLanguage.isNullOrBlank() }
+                val updated = detail?.takeIf {
+                    !it.overview.isNullOrBlank() && (item.overview.isNullOrBlank() || !item.pendingTranslationLanguage.isNullOrBlank())
+                }
                 (updated?.overview ?: item.overview)?.takeIf { it.isNotBlank() }?.let {
                     Text(it.markTranslation(updated?.machineTranslatedFields ?: item.machineTranslatedFields),
                         style = MaterialTheme.typography.bodyMedium, color = TvColors.SecondaryText,
@@ -703,9 +702,10 @@ private fun HomeSelection(app: SiloAppState, section: ResolvedSection, column: I
                 color = TvColors.SecondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             PromptText(
                 when {
+                    header -> "{Down} Browse      {PlayPause} Collections      {Options} Next list"
                     item == null -> "{Select} Open"
-                    item.seriesEpisode() != null -> "{Select} Episodes      {PlayPause} Play      {Options} More"
-                    else -> "{Select} Details      {PlayPause} Play      {Options} More"
+                    item.seriesEpisode() != null -> "{Select} Episodes      {PlayPause} Play      {Options} $options"
+                    else -> "{Select} Details      {PlayPause} Play      {Options} $options"
                 },
                 style = MaterialTheme.typography.labelMedium, color = TvColors.SecondaryText,
             )
@@ -754,44 +754,47 @@ private fun HomeActions(item: SectionItem, section: ResolvedSection, vm: HomeVie
 }
 
 @Composable
-private fun HomeRailList(
+private fun SectionRows(
     sections: List<ResolvedSection>,
-    appState: SiloAppState,
-    rowListState: LazyListState,
+    focus: SectionFocus,
+    home: Boolean,
+    highlighted: Boolean,
+    open: (Int, Int) -> Unit,
 ) {
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = focus.row)
+    LaunchedEffect(focus.row) { list.animateScrollToItem(focus.row) }
     LazyColumn(
-        state = rowListState,
+        state = list,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 10.dp, bottom = 36.dp, start = 44.dp, end = 44.dp),
         verticalArrangement = Arrangement.spacedBy(26.dp),
     ) {
         itemsIndexed(sections, key = { _, section -> section.id }) { rowIndex, section ->
-            HomeRow(
-                section = section,
-                rowIndex = rowIndex,
-                appState = appState,
-            )
+            SectionRow(section, focus.column.takeIf { focus.row == rowIndex }, home, highlighted) { col ->
+                open(rowIndex, col)
+            }
         }
     }
 }
 
 @Composable
-private fun HomeRow(
+private fun SectionRow(
     section: ResolvedSection,
-    rowIndex: Int,
-    appState: SiloAppState,
+    column: Int?,
+    home: Boolean,
+    highlighted: Boolean,
+    open: (Int) -> Unit,
 ) {
-    val rowState = rememberLazyListState()
-    val focusedHere = appState.homeRow == rowIndex
+    val offset = ((column ?: 0) - 1).coerceAtLeast(0)
+    val rowState = rememberLazyListState(initialFirstVisibleItemIndex = offset)
+    val focusedHere = highlighted && LocalContentFocused.current
     val progressRow = remember(section.sectionType) {
         val type = section.sectionType.lowercase()
         type.contains("continue") || type.contains("next_up") || type.contains("progress") ||
             type.contains("resume") || type.contains("in_progress")
     }
-    LaunchedEffect(focusedHere, appState.homeCol, section.lastCard) {
-        if (focusedHere && section.hasCards) {
-            rowState.animateScrollToItem((appState.homeCol - 1).coerceAtLeast(0))
-        }
+    LaunchedEffect(column, section.lastCard) {
+        if (column != null) rowState.animateScrollToItem(offset)
     }
     Column(Modifier.fillMaxWidth()) {
         Text(
@@ -810,20 +813,15 @@ private fun HomeRow(
             if (section.isCollectionRow) {
                 itemsIndexed(section.collections, key = { _, card -> card.rowKey }) { i, card ->
                     PosterCard(card.title, card.posterUrl.artworkRef(card.posterThumbhash),
-                        LocalContentFocused.current && focusedHere && appState.homeCol == i,
-                        caption = "${card.itemCount} titles", onClick = {
-                            appState.homeRow = rowIndex
-                            appState.homeCol = i
-                            appState.openCollection(card)
-                        })
+                        focusedHere && column == i,
+                        caption = "${card.itemCount} titles", onClick = { open(i) })
                 }
                 return@LazyRow
             }
             itemsIndexed(section.items, key = { index, item -> item.contentId + "-" + index }) { colIndex, item ->
-                val focused = LocalContentFocused.current && focusedHere && appState.homeCol == colIndex
+                val focused = focusedHere && column == colIndex
                 val progress = item.progressFraction()
                 val episodeBadge = item.episodeBadge()
-                val libraryId = section.libraryIdInt
                 if (progressRow) {
                     BackdropCard(
                         title = item.cardTitle(),
@@ -834,11 +832,7 @@ private fun HomeRow(
                         progress = progress,
                         watched = item.type == "episode" && item.userState?.played == true,
                         overlays = remember(item) { OverlayDataExtractor.fromSectionItem(item) },
-                        onClick = {
-                            appState.homeRow = rowIndex
-                            appState.homeCol = colIndex
-                            appState.openHomeCard(item, libraryId)
-                        },
+                        onClick = { open(colIndex) },
                     )
                 } else {
                     PosterCard(
@@ -851,23 +845,14 @@ private fun HomeRow(
                         badge = episodeBadge,
                         status = CardWatchStatus.of(item.userState),
                         overlays = remember(item) { OverlayDataExtractor.fromSectionItem(item) },
-                        onClick = {
-                            appState.homeRow = rowIndex
-                            appState.homeCol = colIndex
-                            appState.openHomeCard(item, libraryId)
-                        },
+                        onClick = { open(colIndex) },
                     )
                 }
             }
-            if (section.offersExploreAll) item {
-                val focused = LocalContentFocused.current && focusedHere && appState.homeCol == section.items.size
-                val open = {
-                    appState.homeRow = rowIndex
-                    appState.homeCol = section.items.size
-                    appState.explore(section)
-                }
-                if (progressRow) BackdropCard("Explore all", null, focused, onClick = open)
-                else PosterCard("Explore all", null, focused, onClick = open)
+            if (home && section.offersExploreAll) item {
+                val focused = focusedHere && column == section.items.size
+                if (progressRow) BackdropCard("Explore all", null, focused, onClick = { open(section.items.size) })
+                else PosterCard("Explore all", null, focused, onClick = { open(section.items.size) })
             }
         }
     }
@@ -878,46 +863,6 @@ private fun HistoryWatchV2.caption(): String {
         Instant.parse(watchedAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("MMM d, yyyy"))
     }.getOrNull()
     return listOfNotNull(date, if (completed) "Watched" else "In progress").joinToString(" · ")
-}
-
-@Composable
-private fun DiscoverRows(
-    rows: List<ResolvedSection>,
-    row: Int,
-    col: Int,
-    focused: Boolean,
-    open: (ResolvedSection, Int) -> Unit,
-) {
-    val list = rememberLazyListState()
-    LaunchedEffect(row) { list.animateScrollToItem(row) }
-    LazyColumn(
-        state = list,
-        contentPadding = PaddingValues(start = 44.dp, end = 44.dp, bottom = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-    ) {
-        itemsIndexed(rows, key = { _, section -> section.id }) { i, section ->
-            val cards = rememberLazyListState()
-            LaunchedEffect(row, col) {
-                if (i == row) cards.animateScrollToItem((col - 1).coerceIn(0, section.items.lastIndex))
-            }
-            Column {
-                Text(section.title, modifier = Modifier.padding(start = 9.dp, bottom = 6.dp),
-                    color = TvColors.OnSurface, style = MaterialTheme.typography.headlineMedium)
-                LazyRow(state = cards, horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 11.dp)) {
-                    itemsIndexed(section.items) { j, item ->
-                        PosterCard(item.cardTitle(), item.artwork(),
-                            LocalContentFocused.current && focused && i == row && j == col,
-                            mediaType = item.type,
-                            caption = item.caption(), progress = item.progressFraction(), badge = item.episodeBadge(),
-                            status = CardWatchStatus.of(item.userState),
-                            overlays = remember(item) { OverlayDataExtractor.fromSectionItem(item) },
-                            onClick = { open(section, j) })
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -978,10 +923,9 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
     val rows = remember(feed?.sections) {
         feed?.sections.orEmpty().map { row ->
             row.copy(items = row.items.filterNot { isEbookLikeLibraryType(it.type) })
-        }.filter { it.items.isNotEmpty() }
+        }.filter { !it.isCollectionRow && it.items.isNotEmpty() }
     }
-    val rowIndex = rows.indexOfFirst { it.id == appState.discoverRow }.coerceAtLeast(0)
-    val current = rows.getOrNull(rowIndex)
+    val recommendation = remember(rows, appState.discoverFocus) { rows.restore(appState.discoverFocus, home = false) }
     var header by remember(tab) { mutableStateOf(personal && tab !in appState.browseFocus) }
     var reload by remember(tab) { mutableStateOf(0) }
     var loading by remember(tab, section, prefix) { mutableStateOf(true) }
@@ -1018,7 +962,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
         if (index !in sections.indices || section == index) return
         appState.browsePrefix.remove(tab)
         appState.browseSection[tab] = index
-        if (personal) appState.discoverRow = null
+        if (personal) appState.discoverFocus = null
         setFocus(0)
     }
 
@@ -1027,7 +971,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
         loading = feed.isLoading
         if (loading) return@LaunchedEffect
         error = feed.error?.toDisplayString()
-        setFocus(focusNow().coerceIn(0, current?.items?.lastIndex ?: 0))
+        if (recommendation != null) appState.discoverFocus = recommendation
         appState.trace("discover:rows=${rows.size}:items=${rows.sumOf { it.items.size }}:ok=${error == null}")
     }
     LaunchedEffect(tab, library?.id, section, filter, prefix, appState.librariesLoading, reload) {
@@ -1066,7 +1010,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
         } else error = page.displayError("Couldn't load more titles.")
     }
 
-    val empty = current == null && items.isEmpty()
+    val empty = recommendation == null && items.isEmpty()
     fun retry() {
         if (discovery == null) reload++ else discovery.loadRecommendations()
     }
@@ -1117,20 +1061,16 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                 letter = selectedLetter
                 return@handler true
             }
-            if (current != null) {
-                val col = focusNow().coerceIn(0, current.items.lastIndex)
-                val card = current.items[col]
+            if (recommendation != null) {
+                val row = recommendation.row
+                val col = recommendation.column
+                val card = rows[row].items[col]
                 when (action) {
-                    TvAction.Left -> setFocus((col - 1).coerceAtLeast(0))
-                    TvAction.Right -> setFocus((col + 1).coerceAtMost(current.items.lastIndex))
-                    TvAction.Up, TvAction.Down -> {
-                        val next = rowIndex + if (action == TvAction.Up) -1 else 1
-                        if (next < 0) header = true
-                        rows.getOrNull(next)?.let { row ->
-                            appState.discoverRow = row.id
-                            setFocus(col.coerceAtMost(row.items.lastIndex))
-                        }
-                    }
+                    TvAction.Left -> appState.discoverFocus = rows.select(row, col - 1, home = false)
+                    TvAction.Right -> appState.discoverFocus = rows.select(row, col + 1, home = false)
+                    TvAction.Up -> if (row == 0) header = true
+                        else appState.discoverFocus = rows.select(row - 1, col, home = false)
+                    TvAction.Down -> if (row < rows.lastIndex) appState.discoverFocus = rows.select(row + 1, col, home = false)
                     TvAction.Select -> appState.openHomeCard(card, null)
                     TvAction.PlayPause -> appState.openPlayer(card.contentId, null, titleHint = card.title, series = card.type == "series")
                     else -> return@handler false
@@ -1188,16 +1128,20 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
             val label = if (personal) "$hint    ·    {Options} Sort and filter" else "{Options} Filters and sections"
             PromptText("$label     ·     $info", color = TvColors.SecondaryText,
                 modifier = Modifier.padding(start = 54.dp, bottom = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        } else if (personal) {
+        } else if (personal && recommendation == null) {
             PromptText("$hint    ·    {Options} Next list", color = TvColors.SecondaryText, modifier = Modifier.padding(start = 54.dp, bottom = 8.dp))
         }
         if (alphabetical) AlphabetRow(selectedLetter, letter, ::chooseLetter)
         when {
             loading -> LoadingView("Loading $title…")
-            current != null -> DiscoverRows(rows, rowIndex, focusNow(), !header) { row, col ->
-                appState.discoverRow = row.id
-                setFocus(col)
-                appState.openHomeCard(row.items[col], null)
+            recommendation != null -> {
+                SectionPreview(appState, rows[recommendation.row], recommendation.column, !header && LocalContentFocused.current,
+                    options = "Next list", header = header, onTranslated = { discovery?.refresh() })
+                SectionRows(rows, recommendation, home = false, highlighted = !header) { row, col ->
+                    header = false
+                    appState.discoverFocus = rows.select(row, col, home = false)
+                    appState.openHomeCard(rows[row].items[col], null)
+                }
             }
             empty -> when {
                 error != null -> EmptyView(MediaGlyph.Stack, "Couldn’t load $title", "$error    ·    {Select} Retry")

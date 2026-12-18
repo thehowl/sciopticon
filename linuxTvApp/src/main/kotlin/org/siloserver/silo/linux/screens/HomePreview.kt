@@ -28,12 +28,13 @@ internal fun homePreviewDetail(
     item: SectionItem?,
     focused: Boolean,
     translate: Boolean,
+    onTranslated: () -> Unit,
 ): ItemDetail? {
     val id = item?.contentId
     val status by app.translationFeature.status.collectAsState()
     val automatic = translate && status.onView == MetadataAiOnView.Auto && !item?.pendingTranslationLanguage.isNullOrBlank()
     val controller = remember(app.activeProfile?.id) { DescriptionTranslationController(app.translations) { delay(it) } }
-    var detail by remember(id) { mutableStateOf<ItemDetail?>(null) }
+    var detail by remember(controller, id) { mutableStateOf<ItemDetail?>(null) }
     LaunchedEffect(controller, id, focused, automatic) {
         if (!focused || id.isNullOrBlank()) return@LaunchedEffect
         if (!automatic) {
@@ -59,7 +60,7 @@ internal fun homePreviewDetail(
             if (update == null) target else update.pendingTranslationLanguage?.takeIf { it.isNotBlank() }
         }, {
             app.trace("home-description-translated")
-            app.homeViewModel?.refresh()
+            onTranslated()
         })
     }
     return detail

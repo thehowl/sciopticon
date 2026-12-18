@@ -140,7 +140,7 @@ manual and automatic Up Next within and across seasons, Continue Watching,
 episode watched badges and actions, half-star ratings, Settings and
 session restore. It also checks the window size, file permissions, player
 state, per-session stop acknowledgements and color-bar pixels, then navigates
-the library tabs with L1/R1, opens Home actions with Y, checks Watchlist and Favorites through For You, changes
+the library tabs, opens Home actions, checks Watchlist and Favorites through For You, changes
 the calendar week and filter, and exits using the controller. Screenshots
 go in `rig/screenshots/`; logs from the two launches go in
 `rig/logs/app-first-run.log` and `rig/logs/app.log`. Only run one suite at
@@ -183,7 +183,9 @@ and generated media are discarded when the test ends.
 The search suite uses a disposable Silo with synthetic translation and
 Requests responses. It delays people results while checking titles, reverses
 both result rows on return from detail, checks the active media filter and
-verifies that one-character searches never reach Requests.
+verifies that one-character searches never reach Requests. It also moves
+the selected film to a different position in both Home and Discover,
+then verifies that selecting it still opens that film.
 
 The buffering suite creates its own server. A loopback proxy throttles a
 generated video after startup. The test checks the measured throughput, the
