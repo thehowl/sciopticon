@@ -86,6 +86,7 @@ import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvTextEntry
 import org.siloserver.silo.linux.ui.TvOption
+import org.siloserver.silo.linux.ui.TvCardShape
 import org.siloserver.silo.linux.ui.TvPanelShape
 import org.siloserver.silo.linux.ui.TvPillButton
 import org.siloserver.silo.linux.ui.artworkRef
@@ -657,18 +658,25 @@ private fun SectionPreview(
     val detail = preview.detail
     val credits = remember(detail) { detail?.homeCredits().orEmpty() }
     val logo = preview.logo
+    val book = isAudiobookItemType(item?.type)
     val backdrop = item?.seriesHeroBackdrop() ?: detail?.seriesHeroBackdrop()
         ?: item?.backdropUrl?.takeUnless { spoilers.hidesImage(unwatched, item.backdropIsEpisodeStill) }
             ?.artworkRef(item.backdropThumbhash)
         ?: detail?.backdropUrl?.takeUnless { spoilers.hidesImage(unwatched, detail.backdropIsEpisodeStill) }
             ?.artworkRef(detail.backdropThumbhash)
         ?: collection?.backdropUrl.artworkRef(collection?.backdropThumbhash)
-    val cover = if (backdrop == null) item?.artwork() ?: collection?.posterUrl.artworkRef(collection?.posterThumbhash) else null
-    var art by remember { mutableStateOf(backdrop) }
+    // A cover is sometimes returned as both poster and backdrop. Cropping
+    // it into the wide backdrop slot cuts off the title and author.
+    val bookCover = if (book) detail?.posterUrl.artworkRef(detail?.posterThumbhash) else null
+    val landscape = backdrop?.takeUnless { book && (it.url == bookCover?.url || it.url == item?.posterUrl) }
+    val cover = if (landscape == null) {
+        bookCover ?: item?.artwork() ?: collection?.posterUrl.artworkRef(collection?.posterThumbhash)
+    } else null
+    var art by remember { mutableStateOf(landscape) }
     // Skip artwork requests for titles passed over while holding the stick.
-    LaunchedEffect(backdrop) {
+    LaunchedEffect(landscape) {
         delay(180)
-        art = backdrop
+        art = landscape
     }
     Box(Modifier.fillMaxWidth().height(248.dp)) {
         Crossfade(art, Modifier.matchParentSize(), tween(240), label = "homeBackdrop") { image ->
@@ -685,12 +693,13 @@ private fun SectionPreview(
             }
         }
         if (cover != null && art == null) {
-            val width = if (isAudiobookItemType(item?.type)) 174.dp else 116.dp
+            val width = if (book) 212.dp else 141.dp
             RemoteImage(cover.url, Modifier.align(Alignment.CenterEnd).padding(end = 76.dp)
-                .height(174.dp).width(width).clip(TvPanelShape), thumbhash = cover.thumbhash)
+                .size(width, 212.dp).clip(TvCardShape).border(1.dp, Color.White.copy(.14f), TvCardShape),
+                contentScale = ContentScale.Fit, thumbhash = cover.thumbhash)
         }
         Column(
-            Modifier.align(Alignment.CenterStart).padding(start = 52.dp).width(780.dp),
+            Modifier.align(Alignment.CenterStart).padding(start = 52.dp, end = if (cover != null) 308.dp else 0.dp).width(780.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Box(Modifier.height(102.dp), contentAlignment = Alignment.CenterStart) {

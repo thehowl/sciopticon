@@ -50,6 +50,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -229,6 +230,7 @@ fun PosterCard(
     mediaType: String? = null,
     onClick: () -> Unit = {},
 ) {
+    val book = isAudiobookItemType(mediaType)
     val scale by animateFloatAsState(if (focused) 1.065f else 1f, label = "posterScale")
     Column(
         modifier = modifier
@@ -243,7 +245,7 @@ fun PosterCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(if (isAudiobookItemType(mediaType)) 1f else 2f / 3f)
+                .aspectRatio(if (book) 1f else 2f / 3f)
                 .clip(TvCardShape)
                 .background(TvColors.SurfaceElevated)
                 .border(
@@ -255,11 +257,12 @@ fun PosterCard(
             RemoteImage(
                 url = image?.url,
                 thumbhash = image?.thumbhash,
-                modifier = Modifier.fillMaxSize(),
+                contentScale = if (book) ContentScale.Fit else ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().padding(if (book) 3.dp else 0.dp),
             ) {
                 MissingArtwork(fallbackLabel, when {
                     isTvItemType(mediaType) -> MediaGlyph.Tv
-                    isAudiobookItemType(mediaType) -> MediaGlyph.Headphones
+                    book -> MediaGlyph.Headphones
                     mediaType == "movie" -> MediaGlyph.Film
                     else -> MediaGlyph.Stack
                 })
