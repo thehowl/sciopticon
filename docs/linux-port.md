@@ -143,6 +143,8 @@ Added desktop platform actuals/sources:
     the shared profile inbox, read cutoff and preferences. Connection speed
     runs a cancellable single-stream test on the advertised playback path.
     It times data with the shared speed meter and reports a manual reading.
+    The shared connection repository supplies the last test, playback sample,
+    Auto budget and learned limit, with confirmation before resetting the limit.
 - **Detail**
   - Hero/full-bleed artwork fallback, metadata line, overview, Play /
     Resume / Start Over actions.

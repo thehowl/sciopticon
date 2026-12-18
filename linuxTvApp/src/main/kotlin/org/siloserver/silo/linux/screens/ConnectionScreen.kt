@@ -24,38 +24,77 @@ import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.playback.CONNECTION_SPEED_V1_FEATURE
+import org.siloserver.silo.model.playback.formatPlaybackQualityBitrate
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.apiv2.BandwidthProbeResponseV2
 import org.siloserver.silo.network.apiv2.PlaybackBandwidthProbeResultV2
 import org.siloserver.silo.network.isSameHttpOrigin
+import org.siloserver.silo.repository.PlaybackConnectionRepository
+import org.siloserver.silo.repository.PlaybackConnectionSettings
+
+private enum class ConnectionAction { Refresh, Test, Reset }
 
 @Composable
 internal fun ConnectionScreen(app: SiloAppState) {
-    var run by remember { mutableStateOf(0) }
-    var running by remember { mutableStateOf(false) }
+    val repository = remember { PlaybackConnectionRepository(app.playbackApi, app.tokenManager) }
+    var status by remember { mutableStateOf<PlaybackConnectionSettings?>(null) }
+    var action by remember { mutableStateOf<ConnectionAction?>(ConnectionAction.Refresh) }
+    var confirm by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(run) {
-        if (run == 0) return@LaunchedEffect
-        running = true
-        result = try {
-            withContext(Dispatchers.IO) { measure(app) }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            "The speed test failed. Check your connection."
+    LaunchedEffect(action) {
+        val operation = action ?: return@LaunchedEffect
+        result = when (operation) {
+            ConnectionAction.Refresh -> null
+            ConnectionAction.Test -> try {
+                withContext(Dispatchers.IO) { measure(app) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                "The speed test failed. Check your connection."
+            }
+            ConnectionAction.Reset -> {
+                val reset = repository.resetLearnedLimit()
+                if (reset is ApiResult.Success) "Learned limit cleared." else reset.displayError("Couldn't clear the limit.")
+            }
         }
-        running = false
+        status = repository.settingsState()
+        action = null
+        app.trace("connection-settings:speed=${status?.connectionSpeed}:limit=${status?.connection?.learnedLimit != null}")
     }
-    if (running) {
+    if (action != null) {
         RegisterTvInput { if (it == TvAction.Back) app.back() }
-        LoadingView("Measuring connection speed…    {Back} Cancel")
-    } else {
-        val hint = result ?: "Downloads up to 1 GB from your server. Saves the result for automatic playback quality."
-        TvOptionList("Connection speed", listOf(
-            TvOption(if (result == null) "Test speed" else "Test again") { run++ },
-            TvOption("Back") { app.back() },
-        ), { app.back() }, hint)
+        LoadingView(if (action == ConnectionAction.Test) "Measuring connection speed…    {Back} Cancel" else "Checking connection…")
+        return
     }
+    if (confirm) {
+        TvOptionList("Clear learned limit?", listOf(
+            TvOption("Cancel") { confirm = false },
+            TvOption("Clear limit") { confirm = false; action = ConnectionAction.Reset },
+        ), { confirm = false }, "Silo will relearn the speed of this connection. Your saved bitrate preference stays the same.")
+        return
+    }
+    val connection = status?.connection
+    val canTest = status?.connectionSpeed == true
+    val hint = buildList {
+        if (status == null) add("Couldn’t load connection details.")
+        else if (!canTest && connection == null) add("This server doesn’t support connection testing.")
+        connection?.probe?.let {
+            val prefix = if (it.lowerBound) "at least " else ""
+            add("Last test: $prefix${formatPlaybackQualityBitrate(it.kbps) ?: "Unknown"}")
+        }
+        connection?.playbackSample?.let { add("Playback sample: ${formatPlaybackQualityBitrate(it.kbps) ?: "Unknown"}") }
+        connection?.autoBudgetKbps?.let { add("Auto quality: ${formatPlaybackQualityBitrate(it) ?: "Unknown"}") }
+        connection?.learnedLimit?.let { add("Learned limit: ${formatPlaybackQualityBitrate(it.kbps) ?: "Unknown"}") }
+        result?.let { add(it) }
+        if (isEmpty()) add("Test the connection to your server to help Silo choose video quality.")
+    }.joinToString("\n")
+    val options = buildList {
+        if (canTest) add(TvOption("Test speed    ·    Up to 1 GB") { action = ConnectionAction.Test })
+        if (connection?.learnedLimit != null) add(TvOption("Clear learned limit") { confirm = true })
+        add(TvOption("Refresh") { action = ConnectionAction.Refresh })
+        add(TvOption("Back") { app.back() })
+    }
+    TvOptionList("Connection speed", options, { app.back() }, hint)
 }
 
 private suspend fun measure(app: SiloAppState): String {

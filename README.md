@@ -200,9 +200,10 @@ shortcut. Open **Up Next** to see the next pick, ask Silo for another one
 or stop shuffling. A collection with just one playable item ends after it.
 
 **Settings → Notifications** opens your profile's inbox and notification
-preferences. **Settings → Connection speed** runs a manual test of your
-media connection. It can transfer up to 1 GB and reports the measurement
-to the server for automatic playback quality. Press B to cancel.
+preferences. **Settings → Connection speed** shows the last test, playback
+sample and bitrate Silo uses for automatic quality when available. Run a
+test to update it (up to 1 GB), or clear a limit Silo learned from earlier
+playback. Clearing a learned limit preserves your own bitrate setting.
 
 When your server and profile allow Requests, press X in Search or open
 **Requests** in the profile menu. Use Left and Right on the header to
