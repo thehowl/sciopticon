@@ -770,8 +770,13 @@ private fun SectionRows(
         verticalArrangement = Arrangement.spacedBy(26.dp),
     ) {
         itemsIndexed(sections, key = { _, section -> section.id }) { rowIndex, section ->
-            SectionRow(section, focus.column.takeIf { focus.row == rowIndex }, home, highlighted) { col ->
-                open(rowIndex, col)
+            // Let the last row align under the preview just like every other row.
+            val fill = Modifier.fillParentMaxHeight()
+            Box {
+                if (rowIndex == sections.lastIndex) Spacer(fill)
+                SectionRow(section, focus.column.takeIf { focus.row == rowIndex }, home, highlighted) { col ->
+                    open(rowIndex, col)
+                }
             }
         }
     }
@@ -860,7 +865,9 @@ private fun SectionRow(
 
 private fun HistoryWatchV2.caption(): String {
     val date = runCatching {
-        Instant.parse(watchedAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("MMM d, yyyy"))
+        val local = Instant.parse(watchedAt).atZone(ZoneId.systemDefault())
+        val pattern = if (local.year == java.time.Year.now().value) "MMM d" else "MMM d, yyyy"
+        local.format(DateTimeFormatter.ofPattern(pattern))
     }.getOrNull()
     return listOfNotNull(date, if (completed) "Watched" else "In progress").joinToString(" · ")
 }
@@ -951,7 +958,25 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
         )
     }
     fun focusNow() = appState.browseFocus[tab] ?: 0
-    fun setFocus(index: Int) { appState.browseFocus[tab] = index }
+    fun setFocus(index: Int) {
+        appState.browseReturn.remove(tab)
+        appState.browseFocus[tab] = index
+    }
+    fun restoreFocus() {
+        val match = appState.browseReturn[tab]?.let { id -> items.indexOfFirst { it.contentId == id } } ?: -1
+        when {
+            items.isEmpty() -> appState.browseReturn.remove(tab)
+            match >= 0 -> setFocus(match)
+            continuation == null && historyCursor == null -> setFocus(focusNow().coerceAtMost(items.lastIndex.coerceAtLeast(0)))
+            focusNow() < items.size - 12 -> appState.browseReturn.remove(tab)
+        }
+    }
+    fun open(index: Int, play: Boolean) {
+        val item = items[index]
+        appState.browseFocus[tab] = index
+        appState.browseReturn[tab] = item.contentId
+        appState.openCard(item, library?.id, play)
+    }
     fun chooseLetter(index: Int) {
         if (index == 0) appState.browsePrefix.remove(tab) else appState.browsePrefix[tab] = alphabet[index]
         setFocus(0)
@@ -992,21 +1017,22 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
             is ApiResult.Success -> {
                 items = result.data.items.filterNot { isEbookLikeLibraryType(it.type) }
                 continuation = result.data.continuation
-                if (items.isNotEmpty() && continuation == null && historyCursor == null) setFocus(focusNow().coerceIn(0, items.lastIndex))
+                restoreFocus()
                 appState.trace("library-loaded:$title:count=${items.size}:sort=${filter.sort.name}:prefix=${prefix ?: "all"}:type=${type ?: "all"}")
             }
             else -> error = result.displayError("Couldn't load $title.")
         }
     }
 
-    val loadMore = !loading && focusNow() >= items.size - 12
+    val loadMore = !loading && error == null && focusNow() >= items.size - 12
     LaunchedEffect(tab, section, filter, prefix, continuation, historyCursor, loadMore) {
         if (!loadMore || (continuation == null && historyCursor == null)) return@LaunchedEffect
         val page = load()
         if (page is ApiResult.Success) {
             items = (items + page.data.items.filterNot { isEbookLikeLibraryType(it.type) }).distinctBy { it.contentId }
             continuation = page.data.continuation
-            if (continuation == null && historyCursor == null) setFocus(focusNow().coerceAtMost(items.lastIndex.coerceAtLeast(0)))
+            restoreFocus()
+            appState.trace("library-page:$title:count=${items.size}")
         } else error = page.displayError("Couldn't load more titles.")
     }
 
@@ -1089,7 +1115,6 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                 return@handler false
             }
             val index = focusNow().coerceIn(0, items.lastIndex)
-            val item = items[index]
             when (action) {
                 TvAction.Left -> if (index % columns > 0) setFocus(index - 1)
                 TvAction.Right -> if (index < items.lastIndex && index % columns < columns - 1) setFocus(index + 1)
@@ -1098,8 +1123,13 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                     sections.size > 1 -> header = true
                     else -> return@handler false
                 }
-                TvAction.Down -> if (index / columns < items.lastIndex / columns) setFocus((index + columns).coerceAtMost(items.lastIndex))
-                TvAction.Select, TvAction.PlayPause -> appState.openCard(item, library?.id, action == TvAction.PlayPause)
+                TvAction.Down -> if (index / columns < items.lastIndex / columns) {
+                    setFocus((index + columns).coerceAtMost(items.lastIndex))
+                } else if (error != null) {
+                    // Clearing the error re-enables paging with the same cursor.
+                    error = null
+                }
+                TvAction.Select, TvAction.PlayPause -> open(index, action == TvAction.PlayPause)
                 else -> return@handler false
             }
             true
@@ -1159,14 +1189,14 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                 else -> EmptyView(MediaGlyph.Stack, "No titles here yet", "Try another library or switch profiles.")
             }
             else -> {
-                error?.let { Text(it, color = TvColors.Error, modifier = Modifier.padding(horizontal = 48.dp)) }
-                CatalogGrid(items, focusNow(), LocalContentFocused.current && !header && letter == null, caption = { item ->
+                error?.let {
+                    PromptText("$it    ·    {Down} Retry from the last row", color = TvColors.Error,
+                        modifier = Modifier.padding(horizontal = 48.dp))
+                }
+                CatalogGrid(items, focusNow().coerceAtMost(items.lastIndex), LocalContentFocused.current && !header && letter == null, caption = { item ->
                     watches[item.contentId]?.let { listOfNotNull(item.episodeBadge(), it.caption()).joinToString(" · ") }
                         ?: item.caption()
-                }) { index ->
-                    setFocus(index)
-                    appState.openCard(items[index], library?.id)
-                }
+                }) { index -> open(index, play = false) }
             }
         }
     }

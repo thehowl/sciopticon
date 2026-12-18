@@ -109,6 +109,7 @@ sealed interface AppRoute {
     }
     sealed class Shelf(val title: String, val libraryId: Int?) : AppRoute {
         var focus by mutableStateOf(0)
+        var returnContentId: String? = null
         class Section(
             val id: String, title: String, library: Int? = null, val detailLibrary: Int? = library,
             val mediaScope: String? = null,
@@ -363,6 +364,7 @@ class SiloAppState(
 
     internal var homeFocus by mutableStateOf<SectionFocus?>(null)
     val browseFocus = mutableStateMapOf<ShellTab, Int>()
+    val browseReturn = mutableMapOf<ShellTab, String>()
     val browsePrefix = mutableStateMapOf<ShellTab, String>()
     val browseSection = mutableStateMapOf<ShellTab, Int>()
     internal var discoverFocus by mutableStateOf<SectionFocus?>(null)
@@ -888,6 +890,7 @@ class SiloAppState(
         homeFocus = null
         sessionFilters.clear()
         browseFocus.clear()
+        browseReturn.clear()
         browsePrefix.clear()
         browseSection.clear()
         discoverFocus = null

@@ -125,6 +125,12 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     val library = if (page is Shelf.Section) page.detailLibrary else page.libraryId
     val needsPage = page.focus >= items.size - 12
     val index = page.focus.coerceIn(0, items.lastIndex.coerceAtLeast(0))
+    LaunchedEffect(items) {
+        val id = page.returnContentId ?: return@LaunchedEffect
+        val match = items.indexOfFirst { it.contentId == id }
+        if (match >= 0) page.focus = match
+        if (page.focus in items.indices) page.returnContentId = null
+    }
     LaunchedEffect(page, mediaType, attempt, needsPage, cursor, sectionState) {
         if (sectionState != null) {
             loading = sectionState.isLoading
@@ -202,6 +208,7 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
         val item = items.getOrNull(i) ?: return
         if (page is Shelf.BoxSet) page.playFocused = false
         page.focus = i
+        page.returnContentId = item.contentId
         app.openCard(item, library, play)
     }
     RegisterTvInput { action ->
