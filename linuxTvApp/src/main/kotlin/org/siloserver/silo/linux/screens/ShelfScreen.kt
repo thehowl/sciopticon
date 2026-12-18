@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.siloserver.silo.catalog.filter.CatalogFilterQueryBuilder
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.AppRoute.Shelf
 import org.siloserver.silo.linux.app.LocalCards
@@ -57,7 +58,6 @@ import org.siloserver.silo.model.catalog.personWorksFiltersForTv
 import org.siloserver.silo.model.navigation.isAudiobookLikeLibraryType
 import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.section.SectionCollectionCard
-import org.siloserver.silo.model.shuffle.ShuffleScopeKind
 import org.siloserver.silo.model.settings.CardPosterSize
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.apiv2.CatalogContinuationV2
@@ -100,10 +100,6 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     var cursor by remember { mutableStateOf<CatalogContinuationV2?>(null) }
     var attempt by remember { mutableStateOf(0) }
     val library = if (page is Shelf.Section) page.detailLibrary else page.libraryId
-    val shuffle = rememberShuffle(app)
-    val kind = if (page is Shelf.Collection && page.personal) ShuffleScopeKind.USER_COLLECTION
-        else ShuffleScopeKind.LIBRARY_COLLECTION
-    val canShuffle = page is Shelf.Collection && items.isNotEmpty() && shuffle.supports(kind)
     val needsPage = page.focus >= items.size - 12
     val index = page.focus.coerceIn(0, items.lastIndex.coerceAtLeast(0))
     LaunchedEffect(page, mediaType, attempt, needsPage, cursor) {
@@ -121,7 +117,9 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
             }
             is Shelf.Collection -> app.sectionRepository.getLibraryCollectionItems(
                 page.id, cursor, libraryId = page.libraryId,
-                source = if (page.personal) "user_collection" else "library_collection",
+                source = page.source, sort = page.filter.sort.field, order = page.filter.sort.order,
+                queryGroups = CatalogFilterQueryBuilder.buildGroups(page.filter.facets),
+                match = page.filter.facets.takeIf { it.hasActiveFilters }?.let(CatalogFilterQueryBuilder::matchParam),
             )
             is Shelf.Person -> {
                 if (person == null && cursor == null) {
@@ -169,9 +167,10 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     RegisterTvInput { action ->
         when {
             action == TvAction.Back -> app.back()
-            shuffle.starting -> Unit
-            action == TvAction.Options && canShuffle && page is Shelf.Collection && error == null ->
-                shuffle.play(kind, page.id, page.libraryId)
+            action == TvAction.Options && page is Shelf.Collection && (error == null || items.isEmpty()) -> {
+                val owner = app.libraries.firstOrNull { it.id == page.libraryId }
+                app.navigate(AppRoute.LibraryOptions(page.title, owner, page))
+            }
             error != null && (action == TvAction.Options || (action == TvAction.Select && items.isEmpty())) -> {
                 loading = items.isEmpty()
                 error = null
@@ -196,16 +195,24 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
             Text(it, color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp),
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
-        error?.let { PromptText("$it   ·   {Options} Retry", color = TvColors.Error, modifier = Modifier.padding(horizontal = 54.dp)) }
-        if (canShuffle && error == null) {
-            PromptText(if (shuffle.starting) "Starting shuffle…" else "{Options} Shuffle collection",
+        if (page !is Shelf.Collection || items.isNotEmpty()) error?.let {
+            PromptText("$it   ·   {Options} Retry", color = TvColors.Error, modifier = Modifier.padding(horizontal = 54.dp))
+        }
+        if (page is Shelf.Collection && (error == null || items.isEmpty())) {
+            val count = page.filter.facets.activeFacetCount
+            val summary = if (count > 0) "    ·    $count active" else ""
+            PromptText("{Options} Collection options    ·    ${page.filter.sort.label}$summary",
                 color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp))
-            shuffle.error?.let { Text(it, color = TvColors.Error, modifier = Modifier.padding(horizontal = 54.dp)) }
         }
         when {
             loading -> LoadingView()
             items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                PromptText(if (error == null) "No titles here yet." else "{Select} Retry", color = TvColors.SecondaryText)
+                val hint = when {
+                    error != null -> "$error   ·   {Select} Retry"
+                    page is Shelf.Collection && page.filter.facets.hasActiveFilters -> "No matching titles.    {Options} Change filters"
+                    else -> "No titles here yet."
+                }
+                PromptText(hint, color = TvColors.SecondaryText)
             }
             else -> CatalogGrid(items, index, true) { select(it) }
         }

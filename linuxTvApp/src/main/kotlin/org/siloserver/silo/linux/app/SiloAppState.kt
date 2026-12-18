@@ -84,8 +84,8 @@ sealed interface AppRoute {
     ) : AppRoute {
         var focus by mutableStateOf(0)
     }
-    class LibraryOptions(val title: String, val library: UserLibrary?) : AppRoute {
-        val source = if (library == null) title.lowercase() else null
+    class LibraryOptions(val title: String, val library: UserLibrary?, val collection: Shelf.Collection? = null) : AppRoute {
+        val source = collection?.source ?: if (library == null) title.lowercase() else null
         val filterId = library?.id?.toString() ?: requireNotNull(source)
         var focus by mutableStateOf(0)
     }
@@ -95,7 +95,10 @@ sealed interface AppRoute {
     sealed class Shelf(val title: String, val libraryId: Int?) : AppRoute {
         var focus by mutableStateOf(0)
         class Section(val id: String, title: String, library: Int? = null, val detailLibrary: Int? = library) : Shelf(title, library)
-        class Collection(val id: String, title: String, library: Int?, val personal: Boolean) : Shelf(title, library)
+        class Collection(val id: String, title: String, library: Int?, val personal: Boolean) : Shelf(title, library) {
+            val source = if (personal) "user_collection" else "library_collection"
+            var filter = LibraryFilter()
+        }
         class BoxSet(val id: String, title: String, val library: String) : Shelf(title, library.toIntOrNull())
         class Person(val id: Long, name: String) : Shelf(name, null) {
             var mediaType by mutableStateOf<String?>(null)

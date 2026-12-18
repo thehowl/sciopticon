@@ -37,7 +37,9 @@ import org.siloserver.silo.network.ApiResult
 @Composable
 internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     val library = route.library
-    var filter by remember { mutableStateOf(app.libraryFilter(route.filterId)) }
+    val collection = route.collection
+    val audio = isAudiobookLikeLibraryType(library?.type)
+    var filter by remember { mutableStateOf(collection?.filter ?: app.libraryFilter(route.filterId)) }
     var facets by remember { mutableStateOf(CatalogFiltersResponse()) }
     var sections by remember { mutableStateOf(emptyList<ResolvedSection>()) }
     var collections by remember { mutableStateOf(emptyList<LibraryCollection>()) }
@@ -45,9 +47,13 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     var retry by remember { mutableStateOf(0) }
     LaunchedEffect(route, retry) {
         error = null
-        val filters = app.catalogRepository.getFilters(library?.id, includeTechnical = app.selectedTab != ShellTab.Audio,
-            source = route.source)
+        val filters = app.catalogRepository.getFilters(library?.id.takeIf { collection == null }, includeTechnical = !audio,
+            source = route.source, collectionId = collection?.id)
         if (filters is ApiResult.Success) facets = filters.data else error = filters.displayError()
+        if (collection != null) {
+            app.trace("collection-options:${collection.source}:ok=${error == null}")
+            return@LaunchedEffect
+        }
         if (library == null) {
             app.trace("personal-filters:${route.source}:ok=${error == null}")
             return@LaunchedEffect
@@ -70,7 +76,7 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     val relevance = if (library == null) CatalogSortRelevance.Any else CatalogSortRelevance.forLibrary(library.type, scope)
     LaunchedEffect(route) { app.ratingSources.refresh() }
     val sources by app.ratingSources.shown.collectAsState()
-    val sorts = CatalogSortField.options(relevance, library != null, sources, filter.sort.key)
+    val sorts = CatalogSortField.options(relevance, route.source == null, sources, filter.sort.key)
     var sorting by remember { mutableStateOf(false) }
     if (sorting) {
         val entries = listOf(LibrarySort.Default) + sorts.map { LibrarySort(it) }
@@ -92,13 +98,19 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         return
     }
     if (editing) {
-        val type = if (app.selectedTab == ShellTab.Audio) BrowseFacetMediaType.Audiobook else BrowseFacetMediaType.Video
+        val type = if (audio) BrowseFacetMediaType.Audiobook else BrowseFacetMediaType.Video
         LibraryFacets(type, facets, filter.facets, { filter = filter.copy(facets = it) }) { editing = false }
         return
     }
     val shuffle = rememberShuffle(app)
-    val canShuffle = library != null && isShuffleLibraryType(library.type) && shuffle.supports(ShuffleScopeKind.LIBRARY)
-    val bookIndexes = if (isAudiobookLikeLibraryType(library?.type))
+    val kind = when (collection?.personal) {
+        true -> ShuffleScopeKind.USER_COLLECTION
+        false -> ShuffleScopeKind.LIBRARY_COLLECTION
+        null -> ShuffleScopeKind.LIBRARY
+    }
+    val shuffleId = collection?.id ?: library?.takeIf { isShuffleLibraryType(it.type) }?.id?.toString()
+    val canShuffle = shuffleId != null && shuffle.supports(kind)
+    val bookIndexes = if (audio && collection == null)
         listOf("Authors" to "author", "Book series" to "series", "Narrators" to "narrator") else emptyList()
     val labels = buildList {
         add("Sort    ·    ${filter.sort.label}")
@@ -108,7 +120,7 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         add("Show results")
         add("Reset filters")
         bookIndexes.forEach { add(it.first) }
-        if (canShuffle) add("Shuffle entire library")
+        if (canShuffle) add(if (collection != null) "Shuffle entire collection" else "Shuffle entire library")
         sections.forEach { add("Section    ·    ${it.title}") }
         collections.forEach { add("Collection    ·    ${it.name}") }
         if (error != null) add("Retry")
@@ -124,8 +136,15 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
             else -> filter
         }
     }
+    fun save(value: LibraryFilter) {
+        if (collection == null) app.saveLibraryFilter(route.filterId, value)
+        else if (collection.filter != value) {
+            collection.filter = value
+            collection.focus = 0
+        }
+    }
     fun finish(value: LibraryFilter = filter) {
-        app.saveLibraryFilter(route.filterId, value)
+        save(value)
         app.back()
     }
     fun select(i: Int) {
@@ -138,7 +157,12 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
             3 -> finish()
             4 -> finish(LibraryFilter())
             else -> {
-                if (library == null) {
+                if (i == 5 + bookIndexes.size && canShuffle) {
+                    save(filter)
+                    shuffle.play(kind, requireNotNull(shuffleId), collection?.libraryId ?: library?.id)
+                    return
+                }
+                if (library == null || collection != null) {
                     retry++
                     return
                 }
@@ -148,11 +172,6 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
                     return
                 }
                 val shuffleIndex = 5 + bookIndexes.size
-                if (i == shuffleIndex && canShuffle) {
-                    app.saveLibraryFilter(route.filterId, filter)
-                    shuffle.play(ShuffleScopeKind.LIBRARY, library.id.toString(), library.id)
-                    return
-                }
                 val offset = shuffleIndex + if (canShuffle) 1 else 0
                 val section = sections.getOrNull(i - offset)
                 val collection = collections.getOrNull(i - offset - sections.size)

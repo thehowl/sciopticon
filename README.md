@@ -231,8 +231,9 @@ Deleting a collection keeps the titles in your library.
 
 On servers that offer **Shuffle**, start a series or season from title
 options. Library options can shuffle the entire library, including titles
-outside your filters. To shuffle a collection, open it and use the options
-shortcut. Open **Up Next** to see the next pick, ask Silo for another one
+outside your filters. Open **Collection options** to sort or filter a
+collection, restore its saved order or shuffle all its titles. Sorting and
+filtering only change your current view. Open **Up Next** to see the next pick, ask Silo for another one
 or stop shuffling. A collection with just one playable item ends after it.
 
 **Settings → Notifications** opens your profile's inbox and notification
