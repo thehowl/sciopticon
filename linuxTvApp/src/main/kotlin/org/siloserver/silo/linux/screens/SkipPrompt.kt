@@ -5,10 +5,15 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import org.siloserver.silo.domain.player.IntroAutoSkipController
@@ -23,12 +28,33 @@ internal class SkipPrompt(
     val controller: IntroAutoSkipController,
     val state: IntroAutoSkipState,
 ) {
-    val label: String
-        get() {
-            val action = if (state is IntroAutoSkipState.Skipped) "Watch" else "Skip"
-            val timer = state.secondsRemainingOrNull?.let { "   ${it}s" }.orEmpty()
-            return "$action ${kind.wire}$timer"
+    val skipped = state is IntroAutoSkipState.Skipped
+    val label = if (skipped) "Watch ${kind.wire}" else "Skip ${kind.wire}"
+}
+
+// Follow the controller's clock. Pausing freezes the countdown, and a
+// returning offer has no time limit. Only the background needs each frame.
+@Composable
+internal fun Modifier.skipCountdown(prompt: SkipPrompt?): Modifier {
+    val seconds = prompt?.state?.secondsRemainingOrNull ?: return this
+    val controller = prompt.controller
+    val run by controller.countdownRun.collectAsState()
+    val running by controller.timerRunning.collectAsState()
+    val fill = remember(controller) { mutableFloatStateOf(0f) }
+    LaunchedEffect(controller, run, running) {
+        val total = controller.totalCountdownSeconds.toFloat()
+        val from = 1f - seconds / total
+        fill.floatValue = from
+        if (!running) return@LaunchedEffect
+        val start = withFrameMillis { it }
+        while (fill.floatValue < 1f) {
+            val elapsed = withFrameMillis { it - start }
+            fill.floatValue = (from + elapsed / (total * 1_000)).coerceAtMost(1f)
         }
+    }
+    return drawBehind {
+        drawRect(Color.White.copy(alpha = .14f), size = size.copy(width = size.width * fill.floatValue))
+    }
 }
 
 @Composable

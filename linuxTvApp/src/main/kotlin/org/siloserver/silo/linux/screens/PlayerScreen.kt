@@ -1170,7 +1170,7 @@ private fun PlayerAttempt(
                 // Leave room for the timeline and transport controls when they're visible.
                 val bottom = if (controlsVisible) 160.dp else 48.dp
                 Box(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = bottom)) {
-                    HudChip("{Options} ${marker.label}")
+                    HudChip("{Options} ${marker.label}", marker)
                 }
             }
         }
@@ -1638,13 +1638,18 @@ internal fun PlaybackNotice(message: String) {
 }
 
 @Composable
-private fun HudChip(label: String) {
-    Box(
+private fun HudChip(label: String, marker: SkipPrompt? = null) {
+    Column(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
             .background(TvColors.Scrim)
+            .skipCountdown(marker)
             .padding(horizontal = 20.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        if (marker?.skipped == true) {
+            Text("${marker.kind.name} skipped", color = TvColors.SecondaryText, style = MaterialTheme.typography.labelSmall)
+        }
         PromptText(label, color = TvColors.OnSurface, style = MaterialTheme.typography.labelLarge)
     }
 }

@@ -388,7 +388,10 @@ Added desktop platform actuals/sources:
   - Opening playback options pauses solo video. The quality list comes from
     the current server plan. Quality and server track changes replan the
     existing session; invalid plans and decoder errors have bounded recovery.
-    Automatic intro and credit skips offer a timed undo. An automatic
+    Automatic intro and credit skips offer a timed undo. Timed prompts
+    fill as the deadline approaches, freeze while playback is paused and
+    identify which segment was skipped. An offer that returns with the
+    controls has no deadline and no fill. An automatic
     recap skip resolves each occurrence once so the viewer can rewind
     to watch it. Watch Party keeps all marker skips manual.
     The player reads device overrides and profile settings through the
