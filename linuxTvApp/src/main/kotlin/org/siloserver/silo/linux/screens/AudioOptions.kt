@@ -270,7 +270,7 @@ internal fun AudioOptions(
                 add(TvOption("Bookmarks    ${marks.size}") { page = "Bookmarks" })
                 add(TvOption("Sleep timer    ·    ${remaining ?: "Off"}") { page = "Sleep timer" })
                 fun skip(key: String, label: String) {
-                    if (app.viewing.supports(key)) add(TvOption("$label    ·    ${app.viewing.tapSeconds(key)} seconds") {
+                    if (app.viewing.tapChoices(key).isNotEmpty()) add(TvOption("$label    ·    ${app.viewing.tapSeconds(key)} seconds") {
                         interval = key
                     })
                 }

@@ -18,7 +18,6 @@ import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.playback.formatPlaybackQualityBitrate
 import org.siloserver.silo.model.settings.PlaybackSettingsKeys as Keys
 import org.siloserver.silo.model.settings.QualityChoices
-import org.siloserver.silo.model.settings.SeekIntervals
 import org.siloserver.silo.model.settings.SettingKeys
 
 private fun BufferingQualityMode.label() = when (this) {
@@ -56,16 +55,21 @@ private fun bitrate(kbps: Int?) = when {
 internal fun TapIntervalPicker(app: SiloAppState, key: String, onBack: () -> Unit) {
     val settings = app.viewing
     val selected = settings.tapSeconds(key)
-    val times = SeekIntervals.CHOICES
-    val choices = times.map { time ->
-        TvOption("$time seconds" + if (selected == time) "    ·    Selected" else "") {
-            settings.save(key, JsonPrimitive(time))
-            onBack()
+    val times = settings.tapChoices(key)
+    val profile = settings.supports(key)
+    val choices = buildList {
+        for (time in times) {
+            add(TvOption("$time seconds" + if (selected == time) "    ·    Selected" else "") {
+                settings.saveTap(key, time)
+                onBack()
+            })
         }
-    } + TvOption("Clear profile setting") { settings.save(key, null); onBack() }
+        if (profile) add(TvOption("Clear profile setting") { settings.saveTap(key, null); onBack() })
+    }
     TvOptionList(intervals.getValue(key), choices, onBack,
-        "Changes taps for this profile across devices. Holding still moves smoothly.",
-        focus = remember(key) { mutableIntStateOf(times.indexOf(selected)) })
+        if (profile) "Changes taps for this profile across devices. Holding still moves smoothly."
+        else "Changes audiobook taps for this profile on this device. Holding still moves smoothly.",
+        focus = remember(key) { mutableIntStateOf(times.indexOf(selected).coerceAtLeast(0)) })
 }
 
 private enum class PlaybackReset { Confirm, Saving, Done }

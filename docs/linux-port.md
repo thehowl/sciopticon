@@ -258,7 +258,9 @@ Added desktop platform actuals/sources:
     When a description is available, **Listening → About this book** shows
     the full text and credits without leaving the player.
     The saved narration speed is local to the viewer. Tap intervals follow
-    the profile independently for audiobooks and video.
+    the profile independently for audiobooks and video. On older servers
+    without these settings, **Listening** saves audiobook intervals for
+    the current profile on this device. Both directions default to ten seconds.
   - Settings groups related actions and explains the current choice next
     to the server, profile and app version. While browsing in the
     foreground, the shared inbox updates the unread badge over Silo events.

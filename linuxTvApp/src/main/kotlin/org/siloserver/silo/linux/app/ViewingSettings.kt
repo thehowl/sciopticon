@@ -2,6 +2,7 @@ package org.siloserver.silo.linux.app
 
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Job
@@ -57,7 +58,7 @@ internal class ViewingSettings(
         Keys.PreferredQuality, Keys.MaxBitrateKbps, SettingKeys.CATALOG_METADATA_LANGUAGE,
         SettingKeys.UI_CARD_PRESENTATION, TitleArtController.KEY,
         Keys.ThemeMusicEnabled, Keys.ThemeMusicLoop, Keys.PlaybackSpeed, Keys.SleepTimerDefaultMinutes, Keys.SubtitleSyncMs,
-    ) + EpisodeSpoilers.KEYS + SeekIntervals.KEYS
+    ) + EpisodeSpoilers.KEYS
     private var values by mutableStateOf(emptyMap<String, EffectiveSettingValue>())
     private val badgeKeys = listOf(SettingKeys.UI_CARD_OVERLAYS, SettingKeys.UI_CARD_OVERLAYS_ENABLED)
     private var badgeConfig: OverlayConfigResponse? = null
@@ -80,6 +81,12 @@ internal class ViewingSettings(
         if (profileTimingSupported) add(Keys.SubtitleSyncMs)
     }
     val profileSubtitles get() = allowProfileSubtitles && supports(Keys.SubtitleAppearance) && subtitleKeys.none(::overridden)
+
+    // Older servers have no profile skip keys. Remember audiobook taps on
+    // this device for the current server, account and profile only.
+    private val localTaps = mutableStateMapOf<String, Int>()
+    private val localTapChoices = listOf(10, 15, 30, 60)
+    private var tapScope = ""
 
     private var rewindKey = ""
     private var audioTabKey = ""
@@ -126,9 +133,27 @@ internal class ViewingSettings(
     val bitrate get() = value(Keys.MaxBitrateKbps)?.toIntOrNull()?.takeIf { it > 0 }
     fun supports(key: String) = key in values
     val showAdvisoryAge get() = value(SettingKeys.CATALOG_SHOW_ADVISORY_AGE).toBoolean()
-    // Keep ten-second taps in both directions unless this profile chose an interval.
-    fun tapSeconds(key: String) = values[key]?.takeIf { it.scope == "profile" }
-        ?.let { SeekIntervals.decodeOrNull(it.value) } ?: 10
+
+    fun tapChoices(key: String) = when {
+        supports(key) -> SeekIntervals.CHOICES
+        key in localTaps && (values.isNotEmpty() || error != null) -> localTapChoices
+        else -> emptyList()
+    }
+
+    // Keep ten-second taps in both directions unless the viewer chose an interval.
+    fun tapSeconds(key: String): Int {
+        val setting = values[key] ?: return localTaps[key] ?: 10
+        return setting.takeIf { it.scope == "profile" }?.let { SeekIntervals.decodeOrNull(it.value) } ?: 10
+    }
+
+    fun saveTap(key: String, seconds: Int?) {
+        if (supports(key)) {
+            save(key, seconds?.let { JsonPrimitive(it) })
+        } else if (key in localTaps && seconds != null && seconds in localTapChoices) {
+            localTaps[key] = seconds
+            app.preferences.edit().putInt("$key:$tapScope", seconds).apply()
+        }
+    }
 
     fun taps(media: SeekMedia) = SeekIntervalPair(
         tapSeconds(SeekIntervals.key(media, SeekDirection.Back)),
@@ -157,6 +182,7 @@ internal class ViewingSettings(
     fun clear() {
         operation?.cancel()
         pendingPlayback.clear()
+        localTaps.clear()
         allowProfileSubtitles = false
         contractRevision = 0
         operation = null
@@ -175,6 +201,11 @@ internal class ViewingSettings(
         clear()
         val entry = app.serverRegistry.activeEntry.value ?: return
         val profile = app.activeProfile ?: return
+        tapScope = "${entry.id}:${entry.accountId}:${profile.id}"
+        for (direction in SeekDirection.entries) {
+            val key = SeekIntervals.key(SeekMedia.Audiobook, direction)
+            localTaps[key] = app.preferences.getInt("$key:$tapScope").takeIf { it in localTapChoices } ?: 10
+        }
         subtitleScopeKey = "profile-subtitles:${entry.id}:${entry.accountId}:${profile.id}"
         allowProfileSubtitles = app.preferences.getBoolean(subtitleScopeKey)
         rewindKey = "rewind:${entry.id}:${entry.accountId}:${profile.id}"
@@ -372,7 +403,7 @@ internal class ViewingSettings(
                 val manifest = if (refresh) app.settingsApi.contractKeys() else null
                 if (!isActive) return@launch
                 val extras = (badgeKeys + mode + Keys.SubtitleBrightness + SettingKeys.CATALOG_SHOW_ADVISORY_AGE +
-                    Keys.AutoSkipRecap + Keys.NextUpEnabled + Keys.VideoGravity).filter { id ->
+                    Keys.AutoSkipRecap + Keys.NextUpEnabled + Keys.VideoGravity + SeekIntervals.KEYS).filter { id ->
                     if (manifest is ApiResult.Success) id in manifest.data else supports(id)
                 }
                 val available = mode in extras

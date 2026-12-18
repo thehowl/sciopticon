@@ -915,7 +915,9 @@ private fun PlayerAttempt(
         if (hold.resume) engine?.resume()
     }
 
-    RegisterTimedTvInput(onRelease = ::finishSeek) { action, heldMs ->
+    // References to the local function compare equal even after its captured
+    // intervals change. Give the input handler the current taps on release.
+    RegisterTimedTvInput(onRelease = { action, cancelled -> finishSeek(action, cancelled) }) { action, heldMs ->
         if (heldMs != 0L) return@RegisterTimedTvInput
         viewerActive()
         gesture?.let { hold ->

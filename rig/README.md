@@ -73,6 +73,7 @@ python3 rig/test_detail_actions.py  # description focus, trailer permissions and
 python3 rig/test_remux.py     # start a growing HLS playlist with alternate audio
 python3 rig/test_remote_episode.py  # approved phone and reordered episode tracks (Python 3.13+)
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
+python3 rig/test_legacy_taps.py  # device-only audiobook skips on older servers
 python3 rig/test_badges.py    # profile isolation and badge placement at 1280×800
 python3 rig/test_buffering.py # throttle video, verify a lower plan and restore
 python3 rig/test_connection.py # automatic test, redirects and four-stream comparison
