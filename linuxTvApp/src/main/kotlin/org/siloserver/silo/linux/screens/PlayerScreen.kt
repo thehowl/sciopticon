@@ -478,7 +478,8 @@ private fun PlayerAttempt(
                     if (startPaused || party != null) video.pause()
                     binding?.start()
                     appState.trace("player-plan:quality=${session.request.qualityPreference}:audio=${video.audioTracks().size}" +
-                        ":subtitles=${subtitle.inventory.size}:qualities=${session.plan.availableQualities.size}")
+                        ":subtitles=${subtitle.inventory.size}:qualities=${session.plan.availableQualities.size}" +
+                        ":cap_kbps=${session.request.bandwidthCapKbps}")
                     if (party == null) session.episode?.let { appState.rememberPlayingEpisode(it) }
                     appState.trace("player-started:session=${session.sessionId}:title=${session.title}" +
                         ":start_ms=$positionMs:episode=${session.episode?.code}:hls=${session.hls}:delivery=${session.delivery.name}")

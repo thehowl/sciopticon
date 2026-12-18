@@ -19,6 +19,7 @@ import org.siloserver.silo.model.settings.EffectiveSettingValue
 import org.siloserver.silo.model.settings.EpisodeSpoilerPrefs
 import org.siloserver.silo.model.settings.EpisodeSpoilers
 import org.siloserver.silo.model.settings.PlaybackSettingsKeys as Keys
+import org.siloserver.silo.model.settings.QualityPresets
 import org.siloserver.silo.model.settings.SettingKeys
 import org.siloserver.silo.model.settings.SubtitleAppearance
 import org.siloserver.silo.network.ApiResult
@@ -32,6 +33,7 @@ internal class ViewingSettings(private val app: SiloAppState, private val repo: 
         Keys.IntroSkipMode, Keys.AutoSkipCredits, Keys.AutoPlayNext, Keys.NextUpPromptSeconds,
         Keys.AudioLanguage, SettingKeys.PLAYBACK_SUBTITLE_LANGUAGE, SettingKeys.PLAYBACK_SUBTITLE_MODE,
         SettingKeys.PLAYBACK_SHOW_FORCED_SUBTITLES, Keys.SubtitleAppearance,
+        Keys.PreferredQuality, Keys.MaxBitrateKbps,
     ) + EpisodeSpoilers.KEYS
     private var values by mutableStateOf(emptyMap<String, EffectiveSettingValue>())
     private var operation: Job? = null
@@ -53,6 +55,8 @@ internal class ViewingSettings(private val app: SiloAppState, private val repo: 
     val supportsOpacity get() = (values[Keys.SubtitleAppearance]?.value as? JsonObject)
         ?.containsKey(SubtitleAppearance.TEXT_OPACITY_FIELD) == true
     val appearance get() = SubtitleAppearance.decode(values[Keys.SubtitleAppearance]?.value?.toString())
+    val resolution get() = QualityPresets.normalizeResolution(value(Keys.PreferredQuality))
+    val bitrate get() = value(Keys.MaxBitrateKbps)?.toIntOrNull()?.takeIf { it > 0 }
     fun supports(key: String) = key in values
     val intro get() = IntroSkipMode.fromWire(value(Keys.IntroSkipMode)) ?: IntroSkipMode.Default
     val skipCredits get() = value(Keys.AutoSkipCredits).toBoolean()
@@ -146,7 +150,8 @@ internal class ViewingSettings(private val app: SiloAppState, private val repo: 
                     values = result.data
                     if (key == Keys.AutoPlayNext) app.trace("autoplay:$autoplay")
                     app.trace("viewing-settings:count=${values.size}:intro=${intro.wireValue}:credits=$skipCredits" +
-                        ":next=$nextPrompt:autoplay=$autoplay:images=${spoilers.hideImages}:overviews=${spoilers.hideOverviews}")
+                        ":next=$nextPrompt:autoplay=$autoplay:images=${spoilers.hideImages}:overviews=${spoilers.hideOverviews}" +
+                        ":resolution=$resolution:bitrate=$bitrate")
                 } else error = result.displayError("Couldn't load viewing preferences.")
             } finally {
                 if (isActive) busy = false

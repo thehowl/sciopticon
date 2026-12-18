@@ -248,6 +248,10 @@ After three automatic starts, **Still watching?** waits for you to start
 the next title. Using the playback controls resets the count. Choose a
 different limit or turn the prompt off in **Playback and spoilers**.
 
+The same menu lets you set separate resolution and bitrate limits for
+video on this device. Choosing a specific quality during playback uses
+that stream’s bitrate. Choose **Auto** to restore your saved bitrate limit.
+
 **Settings → Audio and subtitles** sets the preferred languages, when to
 show subtitles and how text subtitles look. Changes apply when playback
 starts. A preference saved for a specific series or library takes priority.

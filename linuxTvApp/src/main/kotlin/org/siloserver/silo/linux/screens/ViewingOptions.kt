@@ -12,7 +12,9 @@ import org.siloserver.silo.domain.player.IntroSkipMode
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
+import org.siloserver.silo.model.playback.formatPlaybackQualityBitrate
 import org.siloserver.silo.model.settings.PlaybackSettingsKeys as Keys
+import org.siloserver.silo.model.settings.QualityChoices
 import org.siloserver.silo.model.settings.SettingKeys
 
 private fun IntroSkipMode.label() = when (this) {
@@ -23,6 +25,16 @@ private fun IntroSkipMode.label() = when (this) {
 
 private fun seconds(value: Int, zero: String) = if (value == 0) zero else "$value seconds"
 private fun limit(value: Int) = if (value == 0) "Never" else "After $value autoplay starts"
+private fun resolution(value: String) = when (value) {
+    "auto" -> "Auto"
+    "2160p" -> "4K (2160p)"
+    else -> value
+}
+private fun bitrate(kbps: Int?) = when {
+    kbps == null -> "No limit"
+    kbps % 100 != 0 -> "$kbps kbps"
+    else -> formatPlaybackQualityBitrate(kbps) ?: "No limit"
+}
 
 @Composable
 internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
@@ -31,6 +43,27 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
     var picker by remember { mutableStateOf<String?>(null) }
     val key = picker
     LaunchedEffect(Unit) { app.trace("viewing-options") }
+    if (key == Keys.PreferredQuality || key == Keys.MaxBitrateKbps) {
+        val ceiling = key == Keys.PreferredQuality
+        val choices = buildList {
+            fun choose(label: String, value: JsonPrimitive?) {
+                add(TvOption(label) { settings.save(key, value); picker = null })
+            }
+            if (ceiling) {
+                QualityChoices.RESOLUTIONS.forEach { choose(resolution(it.value), JsonPrimitive(it.value)) }
+                if (settings.overridden(key)) choose("Use profile setting", null)
+            } else {
+                QualityChoices.bitrateChoices(settings.bitrate).forEach {
+                    if (it.value == null) choose("Use profile setting", null)
+                    else choose(bitrate(it.value), JsonPrimitive(it.value))
+                }
+            }
+        }
+        TvOptionList(if (ceiling) "Maximum resolution" else "Maximum bitrate", choices, { picker = null },
+            if (ceiling) "Auto lets Silo choose a version for your screen and connection."
+            else "For new video sessions on this device. The profile default has no limit unless one is set.")
+        return
+    }
     if (key == Keys.PassOutThreshold) {
         TvOptionList("Ask if I’m still watching", listOf(0, 2, 3, 4, 5).map { count ->
             TvOption(limit(count)) { settings.saveLimit(count); picker = null }
@@ -84,6 +117,12 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         toggle(SettingKeys.CATALOG_HIDE_UNWATCHED_EPISODE_IMAGES, "Hide unwatched episode images", settings.spoilers.hideImages)
         toggle(SettingKeys.CATALOG_HIDE_UNWATCHED_EPISODE_OVERVIEWS, "Hide unwatched descriptions", settings.spoilers.hideOverviews)
         add(TvOption("Still watching?    ·    ${limit(settings.autoplayLimit)}") { picker = Keys.PassOutThreshold })
+        if (settings.supports(Keys.PreferredQuality)) add(TvOption("Maximum resolution    ·    ${resolution(settings.resolution)}") {
+            picker = Keys.PreferredQuality
+        })
+        if (settings.supports(Keys.MaxBitrateKbps)) add(TvOption("Maximum bitrate    ·    ${bitrate(settings.bitrate)}") {
+            picker = Keys.MaxBitrateKbps
+        })
         if (settings.overridden(Keys.AutoPlayNext)) add(TvOption("Use profile autoplay") { settings.save(Keys.AutoPlayNext, null) })
         if (settings.overridden(Keys.AutoSkipCredits)) add(TvOption("Use profile credits setting") { settings.save(Keys.AutoSkipCredits, null) })
         add(TvOption("Refresh from server", settings::refresh))

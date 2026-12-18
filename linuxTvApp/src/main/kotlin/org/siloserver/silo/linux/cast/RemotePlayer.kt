@@ -39,7 +39,7 @@ internal class RemotePlayer(
             audioTracks = audio.map { it.wire("audio") }, subtitleTracks = subtitles.map { it.wire("subtitle") },
             selectedAudioTrackId = audioId?.toLong(), selectedSubtitleTrackId = subtitleId?.toLong(),
             qualityOptions = qualities.map { SiloCastQualityOption(it.id, it.name, it.bitrateLabel) },
-            activeQualityId = quality, isQualitySwitching = changing(),
+            activeQualityId = activeQuality ?: quality, isQualitySwitching = changing(),
             videoGravity = "fit", supportsVideoGravity = false, hdrEnabled = false, supportsHDRToggle = false,
             supportsSubtitleDelay = canDelay, subtitleSyncMs = delayMs().toInt(), supportsSubtitlePosition = false,
             playbackSpeed = remote.speed, volume = remote.volume, isMuted = remote.muted,

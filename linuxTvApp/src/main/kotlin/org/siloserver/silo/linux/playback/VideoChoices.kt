@@ -2,8 +2,10 @@ package org.siloserver.silo.linux.playback
 
 import org.siloserver.silo.model.playback.PlaybackTrackIdentityV3
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
+import org.siloserver.silo.model.playback.activePlaybackQualityId
 import org.siloserver.silo.model.playback.isUnplayableSubtitle
 import org.siloserver.silo.model.playback.playbackQualityMenu
+import org.siloserver.silo.model.playback.reportedQuality
 
 internal data class TrackOption(
     val id: Int,
@@ -18,6 +20,9 @@ internal class VideoChoices(val session: DesktopPlaybackSession, private val eng
     val tracks = session.plan.selectedTracks
     val quality = session.request.qualityPreference
     val qualities = playbackQualityMenu(session.plan.availableQualities)
+    val activeQuality = with(session.plan) {
+        activePlaybackQualityId(qualities, quality, effectiveRecipe, source, reportedQuality)
+    }
     val decodedAudio = engine.audioTracks()
     private val sourceAudio = session.version.audioTracks.orEmpty()
     private val replanAudio = sourceAudio.size > decodedAudio.size && sourceAudio.size > 1

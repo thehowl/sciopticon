@@ -50,6 +50,7 @@ import org.siloserver.silo.model.playback.validateForMedia3
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.isSameHttpOrigin
 import org.siloserver.silo.playback.nextEpisodeAfter
+import org.siloserver.silo.playback.selectPlaybackVersion
 import org.siloserver.silo.repository.CatalogRepository
 import java.util.UUID
 
@@ -241,10 +242,12 @@ suspend fun startDesktopPlayback(
             ?: return DesktopPlaybackResult.Failed("Couldn't read the audio timeline.")
         AudioPart(book, book.tracks[book.trackIndexAt(position)], watchDetail.posterUrl, owner)
     } else null
-    val selected = audio?.track?.fileId ?: preferred
-    val version = watchDetail.versions.firstOrNull { it.fileId == selected }
-        ?: if (route.fileId == null) watchDetail.versions.first()
-        else return DesktopPlaybackResult.Failed("This version is no longer available. Choose another version.")
+    val settings = appState.viewing
+    val selected = audio?.track?.fileId ?: route.fileId
+    val version = if (selected == null) {
+        selectPlaybackVersion(watchDetail.versions, preferred, settings.resolution, watchDetail.playbackVariants)
+    } else watchDetail.versions.firstOrNull { it.fileId == selected }
+        ?: return DesktopPlaybackResult.Failed("This version is no longer available. Choose another version.")
     if (route.party != null && (version.fileId != route.party.fileId || audio != null)) {
         return DesktopPlaybackResult.Failed("The party's video file is unavailable.")
     }
@@ -255,7 +258,6 @@ suspend fun startDesktopPlayback(
         )
     val caps = desktopCodecCapabilities()
     val context = desktopPlaybackContext(caps)
-    val settings = appState.viewing
     val audioTracks = version.audioTracks.orEmpty()
     val language = autoSubtitleLanguageKey(settings.value(SettingKeys.PLAYBACK_AUDIO_LANGUAGE) ?: profile.language)
     val audioIndex = if (audio != null || route.party != null || audioTracks.size < 2) null else
@@ -265,7 +267,8 @@ suspend fun startDesktopPlayback(
         fileId = version.fileId,
         profileId = profile.id,
         playbackAttemptId = UUID.randomUUID().toString(),
-        qualityPreference = if (audio != null) QUALITY_ORIGINAL_V3 else "auto",
+        qualityPreference = if (audio != null) QUALITY_ORIGINAL_V3 else settings.resolution,
+        bandwidthCapKbps = settings.bitrate.takeIf { audio == null },
         subtitleFidelityPreference = SubtitleFidelityPreference.PRESERVE,
         audioTrackId = audioIndex?.let { "file:${version.fileId}:audio:$it" },
         audioTrackIndex = audioIndex,
@@ -418,6 +421,14 @@ suspend fun DesktopPlaybackSession.replan(
         else -> TRACK_CHANGE_V3_OPERATION
     }
     val keys = if (failure == null) emptyList() else attemptedKeys + plan.planAttemptKey
+    // A rung carries its advertised bitrate. Auto restores the device's cap;
+    // track changes and retries keep the pair that produced the current plan.
+    val cap = when {
+        operation != QUALITY_CHANGE_V3_OPERATION -> request.bandwidthCapKbps
+        quality == "auto" -> app.viewing.bitrate
+        else -> plan.availableQualities.firstOrNull { it.label == quality }
+            ?.takeUnless { it.preservesSource }?.bitrateKbps?.takeIf { it > 0 }
+    }
     val change = PlaybackReplanRequestV3(
         clientFeatures = request.clientFeatures,
         operation = operation,
@@ -429,6 +440,7 @@ suspend fun DesktopPlaybackSession.replan(
         attemptedPlanKeys = keys,
         attemptCount = keys.size.coerceAtLeast(1),
         qualityPreference = quality,
+        bandwidthCapKbps = cap,
         positionSeconds = position,
         selectedTracks = tracks,
         failure = failure?.let { PlaybackFailureV3(it) },
@@ -448,6 +460,7 @@ suspend fun DesktopPlaybackSession.replan(
         is PlaybackV3Validation.ReplanRequired -> validated.plan
         else -> return validated.failure()
     }
-    val next = copy(plan = replacement, attemptedKeys = keys, request = request.copy(qualityPreference = quality))
+    val next = copy(plan = replacement, attemptedKeys = keys,
+        request = request.copy(qualityPreference = quality, bandwidthCapKbps = cap))
     return next.resolvePlan(app, validated, position)
 }

@@ -163,12 +163,15 @@ internal fun PlaybackOptions(
         }
         "Quality" -> qualities.map { option ->
             val label = listOfNotNull(option.name, option.bitrateLabel).joinToString(" · ")
-            Choice(label, option.id == quality) { onChange(option.id, tracks) }
+            Choice(label, option.id == media.activeQuality) { onChange(option.id, tracks) }
         }
         else -> buildList {
             add(Choice("Audio") { open("Audio") })
             add(Choice("Subtitles") { open("Subtitles") })
-            if (qualities.isNotEmpty()) add(Choice("Quality") { open("Quality") })
+            if (qualities.isNotEmpty()) {
+                val current = qualities.indexOfFirst { it.id == media.activeQuality }
+                add(Choice("Quality", detail = qualities.getOrNull(current)?.name ?: quality) { open("Quality", current) })
+            }
             if (remote != null) {
                 val status = when {
                     !remote.enabled -> "Off"
