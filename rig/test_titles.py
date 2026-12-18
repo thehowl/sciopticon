@@ -9,7 +9,7 @@ from pathlib import Path
 
 import test_linux_tv as rig
 from test_accounts import connect, fill
-from test_device_login import actions
+from test_device_login import actions, qr_classpath
 from test_linux_tv import drive, read_log, wait_log, wait_screen
 from test_server_features import api, eventually, server
 
@@ -25,6 +25,20 @@ def media(root):
                         "-f", "lavfi", "-i", "sine=frequency=210:duration=90", "-c:a", "aac",
                         "-c:v", "libx264", "-threads", "1", "-g", "24", "-preset", "ultrafast", path], check=True)
         os.link(path, show / f"Series (2024) S01E0{i}.mp4")
+
+
+def check_vlc_exit(root):
+    jdk = os.environ.get("SILO_JDK") or os.environ.get("JAVA_HOME")
+    java = str(Path(jdk) / "bin/java") if jdk else "java"
+    movie = next((root / "media").rglob("*.360p.mp4"))
+    result = subprocess.run(
+        [java, "-XX:-CreateCoredumpOnCrash", "-XX:+UseSerialGC", "-Xmx128m", "-cp", qr_classpath(),
+         rig.DIR / "CheckVlcExit.java", movie],
+        cwd=root, env=dict(os.environ, SILO_MUTE_AUDIO="1", SILO_SOFTWARE_DECODE="1"),
+        stderr=subprocess.PIPE, text=True, timeout=90,
+    )
+    assert result.returncode == 0 and "callback object has been garbage collected" not in result.stderr, result.stderr
+    print("PASS 12 VLC exits under garbage collection during startup and after the first frame")
 
 
 def setup(base):
@@ -247,6 +261,8 @@ if __name__ == "__main__":
         root = Path(folder).resolve()
         os.environ["DBUS_SESSION_BUS_ADDRESS"] = rig.NO_BUS
         media(root / "media")
+        if os.environ.get("SILO_VIDEO_BACKEND", "vlc") == "vlc":
+            check_vlc_exit(root)
         with server(root / "media") as base:
             try:
                 exercise(root, base, *setup(base))

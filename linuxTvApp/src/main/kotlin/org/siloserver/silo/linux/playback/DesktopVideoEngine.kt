@@ -12,6 +12,7 @@ import uk.co.caprica.vlcj.player.embedded.videosurface.callback.BufferFormat
 import uk.co.caprica.vlcj.player.embedded.videosurface.callback.BufferFormatCallback
 import uk.co.caprica.vlcj.player.embedded.videosurface.callback.RenderCallback
 import uk.co.caprica.vlcj.player.embedded.videosurface.callback.format.RV32BufferFormat
+import java.lang.ref.Reference
 import java.nio.ByteBuffer
 
 enum class VideoSizing(val wire: String) { Fit("fit"), Zoom("fill"), Stretch("stretch") }
@@ -157,6 +158,8 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
         override fun allocatedBuffers(buffers: Array<out ByteBuffer>?) = Unit
     }
 
+    private val surface = factory.videoSurfaces().newVideoSurface(formatCallback, renderCallback, false)
+
     // vlcj can advance from ENDED to STOPPED between two HUD samples.
     @Volatile private var terminalState: State? = null
 
@@ -169,7 +172,6 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
             override fun finished(mediaPlayer: MediaPlayer) { if (!looping) terminalState = State.ENDED }
             override fun error(mediaPlayer: MediaPlayer) { terminalState = State.ERROR }
         })
-        val surface = factory.videoSurfaces().newVideoSurface(formatCallback, renderCallback, false)
         player.videoSurface().set(surface)
     }
 
@@ -262,7 +264,11 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
     override fun close() {
         if (released) return
         released = true
+        // vlcj detaches the surface before libvlc_media_player_release. Stop the
+        // decoder first and keep its JNA callbacks alive until native shutdown.
+        runCatching { player.controls().stop() }
         runCatching { player.release() }
         runCatching { factory.release() }
+        Reference.reachabilityFence(surface)
     }
 }

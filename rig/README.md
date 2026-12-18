@@ -192,6 +192,11 @@ collection group sorted after the ungrouped collections. Personal collections
 are reordered between visits to check focus, empty groups and the ungrouped
 list.
 
+The title suite plays two versions of a film and checks watched state,
+collection edits and shuffle. With VLC it also starts a second JVM using
+the app's classes (JDK 21+ on PATH or `SILO_JDK`). It forces garbage
+collection during 12 early exits and fails if a native callback is lost.
+
 The buffering suite creates its own server. A loopback proxy throttles a
 generated video after startup. The test checks the measured throughput, the
 server's lower HLS stream, the controller prompt and a return to the original
