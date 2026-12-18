@@ -78,7 +78,10 @@ class Catalog(http.server.BaseHTTPRequestHandler):
             kind = query["type"][0]
             if query["source"][0] in ("library_collection", "user_collection"):
                 front.collection_reads.append((kind, query["source"][0], query["collection_id"][0]))
-            return dict(page, items=[film if kind == "movie" else series])
+                return dict(page, items=[film if kind == "movie" else series])
+            # A repeated first-page card must not generate duplicate Compose keys.
+            item = film if kind == "movie" else series
+            return dict(page, items=[item, item])
         if path.endswith("/recommendations/discover"):
             top = dict(kind="for-you-main", type="for-you", title="For You", items=[series])
             popular = dict(kind="popular", type="popular", title="Popular",

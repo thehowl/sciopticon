@@ -1023,7 +1023,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
         loading = false
         when (result) {
             is ApiResult.Success -> {
-                items = result.data.items.filterNot { isEbookLikeLibraryType(it.type) }
+                items = result.data.items.filterNot { isEbookLikeLibraryType(it.type) }.distinctBy { it.contentId }
                 continuation = result.data.continuation
                 restoreFocus()
                 appState.trace("library-loaded:$title:count=${items.size}:sort=${filter.sort.name}:prefix=${prefix ?: "all"}:type=${type ?: "all"}")
