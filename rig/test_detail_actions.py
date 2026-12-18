@@ -34,6 +34,9 @@ class Actions(SlowLink):
     def do_GET(self):
         link = self.server
         path = urlsplit(self.path).path
+        if path.endswith("/watch/" + link.movie) and link.hold_versions:
+            link.loading.set()
+            assert link.hold_versions.wait(8)
         if path.endswith("/capabilities/trailers"):
             return self.reply(dict(state="available", allowed=link.allowed, supported_types=["movie"]))
         if path.endswith("/catalog/items/" + link.movie):
@@ -71,6 +74,7 @@ def exercise(root, link):
                    if lib["type"] == "movies")
     link.item = api(link.origin, "catalog/items/" + link.movie, headers=headers)
     link.requests, link.polls = [], []
+    link.hold_versions = None
     link.queued = link.allowed = False
     link.overview = "A short film about a cinema."
     login(root / "app", f"http://127.0.0.1:{link.server_port}", password)
@@ -104,6 +108,22 @@ def exercise(root, link):
     wait_log("trailer-search:available=false", after=mark)
     assert not link.requests
     print("PASS a truncated description opens and scrolls, and a denied trailer search stays hidden")
+
+    # Moving while there are no rows used to leave the track menu with index -1.
+    link.loading, link.hold_versions = threading.Event(), threading.Event()
+    mark = len(read_log())
+    actions("Down Select")
+    assert link.loading.wait(5)
+    actions("Down")
+    link.hold_versions.set()
+    wait_log("versions-loaded:count=2", after=mark)
+    wait_screen(.4)
+    drive.tap("Y", .45)
+    rig.shot("first-version-tracks")
+    actions("Back Back")
+    wait_log("title-options:movie:", after=mark)
+    assert "navigate:Player" not in read_log()[mark:]
+    print("PASS navigation during version loading preserves the first row and opens its track menu")
 
     actions("Back")
     link.allowed = True

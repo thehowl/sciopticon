@@ -58,7 +58,7 @@ internal fun TvOptionList(
     RegisterTvInput { action ->
         when (action) {
             TvAction.Up -> position = (focused - 1).coerceAtLeast(0)
-            TvAction.Down -> position = (focused + 1).coerceAtMost(items.lastIndex)
+            TvAction.Down -> if (items.isNotEmpty()) position = (focused + 1).coerceAtMost(items.lastIndex)
             TvAction.Left, TvAction.Right -> if (!busy) adjust?.invoke(if (action == TvAction.Left) -1 else 1)
             TvAction.Select -> activate(focused)
             TvAction.Options -> if (!busy && focused in items.indices) onOptions?.invoke(focused)
