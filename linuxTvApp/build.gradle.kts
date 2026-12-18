@@ -29,6 +29,7 @@ dependencies {
     implementation(libs.zxing.core)
     implementation(libs.vlcj)
     implementation(libs.jna.jpms)
+    implementation(libs.jna.platform.jpms)
     implementation(libs.bouncycastle.tls)
     implementation(libs.jmdns)
 }

@@ -125,6 +125,8 @@ import org.siloserver.silo.model.settings.SubtitlePositionPreset
 import uk.co.caprica.vlcj.player.base.State
 import java.awt.Dialog
 import java.awt.Window
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -1210,6 +1212,21 @@ private fun PlayerLayer(owner: Window?, content: @Composable BoxScope.() -> Unit
         },
         dispose = ComposeDialog::dispose,
     ) {
+        // The transparent controls are a separate top-level window. Follow
+        // the video even when moving between displays doesn't change density.
+        DisposableEffect(owner, window) {
+            fun align() {
+                val bounds = owner.bounds
+                if (window.bounds != bounds) window.bounds = bounds
+            }
+            val listener = object : ComponentAdapter() {
+                override fun componentMoved(event: ComponentEvent) = align()
+                override fun componentResized(event: ComponentEvent) = align()
+            }
+            owner.addComponentListener(listener)
+            align()
+            onDispose { owner.removeComponentListener(listener) }
+        }
         CompositionLocalProvider(LocalDensity provides density) {
             Box(Modifier.fillMaxSize(), content = content)
         }

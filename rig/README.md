@@ -112,6 +112,11 @@ xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp' bash -ec '
 # Optional: verify a different screen size on a separate invisible display.
 xvfb-run -a -s '-screen 0 1920x1080x24 -nolisten tcp' \
   sh -c 'RIG_DISPLAY="$DISPLAY" python3 rig/test_linux_tv.py'
+
+# Optional: switch between Deck and TV resolutions during playback on a
+# private Xvfb display. Requires xrandr and the test_server_features.py image.
+python3 rig/test_display_resize.py
+SCIOPTICON_VIDEO_BACKEND=mpv python3 rig/test_display_resize.py  # also needs xcompmgr
 ```
 
 To keep a laptop responsive, run one suite at a time. On a host with a

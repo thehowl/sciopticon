@@ -88,6 +88,10 @@ Added desktop platform actuals/sources:
     fields accept typing and paste, with room below for Steam's keyboard.
     Launches under Steam or Gamescope default to fullscreen. The
     controller can exit Sciopticon from setup, the account picker or the profile menu.
+    In fullscreen the app tracks the active display's size and position.
+    Connecting or disconnecting a TV can change those bounds without a
+    window resize event. The player keeps its session and the controls
+    follow the video across displays. Windowed mode keeps its own size.
 - **Onboarding**
   - **Find servers** browses `_silo._tcp.local.` on a multicast-capable
     physical LAN interface when requested. An anonymous client checks the

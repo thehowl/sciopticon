@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
-import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -51,6 +50,8 @@ import org.siloserver.silo.linux.input.TvInputRegistry
 import org.siloserver.silo.linux.playback.nativePlaybackAvailable
 import org.siloserver.silo.linux.playback.rememberThemeMusic
 import org.siloserver.silo.linux.platform.DesktopPaths
+import org.siloserver.silo.linux.platform.followDisplay
+import org.siloserver.silo.linux.platform.requestFullscreen
 import org.siloserver.silo.linux.platform.packageRoot
 import com.sun.jna.NativeLibrary
 import org.siloserver.silo.linux.platform.SCIOPTICON_VERSION
@@ -117,11 +118,9 @@ fun main() {
         val appScope = rememberCoroutineScope()
         val appState = remember { SiloAppState(koinApp.koin, appScope) }
         val windowState = if (fullscreen) {
-            // Explicit screen bounds also cover kiosk X servers without a
-            // window manager to honour the fullscreen placement request.
+            // Start at screen size even on displays without a window manager.
             val screen = remember { GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration.bounds }
             rememberWindowState(
-                placement = WindowPlacement.Fullscreen,
                 size = DpSize(screen.width.dp, screen.height.dp),
                 position = WindowPosition(screen.x.dp, screen.y.dp),
             )
@@ -167,8 +166,13 @@ fun main() {
                 }
                 return@Window
             }
+            if (fullscreen) LaunchedEffect(window) { followDisplay(window) }
             DisposableEffect(window) {
                 val listener = object : WindowAdapter() {
+                    override fun windowOpened(event: WindowEvent) {
+                        if (fullscreen) requestFullscreen(event.window)
+                    }
+
                     override fun windowActivated(event: WindowEvent) {
                         if (appState.activeProfile != null && appState.route !is AppRoute.Player) {
                             appScope.launch { appState.requestsFeature.refreshAfterReturnToForeground() }

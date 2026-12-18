@@ -347,8 +347,7 @@ def check_continue_watching() -> None:
     drive.tap("B", .45)
 
 
-def check_window_close(session: str, position_ms: int) -> None:
-    """Close the paused player through X11, then verify the server's resume point."""
+def close_window() -> None:
     from Xlib import X, display
     from Xlib.protocol import event
 
@@ -359,7 +358,12 @@ def check_window_close(session: str, position_ms: int) -> None:
             data=(32, [d.intern_atom("WM_DELETE_WINDOW"), X.CurrentTime, 0, 0, 0]),
         ))
         d.sync()
-    check_exited("WM_DELETE_WINDOW closes the playing app")
+    check_exited("WM_DELETE_WINDOW closes Sciopticon")
+
+
+def check_window_close(session: str, position_ms: int) -> None:
+    """Close the paused player through X11, then verify the server's resume point."""
+    close_window()
     check_stopped(session)
     (LOGS / "app-first-run.log").write_text(read_log())
     start_app(None)

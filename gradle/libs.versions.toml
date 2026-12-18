@@ -5,6 +5,7 @@ ktor = "3.1.2"
 kotlinx-serialization = "1.8.1"
 kotlinx-coroutines = "1.10.2"
 koin = "4.1.0"
+jna = "5.16.0"
 zxing-core = "3.5.4"
 lifecycle-kmp = "2.9.6"
 
@@ -22,7 +23,8 @@ kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinx-coroutines" }
 koin-core = { module = "io.insert-koin:koin-core", version.ref = "koin" }
 lifecycle-viewmodel-kmp = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel", version.ref = "lifecycle-kmp" }
-jna-jpms = { module = "net.java.dev.jna:jna-jpms", version = "5.16.0" }
+jna-jpms = { module = "net.java.dev.jna:jna-jpms", version.ref = "jna" }
+jna-platform-jpms = { module = "net.java.dev.jna:jna-platform-jpms", version.ref = "jna" }
 vlcj = { module = "uk.co.caprica:vlcj", version = "4.12.1" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing-core" }
 bouncycastle-tls = { module = "org.bouncycastle:bctls-jdk18on", version = "1.87" }
