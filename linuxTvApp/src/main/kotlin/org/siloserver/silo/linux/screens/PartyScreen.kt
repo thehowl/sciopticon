@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -19,6 +20,7 @@ import java.awt.Window
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.siloserver.silo.linux.app.AppRoute
+import org.siloserver.silo.linux.app.LocalSpoilers
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.app.toDisplayString
@@ -26,14 +28,19 @@ import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvTextEntry
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
+import org.siloserver.silo.model.catalog.EpisodeLabel
+import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.watchtogether.GuestControlPolicy
 import org.siloserver.silo.model.watchtogether.RoomSelectionMode
 import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.network.getOrNull
 import org.siloserver.silo.viewmodel.WatchPartyConnectionStatus
 import org.siloserver.silo.viewmodel.WatchPartyItem
+import org.siloserver.silo.viewmodel.WatchPartySpoilers
 import org.siloserver.silo.watchtogether.WatchPartyAvailability
 import org.siloserver.silo.watchtogether.canRemoveSuggestion
 import org.siloserver.silo.watchtogether.playbackContext
+import org.siloserver.silo.watchtogether.roomVoteWinner
 import org.siloserver.silo.watchtogether.watchPartyCanStart
 import org.siloserver.silo.watchtogether.watchPartyEligibility
 
@@ -95,7 +102,7 @@ internal fun PartyScreen(app: SiloAppState, item: WatchPartyItem?, window: Windo
         state.checking || state.availability == null -> "Checking server…"
         access == null -> "Watch Party is unavailable on this server."
         state.ended != null -> "The previous party ended."
-        else -> "Open any movie or episode to propose a title."
+        else -> "Join with a code, or start a party and choose what to watch together."
     }
     TvOptionList("Watch Party", options, { app.back() }, hint, state.error?.toDisplayString(), busy = state.busy != null)
     if (joining) TvTextEntry("Enter the party code", onSubmit = {
@@ -112,14 +119,19 @@ private fun PartyLobby(app: SiloAppState, id: String, item: WatchPartyItem?, win
     var message by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf(false) }
     LaunchedEffect(vm) { vm.messages.collect { message = it.toDisplayString() } }
+    LaunchedEffect(state.pending) { if (state.pending != null) message = null }
     val room = state.room?.takeIf { it.roomId == id } ?: return
     val can = state.eligibility
     val features = state.features
+    val focus = remember { mutableIntStateOf(0) }
+    var picker by remember(room.selectionMode, room.selfRole, state.connection is WatchPartyConnectionStatus.Connected) { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(item) }
     val context = room.playbackContext()
     LaunchedEffect(room.phase, room.selectedContentId, state.connection) {
         app.trace("party-room:${room.phase}:staged=${room.selectedContentId != null}:connected=${state.connection is WatchPartyConnectionStatus.Connected}")
     }
     if (context != null) {
+        LaunchedEffect(Unit) { picker = false; focus.intValue = 0 }
         key(context.selectionRevision, context.fileId) {
             val route = remember {
                 AppRoute.Player(context.contentId, context.libraryId, context.fileId, context.positionSeconds, party = context)
@@ -135,19 +147,50 @@ private fun PartyLobby(app: SiloAppState, id: String, item: WatchPartyItem?, win
         ), { confirm = false })
         return
     }
+    val connected = state.connection is WatchPartyConnectionStatus.Connected
+    if (picker && (can.canStage || can.canSuggest) && connected) {
+        PartyPicker(app, vm, room, can.canStage, back = { picker = false }) { pick ->
+            picker = false
+            focus.intValue = 0
+            if (can.canStage) {
+                selected = pick
+                vm.stage(pick)
+            } else vm.suggest(pick)
+        }
+        return
+    }
     val options = buildList {
-        if (watchPartyCanStart(room, features, state.suggestions)) add(TvOption("Start playback", vm::start))
+        if (watchPartyCanStart(room, features, state.suggestions)) {
+            if (room.selectionMode == RoomSelectionMode.Vote) {
+                roomVoteWinner(state.suggestions)?.let { winner ->
+                    add(TvOption("Play winner    ·    ${winner.title}") { vm.promote(winner) })
+                }
+            } else {
+                val resume = room.resumePositionSeconds ?: 0.0
+                if (resume > 0) add(TvOption("Resume    ·    ${formatPlayerTime((resume * 1000).toLong())}", vm::resumePlayback))
+                add(TvOption(if (resume > 0) "Start over" else "Start playback", vm::start))
+            }
+        }
         if (can.canLobbyReady) {
             val ready = room.selfMember?.lobbyReady == true
             add(TvOption(if (ready) "Not ready" else "Ready") { vm.setLobbyReady(!ready) })
         }
-        if (item != null && can.canStage && item.contentId != room.selectedContentId) add(TvOption("Choose ${item.title}") { vm.stage(item) })
+        if (item != null && can.canStage && item.contentId != room.selectedContentId) add(TvOption("Choose ${item.title}") {
+            selected = item
+            vm.stage(item)
+        })
         if (item != null && can.canSuggest && !can.canStage) add(TvOption("Suggest ${item.title}") { vm.suggest(item) })
+        if (connected && (can.canStage || can.canSuggest)) {
+            add(TvOption(if (can.canStage) "Choose a title" else "Suggest a title") { picker = true })
+        }
         if (state.suggestionRetry != null) add(TvOption("Retry suggestion", vm::retrySuggestion))
         state.suggestions.forEach { suggestion ->
             if (can.canVote) add(TvOption((if (suggestion.votedByMe) "Undo vote" else "Vote") +
                 "    ${suggestion.title}    ·    ${suggestion.voteCount}") { vm.vote(suggestion) })
             if (can.canPromote) add(TvOption("Play ${suggestion.title}") { vm.promote(suggestion) })
+            if (can.canQueue && suggestion.contentId != room.selectedContentId) {
+                add(TvOption("Choose ${suggestion.title}") { vm.queue(suggestion) })
+            }
             if (canRemoveSuggestion(room, suggestion)) add(TvOption("Remove ${suggestion.title}") { vm.remove(suggestion) })
         }
         if (can.canSwitchMode) {
@@ -161,19 +204,47 @@ private fun PartyLobby(app: SiloAppState, id: String, item: WatchPartyItem?, win
             add(TvOption(if (guests) "Only host controls playback" else "Allow guest controls") {
                 vm.setGuestPolicy(if (guests) GuestControlPolicy.HostOnly else GuestControlPolicy.GuestPlayPause)
             })
+            if (features?.partyUpgrades == true) {
+                add(TvOption("Play next automatically    ·    ${if (room.autoAdvance) "On" else "Off"}") {
+                    vm.setAutoAdvance(!room.autoAdvance)
+                })
+            }
         }
         add(TvOption("Browse for a title") { app.goToShell() })
         add(TvOption("Leave party") { vm.leave(); app.back() })
         if (can.canEnd) add(TvOption("End party…") { confirm = true })
     }
-    val staged = item?.takeIf { it.contentId == room.selectedContentId }?.title
+    // A joining guest has no local selection. Load the room's title for this profile.
+    val selection = room.selectedContentId
+    var detail by remember(selection, room.selectedLibraryId) { mutableStateOf<ItemDetail?>(null) }
+    LaunchedEffect(selection, room.selectedLibraryId) {
+        if (!selection.isNullOrBlank()) {
+            detail = app.catalogRepository.getItemDetail(selection, room.selectedLibraryId).getOrNull()
+            app.trace("party-preview:${detail?.type ?: "unavailable"}")
+        }
+    }
+    val staged = detail?.let { title ->
+        val version = title.versions.firstOrNull { it.fileId == room.selectedFileId } ?: title.versions.singleOrNull()
+        val code = title.seasonNumber?.let { season ->
+            title.episodeNumber?.let { EpisodeLabel.englishText(season, it, title.episodeLabels, title.airDate) }
+        }
+        listOfNotNull(title.seriesTitle, code, title.title, version?.resolution).joinToString(" · ")
+    } ?: selected?.takeIf { it.contentId == selection }?.title
+        ?: state.suggestions.firstOrNull { it.contentId == selection }?.title
+    val spoilers = LocalSpoilers.current
+    val poster = detail?.let { title ->
+        title.posterUrl?.takeUnless { WatchPartySpoilers.of(title).hidesPoster(spoilers) } ?: title.seriesPosterUrl
+    }
     val members = room.members.filter { it.connected }.joinToString(", ") { it.displayName }
     val hint = when {
         state.connection is WatchPartyConnectionStatus.Reconnecting -> "Connecting to party…"
-        else -> "${room.memberCount} in party    ·    $members\n" + listOfNotNull(staged,
-            if (features?.lobbyReady == true) "${state.readiness.ready} guests ready" else null).joinToString("    ·    ")
+        else -> listOfNotNull(staged, "${room.memberCount} in party    ·    $members",
+            if (features?.lobbyReady == true && state.readiness.guests > 0) {
+                "${state.readiness.ready} of ${state.readiness.guests} guests ready"
+            } else null).joinToString("\n")
     }
-    TvOptionList("Watch Party    ·    ${room.code}", options, { app.back() }, hint, message, busy = state.pending != null)
+    TvOptionList("Watch Party\n${room.code}", options, { app.back() }, hint, message,
+        busy = state.pending != null, focus = focus, preview = { PartyPoster(poster) })
 }
 
 @Composable

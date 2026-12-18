@@ -7,12 +7,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.koin.core.Koin
+import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.DesktopPreferences
 import org.siloserver.silo.network.DurableLoginAuthorityProvider
 import org.siloserver.silo.network.ServerRegistry
+import org.siloserver.silo.repository.CatalogRepository
 import org.siloserver.silo.repository.WatchTogetherRepository
 import org.siloserver.silo.viewmodel.WatchPartyHubViewModel
 import org.siloserver.silo.viewmodel.WatchPartyLobbyViewModel
+import org.siloserver.silo.viewmodel.WatchPartyPickerViewModel
 import org.siloserver.silo.watchtogether.RecentPartyOwner
 import org.siloserver.silo.watchtogether.RecentWatchParties
 import org.siloserver.silo.watchtogether.RecentWatchPartyStorage
@@ -82,4 +85,12 @@ internal class DesktopParties(koin: Koin, private val scope: CoroutineScope) {
     }
 
     fun lobby(roomId: String) = WatchPartyLobbyViewModel(roomId, rooms, session, availability)
+
+    fun picker(catalog: CatalogRepository) = WatchPartyPickerViewModel(rooms, availability, catalog) { query ->
+        when (val result = catalog.browse(query = query, limit = 30)) {
+            is ApiResult.Success -> ApiResult.Success(result.data.items)
+            is ApiResult.Error -> result
+            is ApiResult.NetworkError -> result
+        }
+    }
 }

@@ -180,8 +180,12 @@ Sciopticon checks whether it succeeded before offering another attempt.
 server. The packaged app defaults to off; Gradle's development run defaults
 to on. Choose **Watch Party** on a movie or episode to host with a title,
 or open the profile menu to host, join by code or rejoin a recent party.
-Use **Browse for a title** to stage or suggest another selection. In a party,
-the host or an authorized guest requests play/pause and seeks from the room.
+In the lobby, **Choose a title** or **Suggest a title** opens search and
+the party’s available lists. Review the suggested episode and who’s seen
+it before confirming. **Browse series** lets you choose a different episode.
+In a voting room the host can play the winner. For a host pick, resume
+where the party stopped or start over when the server offers a resume point.
+The host or an authorized guest requests play/pause and seeks from the room.
 B or Down opens the party controls. The host can stop playback for everyone
 and return to the lobby, or end the party from there.
 
