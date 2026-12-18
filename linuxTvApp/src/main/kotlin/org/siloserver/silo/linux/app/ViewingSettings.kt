@@ -33,6 +33,7 @@ import org.siloserver.silo.model.settings.SeekIntervals
 import org.siloserver.silo.model.settings.SeekMedia
 import org.siloserver.silo.model.settings.SettingKeys
 import org.siloserver.silo.model.settings.SubtitleAppearance
+import org.siloserver.silo.model.settings.SubtitleBackgroundStylePreset
 import org.siloserver.silo.model.settings.SubtitleBrightness
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.api.OverlayConfigResponse
@@ -95,7 +96,15 @@ internal class ViewingSettings(
     fun suggestions(key: String) = values[key]?.suggestedValues.orEmpty()
     val supportsOpacity get() = (values[Keys.SubtitleAppearance]?.value as? JsonObject)
         ?.containsKey(SubtitleAppearance.TEXT_OPACITY_FIELD) == true
-    val appearance get() = SubtitleAppearance.decode(values[Keys.SubtitleAppearance]?.value?.toString())
+    val appearance: SubtitleAppearance get() {
+        val setting = values[Keys.SubtitleAppearance]
+        val style = SubtitleAppearance.decode(setting?.value?.toString())
+        // Give plain text a dark backing on the Deck. Leave saved styles and server policy intact.
+        return if (setting == null || setting.source == EffectiveSettingValue.SOURCE_DEFAULT &&
+            setting.scope == null && !setting.constrained) {
+            style.copy(backgroundStyle = SubtitleBackgroundStylePreset.Box, backgroundColor = "#000000", backgroundOpacity = 75)
+        } else style
+    }
     val brightness get() = SubtitleBrightness.decode(values[Keys.SubtitleBrightness]?.value?.toString())
     val cards get() = CardPresentation.decodeOrDefault(values[SettingKeys.UI_CARD_PRESENTATION]?.value)
     val cardScope get() = values[SettingKeys.UI_CARD_PRESENTATION]?.scope

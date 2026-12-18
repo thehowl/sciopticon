@@ -42,8 +42,13 @@ internal fun SubtitleAppearance.mpvOptions(controlsVisible: Boolean) = mapOf(
     "sub-outline-color" to textOutlineColor.argb(100),
     "sub-outline-size" to if (outlined) "2" else "0",
     "sub-back-color" to backgroundColor.argb(backgroundOpacity),
-    "sub-border-style" to if (backgroundStyle == SubtitleBackgroundStylePreset.Box) "opaque-box" else "outline-and-shadow",
-    "sub-shadow-offset" to if (backgroundStyle == SubtitleBackgroundStylePreset.Shadow) "2" else "0",
+    // mpv's opaque-box uses the outline colour. background-box uses the configured background and opacity.
+    "sub-border-style" to if (backgroundStyle == SubtitleBackgroundStylePreset.Box) "background-box" else "outline-and-shadow",
+    "sub-shadow-offset" to when (backgroundStyle) {
+        SubtitleBackgroundStylePreset.Box -> "4"
+        SubtitleBackgroundStylePreset.Shadow -> "2"
+        else -> "0"
+    },
     "sub-align-y" to if (position == SubtitlePositionPreset.Top) "top" else "bottom",
     "sub-pos" to position.mpvPosition(controlsVisible),
 )
