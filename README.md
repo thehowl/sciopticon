@@ -249,11 +249,13 @@ sample and bitrate Silo uses for automatic quality when available. Run a
 test to update it (up to 1 GB), or clear a limit Silo learned from earlier
 playback. Clearing a learned limit preserves your own bitrate setting.
 
-When your server and profile allow Requests, press X in Search or open
-**Requests** in the profile menu. Use Left and Right on the header to
-switch between your requests and title search. Confirm to request a title
-or cancel your own pending request. Servers that support follows also offer
-**Notify me** on other users’ requests.
+When your server and profile allow Requests, use the Requests shortcut in
+Search or open **Requests** in the profile menu. The header switches between
+**My requests**, **Search titles** and **Discover**. Use the options shortcut
+to filter a search by movie or series, or to remove a failed request that
+delivered nothing if the server allows it. Confirm to request a title or
+cancel your own pending request. Servers that support follows also offer
+**Notify me** on other viewers’ requests.
 
 You can also favorite an individual episode in its options. **For You**
 includes Watchlist, Favorites, dated **History** and **Discover**
