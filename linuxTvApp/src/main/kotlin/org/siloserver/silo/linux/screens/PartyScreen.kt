@@ -33,6 +33,7 @@ import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.watchtogether.GuestControlPolicy
 import org.siloserver.silo.model.watchtogether.MemberRole
+import org.siloserver.silo.model.watchtogether.RoomMember
 import org.siloserver.silo.model.watchtogether.RoomPlaybackState
 import org.siloserver.silo.model.watchtogether.RoomSelectionMode
 import org.siloserver.silo.model.watchtogether.RoomSnapshot
@@ -251,6 +252,11 @@ private fun RoomSnapshot.displayCode() = code.chunked(4).joinToString(" ")
 private fun RoomSnapshot.hostAway(): String? = if (selfRole == MemberRole.Guest && !hostConnected)
     "Host disconnected. The party ends in two minutes unless they return." else null
 
+private fun List<RoomMember>.names(): String {
+    val names = take(3).map { it.displayName.trim().ifBlank { "a guest" } }
+    return if (size <= 3) names.joinToString() else "${names[0]}, ${names[1]} and ${size - 2} others"
+}
+
 @Composable
 internal fun partyStatus(app: SiloAppState, binding: RoomPlaybackBinding): String? {
     val rooms = app.parties.rooms
@@ -265,15 +271,36 @@ internal fun partyStatus(app: SiloAppState, binding: RoomPlaybackBinding): Strin
         }
     }
     val room = snapshot ?: return null
+    val waiting = room.playbackState == RoomPlaybackState.Waiting
+    val syncing = if (waiting) room.members.filter { it.isSyncing && !it.isSelf } else emptyList()
+    // Keep the last waiting list for this selection. Only mention members
+    // who are still here and unready when the room starts playing again.
+    var pending by remember(room.roomId, room.selectionRevision) { mutableStateOf(emptyList<RoomMember>()) }
+    var continuing by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(room.roomId, room.selectionRevision, room.playbackState, syncing) {
+        continuing = null
+        val previous = pending
+        pending = syncing
+        if (room.playbackState != RoomPlaybackState.Playing || previous.isEmpty()) return@LaunchedEffect
+        val late = room.members.filter { member ->
+            !member.isSelf && !member.isReady && previous.any {
+                if (it.userId.isBlank() && member.userId.isBlank()) it.displayName == member.displayName
+                else it.userId == member.userId && it.profileId == member.profileId
+            }
+        }
+        if (late.isNotEmpty()) {
+            continuing = "Continuing without ${late.names()}…"
+            delay(4_000)
+            continuing = null
+        }
+    }
     return when {
         reconnecting -> "Reconnecting to Watch Party…"
         !connection.writable -> null
+        catchingUp && room.selfIgnoreWait -> "The party kept playing. Catching up…"
         catchingUp -> "Catching up with the party…"
-        room.playbackState == RoomPlaybackState.Waiting -> {
-            val names = room.members.filter { it.isSyncing && !it.isSelf }.map { it.displayName.ifBlank { "a guest" } }
-            if (names.isEmpty()) "Syncing playback…" else "Waiting for ${names.take(3).joinToString()}…"
-        }
-        else -> room.hostAway()
+        waiting -> if (syncing.isEmpty()) "Syncing playback…" else "Waiting for ${syncing.names()}…"
+        else -> room.hostAway() ?: continuing
     }
 }
 
