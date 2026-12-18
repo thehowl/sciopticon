@@ -3,6 +3,7 @@
 import http.server
 import json
 import os
+import subprocess
 import tempfile
 import threading
 import urllib.error
@@ -14,7 +15,7 @@ import test_linux_tv as rig
 from test_accounts import connect, fill
 from test_device_login import actions
 from test_linux_tv import drive, read_log, wait_log, wait_screen
-from test_server_features import api, server
+from test_server_features import api, eventually, server
 from test_titles import media, setup
 
 
@@ -123,6 +124,10 @@ class Catalog(http.server.BaseHTTPRequestHandler):
                 other = dict(content_id=front.series, type="series", title="Series")
                 row["items"].insert(0, other)
                 data["sections"].insert(0, dict(row, id="added", title="New", items=[other]))
+        elif path.endswith("/catalog/items/" + front.series):
+            front.series_reads += 1
+            data.update(logo_url=front.url + "/art/logo", pending_translation_language="fr",
+                        cast=[dict(name="Sophie Taylor", order=1, photo_url=front.url + "/art/actor")])
         elif path.endswith("/catalog/items/" + front.movie):
             if front.translations:
                 data.pop("pending_translation_language", None)
@@ -134,7 +139,13 @@ class Catalog(http.server.BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         body = self.rfile.read(int(self.headers["Content-Length"])) if "Content-Length" in self.headers else None
         data = self.optional(path, body)
-        if data is not None:
+        if path.startswith("/art/"):
+            assert not self.headers.get("Authorization")
+            front.art.append(path)
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            reply = front.image
+        elif data is not None:
             assert self.headers.get("Authorization")
             if path.endswith(("/translate-description", "/requests/search", "/catalog/people")):
                 assert self.headers.get("X-Profile-Id") == front.profile
@@ -155,7 +166,8 @@ class Catalog(http.server.BaseHTTPRequestHandler):
                     if k.lower() not in ("connection", "transfer-encoding", "content-length"):
                         self.send_header(k, v)
                 reply = upstream.read()
-                if upstream.status == 200 and path.endswith(("/home/sections", "/catalog/items/" + front.movie)):
+                if upstream.status == 200 and path.endswith(("/home/sections", "/catalog/items/" + front.movie,
+                                                             "/catalog/items/" + front.series)):
                     data = json.loads(reply)
                     self.update(path, data)
                     reply = json.dumps(data).encode()
@@ -178,7 +190,10 @@ def exercise(root, password, headers, movie, series):
     front.allow_people = threading.Event()
     front.scopes, front.searches = [], []
     front.translations = front.details = 0
-    connect(f"http://127.0.0.1:{front.server_port}", root / "app")
+    front.series_reads, front.art = 0, []
+    front.image = subprocess.check_output(["convert", "-size", "56x24", "xc:orange", "png:-"])
+    front.url = f"http://127.0.0.1:{front.server_port}"
+    connect(front.url, root / "app")
     fill("owner", password)
     actions("Select")
     wait_log("authenticated")
@@ -188,8 +203,15 @@ def exercise(root, password, headers, movie, series):
     wait_log("requests-enabled:true")
     wait_log("home-description-translated")
     wait_log("home-loaded:", after=read_log().index("home-description-translated"))
+    eventually(lambda: "/art/logo" in front.art and "/art/actor" in front.art, timeout=6)
+    reads = front.series_reads
+    actions("Left")
     wait_screen(.65)
+    rig.shot("adjacent-title")
+    actions("Right")
+    assert front.series_reads == reads and sorted(front.art) == ["/art/actor", "/art/logo"]
     assert front.translations == 1
+    print("PASS adjacent logo and cast loaded before focus and reused without speculative translation")
     mark = len(read_log())
     actions("Select")
     wait_log("detail-loaded:type=movie:title=Film", after=mark)

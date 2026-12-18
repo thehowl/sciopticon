@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -861,18 +862,20 @@ private fun DetailHero(
             ) {
                 Spacer(Modifier.height(16.dp))
                 val title = (if (book) item.bookTitle() else item.title).ifBlank { titleHint ?: "" }
-                val image = artwork
-                if (image != null) {
-                    Image(image, contentDescription = title, modifier = Modifier.width(520.dp).height(100.dp),
-                        alignment = Alignment.CenterStart, contentScale = ContentScale.Fit)
-                } else Text(
-                    text = title,
-                    color = TvColors.OnSurface,
-                    style = MaterialTheme.typography.displayMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.width(840.dp),
-                )
+                Box(Modifier.height(if (showTitleArt && !item.logoUrl.isNullOrBlank()) 148.dp else 80.dp),
+                    contentAlignment = Alignment.CenterStart) {
+                    if (artwork != null) {
+                        Image(artwork, contentDescription = title, modifier = Modifier.width(640.dp).fillMaxHeight(),
+                            alignment = Alignment.CenterStart, contentScale = ContentScale.Fit)
+                    } else Text(
+                        text = title,
+                        color = TvColors.OnSurface,
+                        style = MaterialTheme.typography.displayMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.width(840.dp),
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
                 val meta = metaLine(item)
                 if (meta.isNotBlank()) {

@@ -90,7 +90,6 @@ import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.linux.ui.TvPanelShape
 import org.siloserver.silo.linux.ui.TvPillButton
 import org.siloserver.silo.linux.ui.artworkRef
-import org.siloserver.silo.linux.ui.titleLogo
 import org.siloserver.silo.model.catalog.ArtworkRef
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.parentPoster
@@ -597,7 +596,7 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
             }
         }
         focus != null -> Column(Modifier.fillMaxSize()) {
-            SectionPreview(appState, sections[focus.row], focus.column, menu == null && LocalContentFocused.current,
+            SectionPreview(appState, sections, focus, menu == null && LocalContentFocused.current,
                 options = "More", onTranslated = viewModel::refresh)
             SectionRows(sections, focus, home = true, highlighted = menu == null, open = ::open)
         }
@@ -613,15 +612,16 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
 @Composable
 private fun SectionPreview(
     app: SiloAppState,
-    section: ResolvedSection,
-    column: Int,
+    rows: List<ResolvedSection>,
+    focus: SectionFocus,
     focused: Boolean,
     options: String,
     header: Boolean = false,
     onTranslated: () -> Unit,
 ) {
-    val item = section.items.getOrNull(column)
-    val collection = section.collections.getOrNull(column)
+    val section = rows[focus.row]
+    val item = section.items.getOrNull(focus.column)
+    val collection = section.collections.getOrNull(focus.column)
     val title = item?.cardTitle() ?: collection?.title ?: section.title
     val metadata = buildList {
         item?.caption()?.let(::add)
@@ -647,10 +647,11 @@ private fun SectionPreview(
     val spoilers = LocalSpoilers.current
     val unwatched = item != null && item.type == "episode" && EpisodeSpoilers.isUnwatched(item)
     val hideText = spoilers.hidesOverview(unwatched)
-    val detail = homePreviewDetail(app, item, focused && LocalWindowInfo.current.isWindowFocused,
+    val preview = homePreview(app, rows, focus, focused && LocalWindowInfo.current.isWindowFocused,
         translate = section.featured && !hideText, onTranslated = onTranslated)
+    val detail = preview.detail
     val credits = remember(detail) { detail?.homeCredits().orEmpty() }
-    val logo = titleLogo((item?.logoUrl?.takeIf { it.isNotBlank() } ?: detail?.logoUrl).takeIf { app.viewing.titleArt.showTitleArt }, dwellMillis = 180)
+    val logo = preview.logo
     val backdrop = item?.seriesHeroBackdrop() ?: detail?.seriesHeroBackdrop()
         ?: item?.backdropUrl?.takeUnless { spoilers.hidesImage(unwatched, item.backdropIsEpisodeStill) }
             ?.artworkRef(item.backdropThumbhash)
@@ -664,7 +665,7 @@ private fun SectionPreview(
         delay(180)
         art = backdrop
     }
-    Box(Modifier.fillMaxWidth().height(200.dp)) {
+    Box(Modifier.fillMaxWidth().height(248.dp)) {
         Crossfade(art, Modifier.matchParentSize(), tween(240), label = "homeBackdrop") { image ->
             if (image != null) {
                 Box(Modifier.fillMaxSize()) {
@@ -687,11 +688,13 @@ private fun SectionPreview(
             Modifier.align(Alignment.CenterStart).padding(start = 52.dp).width(780.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (logo != null) {
-                Image(logo, contentDescription = title, modifier = Modifier.width(420.dp).height(54.dp),
-                    alignment = Alignment.CenterStart, contentScale = ContentScale.Fit)
-            } else Text(title, style = MaterialTheme.typography.displaySmall, color = TvColors.OnSurface,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.height(102.dp), contentAlignment = Alignment.CenterStart) {
+                if (logo != null) {
+                    Image(logo, contentDescription = title, modifier = Modifier.width(520.dp).fillMaxHeight(),
+                        alignment = Alignment.CenterStart, contentScale = ContentScale.Fit)
+                } else Text(title, style = MaterialTheme.typography.displaySmall, color = TvColors.OnSurface,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
             if (metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.bodyMedium,
                 color = TvColors.SecondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (item != null && !hideText) {
@@ -1173,7 +1176,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
         when {
             loading -> LoadingView("Loading $title…")
             recommendation != null -> {
-                SectionPreview(appState, rows[recommendation.row], recommendation.column, !header && LocalContentFocused.current,
+                SectionPreview(appState, rows, recommendation, !header && LocalContentFocused.current,
                     options = "Next list", header = header, onTranslated = { discovery?.refresh() })
                 SectionRows(rows, recommendation, home = false, highlighted = !header) { row, col ->
                     header = false
