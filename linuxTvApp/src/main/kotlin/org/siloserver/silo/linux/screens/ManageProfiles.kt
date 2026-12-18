@@ -1,6 +1,13 @@
 package org.siloserver.silo.linux.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -13,6 +20,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -23,6 +33,8 @@ import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.ui.LoadingView
+import org.siloserver.silo.linux.ui.TvCardShape
+import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvTextEntry
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
@@ -36,6 +48,8 @@ import org.siloserver.silo.model.profile.contentRatingOptions
 import org.siloserver.silo.model.profile.hasProfileNamed
 import org.siloserver.silo.model.profile.householdPrimary
 import org.siloserver.silo.model.profile.needsProfileReload
+import org.siloserver.silo.model.profile.ratingCeilingCaption
+import org.siloserver.silo.model.profile.ratingIsUnderCeiling
 import org.siloserver.silo.model.profile.withAccessLimits
 import org.siloserver.silo.model.server.ProfileMenuRow
 import org.siloserver.silo.model.server.profileMenuRow
@@ -131,6 +145,33 @@ internal fun ManageProfiles(app: SiloAppState, addOnly: Boolean = false) {
     }
 }
 
+private val profileRatings = listOf("G", "PG", "PG-13", "R", "NC-17")
+
+@Composable
+private fun RatingScale(steps: List<String?>, ceiling: String?) {
+    Row(Modifier.fillMaxWidth().clip(TvCardShape), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        steps.forEach { rating ->
+            val selected = rating == ceiling
+            val background = when {
+                selected -> TvColors.FocusedContainer
+                rating != null && ratingIsUnderCeiling(rating, ceiling, profileRatings) -> TvColors.OnSurface.copy(alpha = 0.26f)
+                else -> TvColors.SubtleSurface
+            }
+            Text(
+                rating ?: "Any",
+                Modifier.weight(1f).background(background).padding(vertical = 9.dp),
+                color = if (selected) TvColors.FocusedContent else TvColors.OnSurface,
+                style = MaterialTheme.typography.labelMedium,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+    Text(ratingCeilingCaption(ceiling).toDisplayString(), color = TvColors.SecondaryText,
+        style = MaterialTheme.typography.bodyMedium)
+}
+
 @Composable
 private fun ProfileForm(
     app: SiloAppState,
@@ -205,6 +246,15 @@ private fun ProfileForm(
         ), { confirmDelete = false }, "This permanently removes the profile and its viewing history.", busy = busy)
         return
     }
+    // Keep an unfamiliar saved rating available if the viewer moves away and back.
+    val steps: List<String?> = contentRatingOptions(profileRatings, original?.maxContentRating) + null
+    fun ratingIndex() = steps.indexOf(limits.maxContentRating)
+    fun chooseRating(index: Int) {
+        if (index in steps.indices) limits = limits.withContentRating(steps[index])
+    }
+    val ratingOption = TvOption("Maximum rating    ·    ${limits.maxContentRating ?: "Any"}") {
+        chooseRating((ratingIndex() + 1) % steps.size)
+    }
     val options = buildList {
         add(TvOption("Name    ·    ${name.ifBlank { "Enter a name" }}") { editingPin = false })
         if (household.farmAvatarsSupported) {
@@ -217,10 +267,7 @@ private fun ProfileForm(
         add(TvOption("Child profile    ${if (limits.isChild) "Yes" else "No"}") {
             limits = limits.withChild(!limits.isChild)
         })
-        add(TvOption("Maximum rating    ${limits.maxContentRating ?: "Any"}") {
-            val ratings = listOf<String?>(null) + contentRatingOptions(listOf("G", "PG", "PG-13", "R", "NC-17"), limits.maxContentRating)
-            limits = limits.withContentRating(ratings[(ratings.indexOf(limits.maxContentRating) + 1) % ratings.size])
-        })
+        add(ratingOption)
         if (household.requestsAllowedSupported) {
             add(TvOption("Requests    ${if (limits.requestsAllowed) "Allowed" else "Blocked"}") {
                 limits = limits.withRequestsAllowed(!limits.requestsAllowed)
@@ -244,9 +291,15 @@ private fun ProfileForm(
         add(TvOption("Save") { save() })
         if (profile != null && !profile.isPrimary) add(TvOption("Delete profile…") { confirmDelete = true })
     }
-    TvOptionList(if (profile == null) "Add profile" else "Edit profile", options, onBack, error = error,
-        busy = busy, focus = focus, preview = {
+    fun ratingFocused() = options.getOrNull(focus.intValue) === ratingOption
+    val hint = if (ratingFocused()) "{Left} {Right} Adjust    {Select} Next    {Back} Back"
+        else "{Select} Select     {Back} Back"
+    TvOptionList(if (profile == null) "Add profile" else "Edit profile", options, onBack, hint, error,
+        busy = busy, focus = focus,
+        adjust = { if (ratingFocused()) chooseRating(ratingIndex() + it) },
+        preview = {
             ProfilePicture(app, name, avatar, profile?.avatarUrl.takeIf { avatar == profile?.avatar }, 64.sp, Modifier.size(192.dp))
+            RatingScale(steps, limits.maxContentRating)
         })
     editingPin?.let { isPin ->
         TvTextEntry(if (isPin) "Enter a four-digit PIN" else "Profile name",

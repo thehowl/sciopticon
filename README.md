@@ -225,8 +225,11 @@ directly. After saving, choose who’s watching. With multiple profiles,
 through **Settings → Switch profile**. Enter the primary PIN if asked. On
 compatible servers, **Choose picture** lets you browse presets, and **Use
 initials** clears the current picture. Choose **Save** to apply your changes.
-The primary profile can't be deleted. Child profiles start with a PG limit
-and require a library selection.
+
+On **Maximum rating**, move left or right to adjust the limit. The scale
+highlights the chosen rating and shades the lower ratings it includes.
+**Any** removes the limit. Child profiles start at PG and require a library
+selection. The primary profile can’t be deleted.
 Changing or removing your current profile sends you back to the picker.
 
 Choose **Use a code** at sign-in to scan a QR code or type the eight-character
