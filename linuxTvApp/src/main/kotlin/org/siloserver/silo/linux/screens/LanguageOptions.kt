@@ -21,6 +21,7 @@ import org.siloserver.silo.model.settings.LibraryPlaybackPref
 import org.siloserver.silo.model.settings.SettingKeys
 import org.siloserver.silo.model.settings.LanguageOptions as Languages
 import org.siloserver.silo.model.settings.SubtitleAppearance
+import org.siloserver.silo.model.settings.SubtitleBrightness
 import org.siloserver.silo.model.settings.SubtitleBackgroundStylePreset
 import org.siloserver.silo.model.settings.SubtitleFontSizePreset
 import org.siloserver.silo.model.settings.SubtitlePositionPreset
@@ -263,6 +264,20 @@ private fun SubtitleOptions(settings: ViewingSettings, onBack: () -> Unit) {
         option("Position", style.position, SubtitlePositionPreset.entries.associateWith {
             if (it == SubtitlePositionPreset.LowerThird) "Lower third" else it.name
         }) { style.copy(position = it) }
+        if (settings.supports(Keys.SubtitleBrightness)) {
+            val current = settings.brightness.sdr
+            add(TvOption("Brightness    ·    $current%") {
+                picker = "Subtitle brightness" to SubtitleBrightness.STEPS.map { percent ->
+                    TvOption("$percent%" + if (percent == current) "    ·    Selected" else "") {
+                        settings.saveBrightness(percent)
+                        picker = null
+                    }
+                }
+            })
+            if (settings.overridden(Keys.SubtitleBrightness)) add(TvOption("Use profile brightness") {
+                settings.save(Keys.SubtitleBrightness, null)
+            })
+        }
         if (settings.overridden(Keys.SubtitleAppearance)) add(TvOption("Use profile appearance") {
             settings.save(Keys.SubtitleAppearance, null)
         })

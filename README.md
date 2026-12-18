@@ -334,6 +334,8 @@ show subtitles and how text subtitles look. Changes apply when playback
 starts. A preference saved for a specific series or library takes priority.
 Choose **Original language** to follow each title's audio language. If the
 language is unknown or unavailable, playback uses the file's default track.
+**Brightness** dims the text, outline and background together, independently
+of opacity. It changes SDR brightness on this device.
 Subtitle position requires mpv. Image subtitles, burned-in captions and
 tracks with their own styling may keep their original appearance.
 **Description language** sets the catalog language for this profile across

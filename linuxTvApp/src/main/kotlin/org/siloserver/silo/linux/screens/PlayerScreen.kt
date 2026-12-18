@@ -81,6 +81,7 @@ import org.siloserver.silo.watchtogether.RoomTransportIntent
 import org.siloserver.silo.linux.playback.StreamProxy
 import org.siloserver.silo.linux.playback.VideoChoices
 import org.siloserver.silo.linux.playback.VideoSizing
+import org.siloserver.silo.linux.playback.atBrightness
 import org.siloserver.silo.linux.playback.absoluteUrl
 import org.siloserver.silo.linux.playback.nextEpisode
 import org.siloserver.silo.linux.playback.replan
@@ -194,7 +195,7 @@ private fun PlayerAttempt(
     restart: (AppRoute.Player, Boolean) -> Unit,
 ) {
     val engine = remember {
-        val style = appState.viewing.appearance
+        val style = appState.viewing.appearance.atBrightness(appState.viewing.brightness.sdr)
         val native = playerWindow?.let { runCatching { MpvVideoEngine(it, style) }.getOrNull() }
         native ?: runCatching {
             DesktopVideoEngine(hasRetainedFrame = replacement != null && frame.width > 0, style = style)

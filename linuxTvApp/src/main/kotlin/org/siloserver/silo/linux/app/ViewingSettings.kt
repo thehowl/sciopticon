@@ -32,6 +32,7 @@ import org.siloserver.silo.model.settings.SeekIntervals
 import org.siloserver.silo.model.settings.SeekMedia
 import org.siloserver.silo.model.settings.SettingKeys
 import org.siloserver.silo.model.settings.SubtitleAppearance
+import org.siloserver.silo.model.settings.SubtitleBrightness
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.repository.SettingsRepository
 
@@ -86,6 +87,7 @@ internal class ViewingSettings(
     val supportsOpacity get() = (values[Keys.SubtitleAppearance]?.value as? JsonObject)
         ?.containsKey(SubtitleAppearance.TEXT_OPACITY_FIELD) == true
     val appearance get() = SubtitleAppearance.decode(values[Keys.SubtitleAppearance]?.value?.toString())
+    val brightness get() = SubtitleBrightness.decode(values[Keys.SubtitleBrightness]?.value?.toString())
     val cards get() = CardPresentation.decodeOrDefault(values[SettingKeys.UI_CARD_PRESENTATION]?.value)
     val cardScope get() = values[SettingKeys.UI_CARD_PRESENTATION]?.scope
     val resolution get() = QualityPresets.normalizeResolution(value(Keys.PreferredQuality))
@@ -200,6 +202,9 @@ internal class ViewingSettings(
         if (busy) pendingPlayback[key] = value else save(key, value)
     }
 
+    // Both Linux video paths render to SDR. Keep the profile's other ranges intact.
+    fun saveBrightness(sdr: Int) = save(Keys.SubtitleBrightness, Json.parseToJsonElement(brightness.copy(sdr = sdr).toJsonString()))
+
     fun saveAppearance(style: SubtitleAppearance) {
         val wire = Json.parseToJsonElement(style.toJsonString()).jsonObject
         save(Keys.SubtitleAppearance, if (supportsOpacity) wire else JsonObject(wire - SubtitleAppearance.TEXT_OPACITY_FIELD))
@@ -275,8 +280,11 @@ internal class ViewingSettings(
                 val mode = Keys.BufferingQualityMode
                 val manifest = if (key == null) app.settingsApi.contractKeys() else null
                 if (!isActive) return@launch
-                val available = if (manifest is ApiResult.Success) mode in manifest.data else supports(mode)
-                val result = repo.getEffectiveValues(if (available) keys + mode else keys, authority = owner)
+                val extras = listOf(mode, Keys.SubtitleBrightness).filter { id ->
+                    if (manifest is ApiResult.Success) id in manifest.data else supports(id)
+                }
+                val available = mode in extras
+                val result = repo.getEffectiveValues(keys + extras, authority = owner)
                 if (!isActive) return@launch
                 if (result is ApiResult.Success) {
                     values = result.data

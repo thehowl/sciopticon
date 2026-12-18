@@ -5,6 +5,16 @@ import org.siloserver.silo.model.settings.SubtitleBackgroundStylePreset
 import org.siloserver.silo.model.settings.SubtitlePositionPreset
 
 private fun String.rgb() = removePrefix("#")
+
+/** Brightness scales the colour channels. Alpha belongs to the separate opacity controls. */
+internal fun SubtitleAppearance.atBrightness(percent: Int): SubtitleAppearance {
+    if (percent == 100) return this
+    fun String.dim() = rgb().chunked(2).joinToString("", prefix = "#") {
+        ((it.toInt(16) * percent + 50) / 100).toString(16).padStart(2, '0')
+    }
+    return copy(fontColor = fontColor.dim(), textOutlineColor = textOutlineColor.dim(), backgroundColor = backgroundColor.dim())
+}
+
 private fun Int.alpha() = (this * 255 + 50) / 100
 private fun String.argb(opacity: Int) = "#${opacity.alpha().toString(16).padStart(2, '0')}${rgb()}"
 

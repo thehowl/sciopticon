@@ -40,6 +40,8 @@ def exercise(root, base, password):
     change("Select Down Down Down Select")
     change("Down Down Select Down Select")
     rig.shot("appearance-yellow")
+    change("Down " * 8 + "Select " + "Down " * 6 + "Select")
+    rig.shot("brightness-40")
     actions("Back")
     change("Down Select Down Select")
     wait_log("description-language:ar")
@@ -58,12 +60,12 @@ def exercise(root, base, password):
     wait_log("hud-hidden", 10)
     wait_screen(.55)
     frame = rig.shot("styled-subtitle")
-    # Pure yellow in the centre of the lower black bar comes from the SRT.
+    # 40% yellow in the lower black bar. Allow for VLC's chroma interpolation.
     yellow = rig.run(["convert", str(frame), "-gravity", "South", "-crop", "30%x25%+0+0",
-                      "-fx", "r>.65&&g>.65&&b<.3?1:0", "-format", "%[fx:mean]", "info:"])
-    assert float(yellow.stdout) > .001, "Yellow subtitle not visible"
+                      "-fx", "abs(r-.4)<.03&&abs(g-.4)<.03&&b<.05?1:0", "-format", "%[fx:mean]", "info:"])
+    assert float(yellow.stdout) > .004, "Dim yellow subtitle not visible"
     assert "subtitle-mount-failed" not in read_log()
-    print("PASS automatic external subtitles, saved size and yellow text after restart")
+    print("PASS external subtitles, saved size and yellow text at 40% brightness after restart")
     if os.environ.get("SILO_RIG_REMOTE") == "1":
         change_subtitles()
 
