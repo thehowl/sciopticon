@@ -109,6 +109,8 @@ import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.section.SectionItem
 import org.siloserver.silo.model.section.episodeCardLabel
+import org.siloserver.silo.model.server.ProfileMenuRow
+import org.siloserver.silo.model.server.profileMenuRow
 import org.siloserver.silo.model.settings.EpisodeSpoilers
 import org.siloserver.silo.overlays.CardWatchStatus
 import org.siloserver.silo.overlays.OverlayDataExtractor
@@ -186,17 +188,23 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
     val requestsEnabled by appState.requestsFeature.isEnabled.collectAsState()
     val partyEnabled = appState.parties.available
     val unread by appState.notifications.unreadCount.collectAsState()
-    var menuIndex by remember(requestsEnabled, partyEnabled) { mutableStateOf(0) }
+    val account by appState.serverRegistry.activeAccount.collectAsState()
+    val profileRow = profileMenuRow(appState.profiles.size, account?.maxProfiles)
+    var menuIndex by remember(requestsEnabled, partyEnabled, profileRow) { mutableStateOf(0) }
     val updates = appState.updates
     fun shortcut(label: String, open: () -> Unit) = TvOption(label) {
         appState.profileMenuOpen = false
         open()
     }
     val menuItems = buildList {
-        add(shortcut("Switch profile") {
-            appState.loadProfiles()
-            appState.navigate(AppRoute.Profiles)
-        })
+        when (profileRow) {
+            ProfileMenuRow.SwitchProfile -> add(shortcut("Switch profile") {
+                appState.loadProfiles()
+                appState.navigate(AppRoute.Profiles)
+            })
+            ProfileMenuRow.AddProfile -> add(shortcut("Add profile") { appState.navigate(AppRoute.AddProfile) })
+            ProfileMenuRow.None -> Unit
+        }
         add(shortcut(if (unread > 0) "Settings   ·   $unread unread" else "Settings") { appState.navigate(AppRoute.Settings) })
         if (requestsEnabled) add(shortcut("Requests") { appState.navigate(AppRoute.Requests()) })
         if (partyEnabled) add(shortcut("Watch Party") { appState.navigate(AppRoute.Party()) })

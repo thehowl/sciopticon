@@ -215,8 +215,10 @@ hours away. The timer starts when Sciopticon exits normally. If the app
 stops unexpectedly, a timed setting asks on the next launch. Opening the
 Steam overlay or keyboard keeps the current session active.
 
-From **Switch profile** or the profile picker, choose **Manage profiles**
-to add or edit household profiles. Enter the primary PIN if asked. On
+With one profile and room for another, the profile menu opens **Add profile**
+directly. After saving, choose who’s watching. With multiple profiles,
+**Switch profile** opens the picker. You can always reach **Manage profiles**
+through **Settings → Switch profile**. Enter the primary PIN if asked. On
 compatible servers, **Choose picture** lets you browse presets, and **Use
 initials** clears the current picture. Choose **Save** to apply your changes.
 The primary profile can't be deleted. Child profiles start with a PG limit

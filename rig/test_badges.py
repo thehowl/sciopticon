@@ -43,9 +43,10 @@ def exercise(root, base, password, headers):
         wait_screen(.7)
 
     def profile(sequence, expected):
+        mark = len(read_log())
         drive.tap("START", .4)
         actions("Select")
-        wait_log("navigate:Profiles")
+        wait_log(":Profiles", after=mark)
         wait_screen(.65)
         change(sequence, expected)
         wait_log("home-loaded:")

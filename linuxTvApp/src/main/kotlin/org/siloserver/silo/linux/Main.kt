@@ -233,6 +233,7 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
             AppRoute.PasswordChange -> PasswordChangeScreen(appState)
             AppRoute.Profiles -> ProfilesScreen(appState)
             AppRoute.ManageProfiles -> ManageProfiles(appState)
+            AppRoute.AddProfile -> ManageProfiles(appState, addOnly = true)
             AppRoute.Shell -> ShellScreen(appState, onExit)
             is AppRoute.Detail -> key(route) { DetailScreen(appState, route, music) }
             is AppRoute.Extras -> ExtrasScreen(appState, route)

@@ -212,7 +212,7 @@ def exercise(root, base, password, headers, movie, series):
         mark = len(read_log())
         drive.tap("START", .35)
         actions("Select")
-        wait_log("navigate:Profiles", after=mark)
+        wait_log(":Profiles", after=mark)  # Add profile rechecks for viewers created on another device.
         wait_screen(.65)
         actions(selection)
         wait_log("profile-selected:" + name, after=mark)

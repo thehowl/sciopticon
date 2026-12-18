@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.app.toDisplayString
@@ -36,10 +37,12 @@ import org.siloserver.silo.model.profile.hasProfileNamed
 import org.siloserver.silo.model.profile.householdPrimary
 import org.siloserver.silo.model.profile.needsProfileReload
 import org.siloserver.silo.model.profile.withAccessLimits
+import org.siloserver.silo.model.server.ProfileMenuRow
+import org.siloserver.silo.model.server.profileMenuRow
 import org.siloserver.silo.network.ApiResult
 
 @Composable
-internal fun ManageProfiles(app: SiloAppState) {
+internal fun ManageProfiles(app: SiloAppState, addOnly: Boolean = false) {
     val repo = app.profileRepository
     val session = repo.householdManagement
     val verification by session.reverify.collectAsState()
@@ -55,6 +58,12 @@ internal fun ManageProfiles(app: SiloAppState) {
         if (!repo.identityScopeUnchanged(scope)) return@LaunchedEffect
         if (result !is ApiResult.Success) {
             error = result.displayError()
+            return@LaunchedEffect
+        }
+        // Another device may have added a viewer since the last profile list.
+        if (addOnly && profileMenuRow(result.data.profiles.size, result.data.maxProfiles) != ProfileMenuRow.AddProfile) {
+            app.onProfilesLoaded(result.data)
+            app.replace(AppRoute.Profiles)
             return@LaunchedEffect
         }
         val primary = result.data.profiles.householdPrimary()
@@ -81,16 +90,18 @@ internal fun ManageProfiles(app: SiloAppState) {
     }
     val current = household
     when {
-        current == null && error != null -> TvOptionList("Manage profiles",
+        current == null && error != null -> TvOptionList(if (addOnly) "Add profile" else "Manage profiles",
             listOf(TvOption("Retry", ::reload)), { app.back() }, error = error)
         current == null -> {
             LoadingView("Checking household…")
             RegisterTvInput { if (it == TvAction.Back) app.back() }
         }
-        editing -> ProfileForm(app, current, existing, { editing = false }) { uncertain ->
+        addOnly || editing -> ProfileForm(app, current, existing, {
+            if (addOnly) app.back() else editing = false
+        }) { uncertain ->
             if (!session.isActive.value) {
                 app.back()
-            } else if (existing != null && existing?.id == app.activeProfile?.id) {
+            } else if (addOnly || (existing != null && existing?.id == app.activeProfile?.id)) {
                 app.requireProfileSelection()
             } else {
                 app.loadProfiles()

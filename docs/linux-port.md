@@ -130,8 +130,11 @@ Added desktop platform actuals/sources:
     Poster and episode badges use Silo's overlay registry and the Android
     layout rules. A profile can override the server's layout and visibility
     separately. Watched checks, remaining counts and progress stay visible.
-  - The profile menu offers Switch profile, Settings, Sign out and Exit
-    Sciopticon. Requests and Watch Party appear when available.
+  - With one viewer, the profile menu offers Add profile unless the account
+    is at its limit. With multiple viewers, it offers Switch profile. Add
+    checks the household again before asking for the primary PIN.
+    Settings, Sign out and Exit Sciopticon are always available. Requests
+    and Watch Party appear when available.
   - Home rows from `HomeViewModel`, with poster rows and 16:9 backdrop/progress
     rows, a preview of the focused item and per-card actions. The desktop
     artwork loader bounds its request concurrency and Skia pixel cache.

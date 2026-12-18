@@ -35,6 +35,7 @@ import org.siloserver.silo.model.navigation.tvMediaModeForLibraryType
 import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.personal.UserLibrary
 import org.siloserver.silo.model.profile.Profile
+import org.siloserver.silo.model.profile.ProfilesResponse
 import org.siloserver.silo.model.profile.authorizedProfileToken
 import org.siloserver.silo.model.request.RequestMediaResult
 import org.siloserver.silo.model.server.AccountEntry
@@ -143,6 +144,7 @@ sealed interface AppRoute {
     data object PasswordChange : AppRoute
     data object Profiles : AppRoute
     data object ManageProfiles : AppRoute
+    data object AddProfile : AppRoute
     data object Shell : AppRoute
     data class Detail(
         val contentId: String,
@@ -526,8 +528,7 @@ class SiloAppState(
         profilesError = null
         when (val result = profileRepository.householdProfiles()) {
             is ApiResult.Success -> {
-                profilesLoading = false
-                profiles = result.data.profiles
+                onProfilesLoaded(result.data)
                 val selected = result.data.profiles.firstOrNull { it.id == storedProfileId }
                 if (selected != null) {
                     activeProfile = selected
@@ -658,6 +659,12 @@ class SiloAppState(
 
     private var profilesJob: Job? = null
 
+    fun onProfilesLoaded(household: ProfilesResponse) {
+        profiles = household.profiles
+        profilesLoading = false
+        profilesError = null
+    }
+
     fun loadProfiles() {
         profilesJob?.cancel()
         profilesLoading = true
@@ -667,10 +674,7 @@ class SiloAppState(
             val result = profileRepository.householdProfiles()
             if (!profileRepository.identityScopeUnchanged(expected)) return@launch
             when (result) {
-                is ApiResult.Success -> {
-                    profiles = result.data.profiles
-                    profilesLoading = false
-                }
+                is ApiResult.Success -> onProfilesLoaded(result.data)
                 is ApiResult.Error -> {
                     profilesLoading = false
                     if (result.isPasswordChangeRequired()) onAuthenticated(passwordChangeRequired = true)

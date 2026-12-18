@@ -189,7 +189,7 @@ def exercise(root, password, headers, _movie, series):
     front.enabled = front.checked = False
     mark = len(read_log())
     drive.tap("START", .4)
-    actions("Select")
+    actions("Down Select Select")  # Settings → Switch profile, even with one viewer
     wait_log("navigate:Profiles", after=mark)
     assert front.closed.wait(6)
     front.connected.clear()
