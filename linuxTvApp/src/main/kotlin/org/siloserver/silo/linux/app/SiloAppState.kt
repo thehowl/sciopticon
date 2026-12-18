@@ -243,6 +243,7 @@ class SiloAppState(
     val tokenManager: TokenManager = koin.get()
     val playbackRepository: PlaybackRepository = koin.get()
     val playbackApi: PlaybackV2Api = koin.get()
+    internal val connectionTests = org.siloserver.silo.linux.playback.ConnectionTests(this)
     val personalApi: PersonalDataApi = koin.get()
     val notifications: NotificationsRepository = koin.get()
     internal val parties = DesktopParties(koin, scope)
@@ -760,6 +761,7 @@ class SiloAppState(
         pendingPinProfile = null
         requestsFeature.reset()
         viewing.clear()
+        connectionTests.clear()
         lastVideoDecoder = null
         shuffles.reset()
         ratingSources.reset()

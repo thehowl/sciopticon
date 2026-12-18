@@ -66,6 +66,7 @@ python3 rig/test_titles.py    # watched status, grouped encodes, collections, sh
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
 python3 rig/test_badges.py    # profile isolation and badge placement at 1280×800
 python3 rig/test_buffering.py # throttle video, verify a lower plan and restore
+python3 rig/test_connection.py # automatic test, redirects and four-stream comparison
 python3 rig/test_subtitle_style.py  # saved preferences and rendered subtitle color
 
 # Optional: SDL3 physical and Steam virtual gamepad icons, hotplug, overlay focus and mixed entry (python3-evdev, libXtst, xprop).
@@ -167,6 +168,10 @@ The buffering suite creates its own server. A loopback proxy throttles a
 generated video after startup. The test checks the measured throughput, the
 server's lower HLS stream, the controller prompt and a return to the original
 file. Any learned limit stays on that disposable server.
+
+The connection suite gives a disposable server a separate loopback download
+origin. It checks the quick test’s cutoff, the manual test’s measurement
+window, and that every redirected download omits Silo identity headers.
 
 The viewing suite covers a profile switch, library filter isolation, clearing
 a device override, saved rewind time, skip and undo, and early Up Next. The

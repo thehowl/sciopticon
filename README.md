@@ -247,7 +247,15 @@ or stop shuffling. A collection with just one playable item ends after it.
 preferences. **Settings → Connection speed** shows the last test, playback
 sample and bitrate Silo uses for automatic quality when available. Run a
 test to update it (up to 1 GB), or clear a limit Silo learned from earlier
-playback. Clearing a learned limit preserves your own bitrate setting.
+playback. On compatible servers, you can compare a single stream with four
+connections. Only the single stream informs Auto. Clearing a learned limit
+preserves your own bitrate setting.
+
+**Automatic speed tests** are opt-in per profile on this device. While you
+browse, Sciopticon can check an unmetered connection if Silo needs a fresh
+reading. A quick test uses up to 100 MB and stops when it reaches the
+server's target. These tests require an unmetered connection reported by
+NetworkManager or a server on this computer.
 
 When your server and profile allow Requests, use the Requests shortcut in
 Search or open **Requests** in the profile menu. The header switches between

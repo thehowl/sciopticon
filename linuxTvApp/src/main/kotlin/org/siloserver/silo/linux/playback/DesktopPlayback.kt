@@ -31,6 +31,7 @@ import org.siloserver.silo.model.playback.PlaybackStreamProtocol
 import org.siloserver.silo.model.playback.PlaybackFailureV3
 import org.siloserver.silo.domain.player.BufferingQualityMode
 import org.siloserver.silo.domain.player.BufferingQualityReplan
+import org.siloserver.silo.model.playback.BANDWIDTH_ESTIMATE_SOURCE_PROBE
 import org.siloserver.silo.model.playback.LEARNED_LIMIT_IGNORE
 import org.siloserver.silo.model.playback.PlaybackPlanV3
 import org.siloserver.silo.model.playback.PlaybackReplanRequestV3
@@ -307,8 +308,13 @@ suspend fun startDesktopPlayback(
         capabilities = caps,
         clientPlaybackContext = context,
     )
+    // A speed test is a hint for the initial plan only. Replans may carry a
+    // separate, lower estimate from the buffering controller.
+    val estimate = appState.connectionTests.playbackStarting(owner)
     val result = appState.playbackRepository.startPlaybackV3(
-        request = request,
+        request = if (estimate == null || audio != null || route.party != null) request else request.copy(
+            bandwidthEstimateKbps = estimate, bandwidthEstimateSource = BANDWIDTH_ESTIMATE_SOURCE_PROBE,
+        ),
         expectedMetadataOwner = owner,
         allowsLocalRoute = true,
     )

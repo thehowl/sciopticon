@@ -70,6 +70,9 @@ internal class ViewingSettings(
     private var audioTabKey = ""
     private var audioDelayKey = ""
     private var modeKey = ""
+    private var autoTestKey = ""
+    var autoTest by mutableStateOf(false)
+        private set
     var bufferingMode by mutableStateOf(BufferingQualityMode.Default)
         private set
     var audioDelayMs by mutableStateOf(0)
@@ -134,6 +137,7 @@ internal class ViewingSettings(
         bufferingMode = BufferingQualityMode.Default
         titleArt = TitleArtPreference()
         localAutoplay = false
+        autoTest = false
         error = null
         busy = false
     }
@@ -145,6 +149,8 @@ internal class ViewingSettings(
         rewindKey = "rewind:${entry.id}:${entry.accountId}:${profile.id}"
         audioTabKey = "audio-tab:${entry.id}:${entry.accountId}:${profile.id}"
         modeKey = "buffering:${entry.id}:${entry.accountId}:${profile.id}"
+        autoTestKey = "quick-test:${entry.id}:${entry.accountId}:${profile.id}"
+        autoTest = app.preferences.getBoolean(autoTestKey)
         bufferingMode = BufferingQualityMode.fromWire(app.preferences.getString(modeKey)) ?: BufferingQualityMode.Default
         showAudio = app.preferences.getBoolean(audioTabKey, true)
         audioDelayKey = "${Keys.AudioSyncMs}:${entry.id}:${entry.accountId}:${profile.id}"
@@ -155,6 +161,12 @@ internal class ViewingSettings(
         autoplayKey = "autoplay:${entry.id}:${profile.id}"
         localAutoplay = app.preferences.getBoolean(autoplayKey)
         refresh()
+    }
+
+    fun toggleAutoTest() {
+        autoTest = !autoTest
+        app.preferences.edit().putBoolean(autoTestKey, autoTest).apply()
+        app.trace("connection-auto:$autoTest")
     }
 
     fun toggleAudioTab() {

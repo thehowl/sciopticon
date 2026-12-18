@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -150,6 +151,10 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
         add("Exit Sciopticon")
     }
     val activeProfile = appState.activeProfile
+    val test = appState.viewing.autoTest && LocalWindowInfo.current.isWindowFocused && !updates.installing
+    LaunchedEffect(activeProfile?.id, test) {
+        if (test && activeProfile != null) appState.connectionTests.run(manual = false)
+    }
 
     fun topIndexForTab(tab: ShellTab): Int = topItems.indexOfFirst {
         if (tab == ShellTab.Search) it is TopItem.Search else it is TopItem.Tab && it.tab == tab
