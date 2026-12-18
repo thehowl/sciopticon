@@ -307,6 +307,9 @@ Open **Sleep timer** during solo playback to pause after 15, 30, 45, 60
 or 90 minutes. The timer continues across episodes, shuffled titles and
 audiobook chapters. You can cancel it in the same menu or exit playback.
 
+On posters, a green check means watched. A number in the same corner
+shows how many episodes remain in a series you’ve started.
+
 **Settings → Display and startup → Poster size** fits seven, six or five
 titles across a row with Compact, Standard or Large. The size follows your
 profile across TVs. Turn on **Set size on this device only** before changing

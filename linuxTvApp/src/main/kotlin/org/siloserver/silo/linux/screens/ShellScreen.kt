@@ -89,6 +89,7 @@ import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.section.SectionItem
 import org.siloserver.silo.model.settings.EpisodeSpoilers
+import org.siloserver.silo.overlays.CardWatchStatus
 import org.siloserver.silo.model.section.cappedForRow
 import org.siloserver.silo.model.section.offersExploreAll
 import org.siloserver.silo.network.ApiResult
@@ -795,6 +796,7 @@ private fun HomeRow(
                         caption = item.caption(),
                         progress = progress,
                         badge = episodeBadge,
+                        status = CardWatchStatus.of(item.userState),
                         onClick = {
                             appState.homeRow = rowIndex
                             appState.homeCol = colIndex
@@ -853,6 +855,7 @@ private fun DiscoverRows(
                         PosterCard(item.title, item.artwork(),
                             LocalContentFocused.current && focused && i == row && j == col,
                             caption = item.caption(), progress = item.progressFraction(), badge = item.episodeBadge(),
+                            status = CardWatchStatus.of(item.userState),
                             onClick = { open(section, j) })
                     }
                 }
@@ -1346,6 +1349,8 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                             imageUrl = item.artwork(),
                             focused = focused,
                             caption = item.caption(),
+                            status = CardWatchStatus.of(item.userState),
+                            progress = item.progressFraction(),
                             onClick = {
                                 appState.searchZone = 1
                                 appState.searchIndex = index

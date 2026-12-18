@@ -63,6 +63,7 @@ import org.siloserver.silo.model.settings.CardPosterSize
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.apiv2.CatalogContinuationV2
 import org.siloserver.silo.network.map
+import org.siloserver.silo.overlays.CardWatchStatus
 import org.siloserver.silo.repository.searchPeopleResult
 
 internal fun SiloAppState.openCollection(card: SectionCollectionCard) {
@@ -298,6 +299,7 @@ internal fun CatalogGrid(
                 focused = focused && index == i,
                 caption = caption(item),
                 progress = item.progressFraction(),
+                status = CardWatchStatus.of(item.userState),
                 onClick = { onSelect(i) },
             )
         }

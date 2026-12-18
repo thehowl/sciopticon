@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.semantics
 
 // All artwork uses a 24 × 24 viewport. The seek arrows keep the digits upright.
 internal enum class MediaGlyph(data: String) {
+    Check("M4 12 L9 17 L20 6"),
     Stack("M12 3 L22 8 L12 13 L2 8 Z M2 12 L12 17 L22 12 M2 16 L12 21 L22 16"),
     Clock("M12 3 A9 9 0 1 1 11.99 3 M12 7 V12 L16 14"),
     Compass("M12 3 A9 9 0 1 1 11.99 3 M16 8 L13 13 L8 16 L11 11 Z"),
@@ -41,9 +42,10 @@ internal fun MediaIcon(
 ) {
     Canvas(modifier.semantics { if (description != null) contentDescription = description }) {
         scale(size.minDimension / 24f, pivot = Offset.Zero) {
-            drawPath(icon.path, tint, style = Stroke(1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            val stroke = if (icon == MediaGlyph.Check) 3.25f else 1.8f
+            drawPath(icon.path, tint, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
             when {
-                icon == MediaGlyph.SeekBack || icon == MediaGlyph.SeekForward -> Unit
+                icon == MediaGlyph.Check || icon == MediaGlyph.SeekBack || icon == MediaGlyph.SeekForward -> Unit
                 fill == 1f -> drawPath(icon.path, tint)
                 fill > 0f -> clipRect(right = 24f * fill, bottom = 24f) { drawPath(icon.path, tint) }
             }

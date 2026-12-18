@@ -35,6 +35,7 @@ import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvPillButton
 import org.siloserver.silo.model.calendar.CalendarFilter
+import org.siloserver.silo.overlays.CardWatchStatus
 import org.siloserver.silo.viewmodel.CalendarFilterStore
 import org.siloserver.silo.viewmodel.CalendarViewModel
 import java.time.LocalDate
@@ -134,6 +135,7 @@ internal fun CalendarContent(app: SiloAppState, input: ShellContentInput) {
                 itemsIndexed(titles) { i, item ->
                     val caption = item.episodeTitle ?: item.airTime
                     PosterCard(item.title, item.posterUrl, focused && zone == 2 && index == i,
+                        status = if (item.watched) CardWatchStatus.Watched else CardWatchStatus.None,
                         caption = caption, onClick = { index = i; open(i) })
                 }
             }

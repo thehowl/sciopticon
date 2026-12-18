@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.CircularProgressIndicator
@@ -68,6 +69,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.siloserver.silo.linux.app.LocalCards
+import org.siloserver.silo.overlays.CardWatchStatus
+import org.siloserver.silo.overlays.EDGE_INSET
+import org.siloserver.silo.overlays.POSTER_REFERENCE_WIDTH
+import org.siloserver.silo.overlays.WATCH_STATUS_SIZE
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import java.io.IOException
@@ -179,6 +184,7 @@ fun PosterCard(
     caption: String? = null,
     progress: Float? = null,
     badge: String? = null,
+    status: CardWatchStatus = CardWatchStatus.None,
     width: Dp = 164.dp * LocalCards.current.posterSize.posterScale,
     onClick: () -> Unit = {},
 ) {
@@ -220,6 +226,23 @@ fun PosterCard(
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 ) {
                     Text(badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            if (status != CardWatchStatus.None) {
+                val unit = width / POSTER_REFERENCE_WIDTH.toFloat()
+                val diameter = (unit * WATCH_STATUS_SIZE.toFloat()).coerceAtLeast(21.dp)
+                val watched = status == CardWatchStatus.Watched
+                val background = if (watched) Color(0xFF00BC7D) else TvColors.Scrim
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(unit * EDGE_INSET.toFloat())
+                        .widthIn(min = diameter).height(diameter)
+                        .background(background, TvPillShape).border(1.dp, Color.White.copy(alpha = .3f), TvPillShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (status is CardWatchStatus.EpisodesLeft) {
+                        Text(status.count.toString(), modifier = Modifier.padding(horizontal = 6.dp),
+                            color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 15.sp)
+                    } else MediaIcon(MediaGlyph.Check, Color.White, Modifier.size(diameter * .66f), "Watched")
                 }
             }
             if (progress != null && progress > 0f) {
