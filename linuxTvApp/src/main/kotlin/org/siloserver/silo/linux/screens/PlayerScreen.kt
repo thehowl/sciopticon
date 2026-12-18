@@ -842,12 +842,14 @@ private fun PlayerAttempt(
     LaunchedEffect(gesture) {
         val hold = gesture ?: return@LaunchedEffect
         delay(300)
-        if (stopped || changing || ended) return@LaunchedEffect
+        if (gesture !== hold || stopped || changing || ended) return@LaunchedEffect
         hold.resume = isPlaying && party == null && activeSession?.audio == null
         if (hold.resume) engine?.pause()
         var frames = 0
         while (isActive) {
             withFrameNanos { }
+            // Release can precede Compose cancelling this frame callback.
+            if (gesture !== hold) return@LaunchedEffect
             val elapsed = (System.nanoTime() - hold.start) / 1_000_000L
             val target = hold.position(elapsed / 1000.0)
             hold.preview = target

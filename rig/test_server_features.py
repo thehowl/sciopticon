@@ -371,6 +371,7 @@ def held_seeking():
     assert speeds[-1] > 2 * speeds[0] and targets[0] >= preview[-1][0], speeds
     wait_screen(.5)
     assert positions(mark) == targets, "seeking continued after release"
+    assert "seek-preview:" not in read_log()[mark:].split("player-seek:", 1)[1], "late preview after release"
     print(f"PASS accelerating timeline: {len(preview)} preview samples, one decoder seek")
     drive.tap("RB", .5)
     after = positions(mark)
