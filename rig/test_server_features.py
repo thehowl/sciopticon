@@ -162,6 +162,26 @@ def accounts(base, headers):
     wait_log("profile-selected:rig", after=mark)
     wait_log("home-loaded:", after=mark)
     print("PASS restored the first login through its own profile picker")
+    mark = len(read_log())
+    drive.tap("START", .4)
+    actions("Down Select")
+    actions("Down " * 5 + "Select")
+    wait_log("accounts:servers=1:logins=2", after=mark)
+    actions("Down " * 3 + "Select Select")
+    rig.enter_text("Family room")
+    wait_log("server-renamed:custom=true", after=mark)
+    actions("Down Down Select")
+    wait_log("navigate:Forget", after=mark)
+    rig.shot("sign-out-second")
+    actions("Select")
+    wait_log("back:Accounts", after=mark)
+    assert "account-removed:" not in read_log()[mark:]
+    actions("Down " * 3 + "Select Down Down Select Down Select")
+    wait_log("account-removed:active=false", after=mark)
+    wait_log("accounts:servers=1:logins=1", after=mark)
+    actions("Back Back")
+    wait_log("back:Shell", after=mark)
+    print("PASS renamed server and confirmed sign-out of only the second login")
 
 
 def guest(base, headers):
@@ -413,6 +433,16 @@ def audiobook():
     print("PASS author, series and narrator lists open matching books and restore focus")
     actions("Select")
     wait_log("detail-loaded:type=audiobook")
+    wait_log("detail-actions:play=1:", after=mark)
+    actions("Right Right Right Select Select")
+    assert "watched-updated:audiobook:" not in read_log()[mark:]
+    for done in ("true", "false"):
+        mark = len(read_log())
+        actions("Select Down Select")
+        wait_log("watched-updated:audiobook:" + done, after=mark)
+        wait_log("detail-loaded:type=audiobook", after=mark)
+        wait_screen(.45)
+    print("PASS audiobook completion defaults to Cancel, saves and can be undone")
     drive.tap("Y", .45)
     wait_log("book-contents:page=Book:")
     actions("Select")
