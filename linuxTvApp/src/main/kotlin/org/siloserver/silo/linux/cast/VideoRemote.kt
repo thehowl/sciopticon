@@ -23,12 +23,16 @@ internal class Phone(name: String) {
     @Volatile var allowed: Boolean? = null
 }
 
+internal enum class DiscoveryStatus(val label: String) {
+    Starting("Starting…"), On("On"), NoNetwork("No local network"), Retrying("Retrying…"), Unavailable("Unavailable")
+}
+
 // Only the UI thread touches the current player or grants a connection.
 // Playback plans and episodes can change without dropping the approved phone.
 internal class VideoRemote(private val app: SiloAppState, private val key: String) {
     var enabled by mutableStateOf(app.preferences.getBoolean(key))
         private set
-    var status by mutableStateOf("Starting…")
+    var status by mutableStateOf(DiscoveryStatus.Starting)
     var pending by mutableStateOf<Phone?>(null)
         private set
     var connected by mutableStateOf<Phone?>(null)
@@ -60,7 +64,7 @@ internal class VideoRemote(private val app: SiloAppState, private val key: Strin
         enabled = !enabled
         app.preferences.edit().putBoolean(key, enabled).apply()
         if (!enabled) revoke()
-        status = "Starting…"
+        status = DiscoveryStatus.Starting
         trace("enabled:$enabled")
     }
 
@@ -111,15 +115,14 @@ internal fun rememberVideoRemote(app: SiloAppState): VideoRemote? {
                     deviceName = "Sciopticon",
                     deviceId = id,
                     serverId = entry.id,
-                    serverIdentity = app.serverIdentity.identityOf(entry),
                     supportedVersions = SiloCastProtocol.supportedVersions,
                     features = listOf(SiloCastFeature.CloseReason, SiloCastFeature.Presence),
                 )
-                listenForPhone(remote, hello)
+                listenForPhone(remote, hello) { app.serverIdentity.identityOf(entry) }
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
-                remote.status = "Unavailable"
+                remote.status = DiscoveryStatus.Unavailable
                 remote.trace("unavailable:${error.javaClass.simpleName}")
             }
         }

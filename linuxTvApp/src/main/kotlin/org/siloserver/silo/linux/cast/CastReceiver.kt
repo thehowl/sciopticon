@@ -3,13 +3,17 @@ package org.siloserver.silo.linux.cast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.siloserver.silo.cast.SiloCastCloseReason
 import org.siloserver.silo.cast.SiloCastError
 import org.siloserver.silo.cast.SiloCastFeature
@@ -21,21 +25,32 @@ import org.siloserver.silo.cast.SiloCastPeerRole
 import org.siloserver.silo.cast.SiloCastProtocol
 import org.siloserver.silo.linux.platform.lanAddress
 import org.siloserver.silo.network.DesktopServerRegistry
+import java.io.IOException
 import java.net.ServerSocket
 import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicReference
 import javax.jmdns.JmDNS
 import javax.jmdns.ServiceInfo
 
-internal suspend fun listenForPhone(remote: VideoRemote, hello: SiloCastHello) = withContext(Dispatchers.IO) {
-    val record = buildMap {
-        put("v", SiloCastProtocol.version.toString())
-        put("id", hello.deviceId)
-        put("name", hello.deviceName)
-        put("playing", "1")
-        hello.serverId?.let { put("server", it) }
-        hello.serverIdentity?.let { put("serverIdentity", it) }
-    }
+private fun SiloCastHello.record() = buildMap {
+    put("v", SiloCastProtocol.version.toString())
+    put("id", deviceId)
+    put("name", deviceName)
+    put("playing", "1")
+    serverId?.let { put("server", it) }
+    serverIdentity?.let { put("serverIdentity", it) }
+}
+
+internal suspend fun listenForPhone(
+    remote: VideoRemote,
+    hello: SiloCastHello,
+    resolveIdentity: suspend () -> String?,
+) = withContext(Dispatchers.IO) {
+    // Android shows an empty picker after eight seconds, also the identity
+    // probe's timeout. Advertise the URL match first if verification is slow.
+    val identity = async { resolveIdentity() }
+    val current = AtomicReference(hello.copy(serverIdentity = withTimeoutOrNull(1_000) { identity.await() }))
     val name = "SiloCast-${hello.deviceId.take(8)}"
     // A Deck may resume on a different Wi-Fi network mid-video.
     flow {
@@ -45,39 +60,60 @@ internal suspend fun listenForPhone(remote: VideoRemote, hello: SiloCastHello) =
         }
     }.distinctUntilChanged().collectLatest { address ->
         if (address == null) {
-            withContext(Dispatchers.Main) { remote.status = "No local network" }
+            withContext(Dispatchers.Main) { remote.status = DiscoveryStatus.NoNetwork }
             return@collectLatest
         }
-        try {
-            ServerSocket(0, 1, address).use { server ->
-                server.soTimeout = 500
-                JmDNS.create(address, name).use { dns ->
-                    val type = "${SiloCastProtocol.serviceType}.local."
-                    dns.registerService(ServiceInfo.create(type, name, server.localPort, 0, 0, record))
-                    remote.trace("listening:${server.localPort}")
-                    withContext(Dispatchers.Main) { remote.status = "On" }
-                    while (currentCoroutineContext().isActive) {
-                        val socket = try {
-                            server.accept()
-                        } catch (_: SocketTimeoutException) {
-                            continue
-                        }
-                        socket.use {
-                            try {
-                                val tls = CastTransport(it)
-                                tls.serve { controlSession(tls, hello, remote) }
-                            } catch (cancel: CancellationException) {
-                                throw cancel
-                            } catch (e: Exception) {
-                                // A closed phone, failed handshake or invalid frame only ends this connection.
-                                remote.trace("closed:${e.javaClass.simpleName}")
+        while (currentCoroutineContext().isActive) {
+            try {
+                ServerSocket(0, 1, address).use { server ->
+                    JmDNS.create(address, name).use { dns ->
+                        val snapshot = current.get()
+                        val service = ServiceInfo.create("${SiloCastProtocol.serviceType}.local.", name,
+                            server.localPort, 0, 0, snapshot.record())
+                        dns.registerService(service)
+                        remote.trace("listening:${server.localPort}")
+                        withContext(Dispatchers.Main) { remote.status = DiscoveryStatus.On }
+                        coroutineScope {
+                            if (snapshot.serverIdentity == null) launch {
+                                val id = identity.await() ?: return@launch
+                                val verified = hello.copy(serverIdentity = id)
+                                current.set(verified)
+                                service.setText(verified.record())
+                                remote.trace("identity")
                             }
+                            acceptPhones(server, remote, current)
                         }
                     }
                 }
+            } catch (error: IOException) {
+                remote.trace("retry:${error.javaClass.simpleName}")
+                withContext(Dispatchers.Main) { remote.status = DiscoveryStatus.Retrying }
+            } finally {
+                remote.trace("stopped")
             }
-        } finally {
-            remote.trace("stopped")
+            delay(5_000)
+        }
+    }
+}
+
+private suspend fun acceptPhones(server: ServerSocket, remote: VideoRemote, current: AtomicReference<SiloCastHello>) {
+    server.soTimeout = 500
+    while (currentCoroutineContext().isActive) {
+        val socket = try {
+            server.accept()
+        } catch (_: SocketTimeoutException) {
+            continue
+        }
+        socket.use {
+            try {
+                val tls = CastTransport(it)
+                tls.serve { controlSession(tls, current.get(), remote) }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (e: Exception) {
+                // A closed phone, failed handshake or invalid frame only ends this connection.
+                remote.trace("closed:${e.javaClass.simpleName}")
+            }
         }
     }
 }

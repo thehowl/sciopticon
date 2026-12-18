@@ -41,6 +41,7 @@ import org.siloserver.silo.linux.playback.VideoEngine
 import org.siloserver.silo.linux.playback.VideoSizing
 import org.siloserver.silo.linux.playback.VideoChoices
 import org.siloserver.silo.linux.playback.TrackOption
+import org.siloserver.silo.linux.cast.DiscoveryStatus
 import org.siloserver.silo.linux.cast.VideoRemote
 import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.MediaIcon
@@ -308,7 +309,7 @@ internal fun PlaybackOptions(
                 val status = when {
                     !remote.enabled -> "Off"
                     remote.connected != null -> "Disconnect"
-                    else -> remote.status
+                    else -> remote.status.label
                 }
                 add(Choice("Remote Control", detail = status) { remote.toggle() })
                 add(Choice("Playback speed", detail = "${remote.speed}×") {
@@ -409,9 +410,12 @@ internal fun PlaybackOptions(
             }
             if (remote != null && page == "Playback" && choices[index].text == "Remote Control") {
                 val help = when {
-                    !remote.enabled -> "Let a phone on this network request control of this video."
+                    !remote.enabled -> "Turn on to show Sciopticon in Silo on your phone. Each connection needs your approval."
                     remote.connected != null -> "Turn off Remote Control to disconnect ${remote.connected?.name}."
-                    else -> "In Silo on your phone, open Remote Control and choose Sciopticon."
+                    remote.status == DiscoveryStatus.NoNetwork -> "Connect to the same local network as your phone. Sciopticon will try again."
+                    remote.status == DiscoveryStatus.Retrying -> "Couldn’t start discovery. Sciopticon will try again in a few seconds."
+                    remote.status == DiscoveryStatus.Unavailable -> "Couldn’t start discovery. Turn Remote Control off and on to retry."
+                    else -> "On the same network and Silo server, open Remote Control on your phone and choose Sciopticon."
                 }
                 Text(help, modifier = Modifier.padding(horizontal = 12.dp), color = TvColors.SecondaryText,
                     style = MaterialTheme.typography.bodyMedium)
