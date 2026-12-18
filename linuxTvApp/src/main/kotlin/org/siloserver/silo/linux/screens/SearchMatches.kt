@@ -96,7 +96,7 @@ internal fun SearchMatchRow(
     LaunchedEffect(selected) {
         if (selected >= 0) state.animateScrollToItem((selected - 1).coerceAtLeast(0))
     }
-    Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(if (people) "People" else "Requests", Modifier.width(115.dp),
             color = TvColors.OnSurface, style = MaterialTheme.typography.titleMedium)
         LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -104,7 +104,7 @@ internal fun SearchMatchRow(
                 val focused = LocalContentFocused.current && index == selected
                 val color = if (focused) TvColors.FocusedContent else TvColors.OnSurface
                 Row(
-                    Modifier.width(266.dp).height(72.dp).clip(TvCardShape)
+                    Modifier.width(266.dp).height(68.dp).clip(TvCardShape)
                         .background(if (focused) TvColors.FocusedContainer else TvColors.SubtleSurface)
                         .clickable { open(match) }.padding(horizontal = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),

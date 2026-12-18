@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -76,6 +77,7 @@ import org.siloserver.silo.linux.ui.BackdropCard
 import org.siloserver.silo.linux.ui.EmptyView
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.MediaGlyph
+import org.siloserver.silo.linux.ui.MediaIcon
 import org.siloserver.silo.linux.ui.PosterCard
 import org.siloserver.silo.linux.ui.RemoteImage
 import org.siloserver.silo.linux.ui.SciopticonLogo
@@ -1295,84 +1297,69 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
         }
     }
 
-    Box(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, bottom = 16.dp)) {
+    Box(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, bottom = 10.dp)) {
         Column(Modifier.fillMaxSize()) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                Text("Search", color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall)
-                if (kinds.size > 1) {
-                    val arrows = if (area == SearchArea.Field && !editing) "{Left}{Right} " else ""
-                    PromptText(arrows + appState.searchKind.label, color = TvColors.OnSurface)
-                }
-                if (appState.searchQuery.isNotBlank()) PromptText("{Options} People", color = TvColors.SecondaryText)
-                if (requestsEnabled && appState.searchError == null) PromptText("{PlayPause} Requests", color = TvColors.SecondaryText)
-            }
-            Spacer(Modifier.height(14.dp))
             val fieldFocused = LocalContentFocused.current && area == SearchArea.Field && !editing
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(58.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .border(
-                        if (fieldFocused) 2.dp else 1.dp,
-                        if (fieldFocused) Color.White else TvColors.Outline,
-                        RoundedCornerShape(12.dp),
+            val query = appState.searchQuery
+            // Leave room for a full row of large posters above both match rows at 720p.
+            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                Row(
+                    Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(12.dp))
+                        .background(TvColors.SubtleSurface)
+                        .border(if (fieldFocused) 2.dp else 1.dp, if (fieldFocused) Color.White else TvColors.Outline,
+                            RoundedCornerShape(12.dp))
+                        .clickable {
+                            appState.searchArea = SearchArea.Field
+                            editing = true
+                        }.padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MediaIcon(MediaGlyph.Search, TvColors.SecondaryText, Modifier.size(24.dp), fill = 0f)
+                    Text(
+                        text = query.ifBlank { "Search by title or name" }, modifier = Modifier.weight(1f),
+                        color = if (query.isBlank()) TvColors.SecondaryText else TvColors.OnSurface,
+                        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) {
-                        appState.searchArea = SearchArea.Field
-                        editing = true
+                    if (fieldFocused && query.isNotEmpty()) PromptText("{Back} Clear")
+                    if (kinds.size > 1) {
+                        val arrows = if (fieldFocused) "{Left}{Right} " else ""
+                        PromptText(arrows + appState.searchKind.label, color = TvColors.OnSurface)
                     }
-                    .padding(horizontal = 18.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (fieldFocused && appState.searchQuery.isNotEmpty()) {
-                    PromptText("{Back} Clear", Modifier.align(Alignment.CenterEnd), color = TvColors.SecondaryText)
                 }
-                Text(
-                    modifier = Modifier.padding(end = if (fieldFocused) 124.dp else 0.dp),
-                    text = appState.searchQuery.ifBlank { "Search ${appState.searchKind.label.lowercase()}" },
-                    color = if (appState.searchQuery.isBlank()) TvColors.TertiaryText else TvColors.OnSurface,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (appState.searchLoading) {
-                    Text("Searching…", color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
-                } else if (appState.searchError != null) {
-                    PromptText(appState.searchError!! + "   ·   {PlayPause} Retry", color = TvColors.Error, style = MaterialTheme.typography.bodyMedium)
-                } else if (appState.searchQuery.isNotBlank()) {
-                    val count = appState.searchTotal
-                    val label = when {
-                        results.isEmpty() -> "No matching library titles"
-                        appState.searchTotalExact -> if (count == 1) "1 library title" else "$count library titles"
-                        appState.searchKind == SearchKind.All -> "${results.size}+ library titles"
-                        else -> "About $count library titles"
-                    }
-                    Text(label, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
-                } else {
-                    PromptText(
-                        "{Select} Type    ·    {Move} Choose a result",
-                        color = TvColors.TertiaryText,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                val count = appState.searchTotal
+                val label = when {
+                    appState.searchLoading -> "Searching…"
+                    appState.searchError != null -> null
+                    query.isBlank() -> null
+                    results.isEmpty() -> "No matching library titles"
+                    appState.searchTotalExact -> if (count == 1) "1 library title" else "$count library titles"
+                    appState.searchKind == SearchKind.All -> "${results.size}+ library titles"
+                    else -> "About $count library titles"
                 }
+                if (label != null) Text(label, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
+                if (query.isNotBlank()) PromptText("{Options} People")
+                if (appState.searchError != null) {
+                    Text(appState.searchError.orEmpty(), Modifier.widthIn(max = 320.dp), color = TvColors.Error,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    PromptText("{PlayPause} Retry", color = TvColors.Error)
+                } else if (requestsEnabled) PromptText("{PlayPause} Requests")
             }
-            Spacer(Modifier.height(14.dp))
+            if (query.isBlank()) {
+                EmptyView(MediaGlyph.Search, "Search your libraries", "{Select} Type    ·    {Move} Choose a result")
+            } else if (rows.size == 1 && !appState.searchLoading && people != null && requests != null &&
+                appState.searchError == null) {
+                EmptyView(MediaGlyph.Search, "No matches", "Try a different title or name.    {Select} Edit search")
+            }
             if (appState.searchItems.isNotEmpty()) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
                     state = gridState,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 13.dp, bottom = 30.dp),
+                    modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
+                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(32.dp),
                 ) {
                     itemsIndexed(appState.searchItems, key = { _, item -> item.contentId }) { index, item ->
                         val focused = LocalContentFocused.current && area == SearchArea.Titles && appState.searchIndex == index
