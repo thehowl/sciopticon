@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -97,6 +98,7 @@ import org.siloserver.silo.linux.playback.serverEnd
 import org.siloserver.silo.linux.playback.startDesktopPlayback
 import org.siloserver.silo.linux.playback.withServerEvent
 import org.siloserver.silo.linux.ui.BackdropCard
+import org.siloserver.silo.linux.ui.ControllerIcon
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.MediaIcon
@@ -376,15 +378,13 @@ private fun PlayerAttempt(
     var resumeAfterMenu by remember { mutableStateOf(false) }
 
     var options by remember { mutableStateOf(false) }
-    var firstPanel by remember { mutableStateOf(PlaybackPanel.Playback) }
     var changing by remember { mutableStateOf(false) }
     val viewing = appState.viewing
     val autoplay = viewing.autoplay
 
-    fun openOptions(panel: PlaybackPanel) {
+    fun openOptions() {
         resumeAfterMenu = isPlaying && party == null
         if (resumeAfterMenu) togglePlayback()
-        firstPanel = panel
         options = true
     }
 
@@ -891,7 +891,7 @@ private fun PlayerAttempt(
                     val audio = activeSession?.audio
                     gesture = SeekGesture(action, positionMs + (audio?.offsetMs ?: 0L), audio?.durationMs ?: durationMs)
                 }
-                TvAction.Up, TvAction.Menu -> openOptions(PlaybackPanel.Playback)
+                TvAction.Up, TvAction.Menu -> openOptions()
                 TvAction.Options, TvAction.Down -> {
                     if (action != TvAction.Down && marker != null) {
                         val target = marker.controller.select() ?: return@RegisterTimedTvInput
@@ -1010,7 +1010,6 @@ private fun PlayerAttempt(
                 PlaybackOptions(
                     appState, session, engine, remote, listening, autoplay, positionMs, subtitleDelayMs(),
                     durationMs = durationMs,
-                    firstPanel = firstPanel,
                     previews = previews,
                     throughput = buffering::throughput,
                     sizing = sizing.value,
@@ -1064,7 +1063,7 @@ private fun PlayerAttempt(
                     else -> null
                 }
                 PlayerHud(session, globalMs, audio?.durationMs ?: durationMs, isPlaying,
-                    down, taps, ::togglePlayback, ::seekBy, ::openOptions)
+                    down, taps, ::togglePlayback, ::seekBy)
             }
             if (previews != null) SeekPreview(appState, previews, gesture?.preview,
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 174.dp))
@@ -1201,7 +1200,11 @@ private fun PlaybackChoices(
         when (action) {
             TvAction.Left -> if (card >= 0) card = (card - 1).coerceAtLeast(0) else index = (index - 1).coerceAtLeast(0)
             TvAction.Right -> if (card >= 0) card = (card + 1).coerceAtMost(onDeck.lastIndex) else index = (index + 1).coerceAtMost(lastButton)
-            TvAction.Up -> if (card >= 0) card = -1 else index = (index - 1).coerceAtLeast(0)
+            TvAction.Up -> when {
+                card >= 0 -> card = -1
+                !ended -> onDismiss()
+                else -> index = (index - 1).coerceAtLeast(0)
+            }
             TvAction.Down -> if (onDeck.isNotEmpty()) card = card.coerceAtLeast(0) else index = (index + 1).coerceAtMost(lastButton)
             TvAction.Select -> if (card >= 0) onDeck.getOrNull(card)?.let(::pick) else choose(index)
             TvAction.Back, TvAction.Options, TvAction.Menu -> onDismiss()
@@ -1362,7 +1365,6 @@ private fun PlayerHud(
     taps: SeekIntervalPair,
     onToggle: () -> Unit,
     onSeek: (Long) -> Unit,
-    openOptions: (PlaybackPanel) -> Unit,
 ) {
     val deliveryLabel = session.deliveryLabel()
     Box(Modifier.fillMaxSize()) {
@@ -1433,22 +1435,21 @@ private fun PlayerHud(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TransportButton(MediaGlyph.SeekBack, "Back ${taps.backSeconds} seconds", seconds = taps.backSeconds) {
+                TransportButton(MediaGlyph.SeekBack, "Back ${taps.backSeconds} seconds", TvAction.Left, taps.backSeconds) {
                     onSeek(-taps.backMs)
                 }
                 TransportButton(
                     if (isPlaying) MediaGlyph.Pause else MediaGlyph.Play,
                     if (isPlaying) "Pause" else "Play",
-                    primary = true,
+                    TvAction.Select,
                     onClick = onToggle,
                 )
-                TransportButton(MediaGlyph.SeekForward, "Forward ${taps.forwardSeconds} seconds", seconds = taps.forwardSeconds) {
+                TransportButton(MediaGlyph.SeekForward, "Forward ${taps.forwardSeconds} seconds", TvAction.Right, taps.forwardSeconds) {
                     onSeek(taps.forwardMs)
                 }
-                if (session.audio == null) PlaybackPanels(null, openOptions)
                 Spacer(Modifier.weight(1f))
                 PromptText(
-                    text = "{Select} ${if (isPlaying) "Pause" else "Play"}  ·  {Left}{Right} Seek  ·  {Up}{Menu} Options  ·  " +
+                    text = "{Up}{Menu} Options  ·  " +
                         (if (down != null) "{Down} $down  ·  " else "") + "{Back} Back",
                     color = TvColors.OnSurface,
                     style = MaterialTheme.typography.labelMedium,
@@ -1459,16 +1460,17 @@ private fun PlayerHud(
 }
 
 @Composable
-private fun TransportButton(icon: MediaGlyph, description: String, primary: Boolean = false, seconds: Int? = null, onClick: () -> Unit) {
-    Box(
-        Modifier.size(if (primary) 58.dp else 52.dp).clip(RoundedCornerShape(50))
-            .background(if (primary) TvColors.FocusedContainer else TvColors.SelectedContainer)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
+private fun TransportButton(icon: MediaGlyph, description: String, action: TvAction, seconds: Int? = null, onClick: () -> Unit) {
+    val primary = action == TvAction.Select
+    val shape = RoundedCornerShape(50)
+    Box(Modifier.size(if (primary) 58.dp else 52.dp).clickable(onClick = onClick)
+        .background(if (primary) TvColors.FocusedContainer else TvColors.SelectedContainer, shape),
+        contentAlignment = Alignment.Center) {
         MediaIcon(icon, if (primary) TvColors.FocusedContent else TvColors.OnSurface, Modifier.size(30.dp), description)
         if (seconds != null) Text("$seconds", Modifier.padding(top = 2.dp), color = TvColors.OnSurface,
             style = MaterialTheme.typography.labelSmall, fontSize = 11.sp, lineHeight = 12.sp)
+        ControllerIcon(action, Modifier.align(Alignment.BottomEnd).offset(7.dp, 6.dp)
+            .size(27.dp).background(TvColors.Background, shape))
     }
 }
 

@@ -53,14 +53,14 @@ import org.siloserver.silo.model.settings.PlaybackSettingsKeys
 import org.siloserver.silo.playback.trickplay.TrickplayPreviews
 import java.util.Locale
 
-internal enum class PlaybackPanel(val icon: MediaGlyph) {
+private enum class PlaybackPanel(val icon: MediaGlyph) {
     Audio(MediaGlyph.Volume), Subtitles(MediaGlyph.Captions), Playback(MediaGlyph.Sliders)
 }
 
 @Composable
-internal fun PlaybackPanels(active: PlaybackPanel?, open: (PlaybackPanel) -> Unit) {
+private fun PlaybackPanels(active: PlaybackPanel, open: (PlaybackPanel) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (active != null) PromptText("{SeekBack}")
+        PromptText("{SeekBack}")
         PlaybackPanel.entries.forEach { panel ->
             val selected = panel == active
             val tint = if (selected) TvColors.FocusedContent else TvColors.OnSurface
@@ -71,10 +71,10 @@ internal fun PlaybackPanels(active: PlaybackPanel?, open: (PlaybackPanel) -> Uni
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
                 MediaIcon(panel.icon, tint, Modifier.size(24.dp), panel.name, fill = 0f)
-                if (active != null) Text(panel.name, color = tint, style = MaterialTheme.typography.labelLarge)
+                Text(panel.name, color = tint, style = MaterialTheme.typography.labelLarge)
             }
         }
-        if (active != null) PromptText("{SeekForward}")
+        PromptText("{SeekForward}")
     }
 }
 
@@ -96,7 +96,6 @@ internal fun PlaybackOptions(
     positionMs: Long,
     subtitleDelayMs: Long,
     durationMs: Long,
-    firstPanel: PlaybackPanel,
     previews: TrickplayPreviews<PreviewTile>?,
     throughput: () -> Int?,
     sizing: VideoSizing,
@@ -108,8 +107,8 @@ internal fun PlaybackOptions(
     onChange: (String, SelectedPlaybackTracksV3) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var page by remember { mutableStateOf(firstPanel.name) }
-    var root by remember { mutableStateOf(firstPanel) }
+    var page by remember { mutableStateOf(PlaybackPanel.Playback.name) }
+    var root by remember { mutableStateOf(PlaybackPanel.Playback) }
     val panel = PlaybackPanel.entries.firstOrNull { it.name == page } ?: PlaybackPanel.Playback
     var index by remember { mutableStateOf(0) }
     var parentIndex by remember { mutableStateOf(0) }

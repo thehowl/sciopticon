@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.em
 import org.siloserver.silo.linux.input.LocalTvInputRegistry
+import org.siloserver.silo.linux.input.TvAction
 
 // Action names in hints match TvAction. Only the keyboard shortcuts are
 // app-specific; ControllerImage supplies the active controller's SVGs.
@@ -32,6 +33,23 @@ private val keys = mapOf(
     "Move" to "arrows",
 )
 private val token = Regex("""\{([A-Z][a-zA-Z]+)}""")
+
+@Composable
+internal fun ControllerIcon(action: TvAction, modifier: Modifier) {
+    val name = action.name
+    PromptIcon(name, LocalTvInputRegistry.current.controller?.icons?.get(name), modifier)
+}
+
+@Composable
+private fun PromptIcon(name: String, svg: String?, modifier: Modifier) {
+    val painter = if (svg != null) {
+        val density = LocalDensity.current
+        remember(svg, density) { loadSvgPainter(svg.byteInputStream(), density) }
+    } else {
+        painterResource("keys/${keys.getValue(name)}.svg")
+    }
+    Image(painter, contentDescription = name, modifier = modifier)
+}
 
 @Composable
 internal fun PromptText(
@@ -63,15 +81,9 @@ internal fun PromptText(
                 }
                 val size = if (svg == null) 1.32.em else 1.72.em
                 content[name] = InlineTextContent(Placeholder(size, size, PlaceholderVerticalAlign.TextCenter)) {
-                    val painter = if (svg != null) {
-                        val density = LocalDensity.current
-                        remember(svg, density) { loadSvgPainter(svg.byteInputStream(), density) }
-                    } else {
-                        painterResource("keys/$key.svg")
-                    }
                     val background = if (color == TvColors.FocusedContent) Modifier.background(TvColors.Background, CircleShape)
                         else Modifier
-                    Image(painter, contentDescription = name, modifier = background)
+                    PromptIcon(name, svg, background)
                 }
             }
             append(text.substring(start))
