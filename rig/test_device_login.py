@@ -30,15 +30,19 @@ def actions(sequence):
     wait_screen(.35)
 
 
+def decode_qr(jar):
+    pixels = subprocess.check_output(["import", "-display", rig.DISPLAY, "-window", "root", "png:-"])
+    jdk = os.environ.get("SILO_JDK") or os.environ.get("JAVA_HOME")
+    java = str(Path(jdk) / "bin/java") if jdk else "java"
+    return subprocess.check_output([java, "-cp", jar, rig.DIR / "DecodeSignIn.java"], input=pixels).decode()
+
+
 def scan(jar):
     offset = len(rig.read_log())
     actions("Down Down Down Select")
     wait_log("device-sign-in:code-ready", after=offset)
     wait_screen(.45)
-    pixels = subprocess.check_output(["import", "-display", rig.DISPLAY, "-window", "root", "png:-"])
-    jdk = os.environ.get("SILO_JDK") or os.environ.get("JAVA_HOME")
-    java = str(Path(jdk) / "bin/java") if jdk else "java"
-    qr = subprocess.check_output([java, "-cp", jar, rig.DIR / "DecodeSignIn.java"], input=pixels).decode()
+    qr = decode_qr(jar)
     url = urllib.parse.urlsplit(qr)
     assert (url.scheme, url.netloc, url.path) == ("http", "127.0.0.1:8091", "/activate")
     code = urllib.parse.parse_qs(url.query)["code"][0]
@@ -102,16 +106,19 @@ def exercise(jar):
     print("PASS paired account restored after restart")
 
 
+def qr_classpath():
+    binary = os.environ.get("SILO_RIG_BINARY")
+    if binary:
+        # Use the packaged ZXing dependency when exercising the native launcher.
+        return str(Path(binary).resolve().parents[1] / "lib/app/*")
+    return rig.run([str(rig.DIR / "build-app.sh")], env=rig.rig_env()).stdout.splitlines()[-1]
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Run with Python assertions enabled")
     rig.STATE.mkdir(parents=True, exist_ok=True)
-    binary = os.environ.get("SILO_RIG_BINARY")
-    if binary:
-        # Use the packaged ZXing dependency when exercising the native launcher.
-        jar = str(Path(binary).resolve().parents[1] / "lib/app/*")
-    else:
-        jar = rig.run([str(rig.DIR / "build-app.sh")], env=rig.rig_env()).stdout.splitlines()[-1]
+    jar = qr_classpath()
     with tempfile.TemporaryDirectory(dir=rig.STATE) as data, rig.private_keyring() as bus:
         rig.DATA = Path(data)
         os.environ["DBUS_SESSION_BUS_ADDRESS"] = bus

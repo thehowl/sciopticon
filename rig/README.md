@@ -156,7 +156,11 @@ scans a generated movie and a two-part MP3 audiobook. It checks switching
 between two accounts, distinct profile pickers, Watch Party opt-in,
 room creation, joining a second profile’s room, changing guest playback
 permissions, staging, scheduled transport, return to the lobby, room
-closure and external subtitles. The suite checks paused position and video
+closure and external subtitles. It decodes the host’s QR code in memory,
+joins with a separate profile, checks that guests get no invitation token
+and verifies that host leave and end actions default to Cancel. Servers
+with party upgrades also exercise automatic advancement controls.
+The suite checks paused position and video
 after a track change, samples subtitle pixels after the playback controls
 hide and opens server timing data when available. On a paused movie, the
 suite measures preview acceleration, one seek per release and the next tap.

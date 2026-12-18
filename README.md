@@ -184,7 +184,9 @@ Sciopticon checks whether it succeeded before offering another attempt.
 **Settings → Experimental → Watch Party** enables rooms on a compatible
 server. The packaged app defaults to off; Gradle's development run defaults
 to on. Choose **Watch Party** on a movie or episode to host with a title,
-or open the profile menu to host, join by code or rejoin a recent party.
+or open the profile menu to host, join by code or link, or rejoin a recent party.
+**Invite friends** shows the room code. Hosts also get a scannable invitation
+when the server provides one. Only share it with the people you want to join.
 In the lobby, **Choose a title** or **Suggest a title** opens search and
 the party’s available lists. Review the suggested episode and who’s seen
 it before confirming. **Browse series** lets you choose a different episode.
@@ -195,8 +197,11 @@ If you start something on your own, Sciopticon asks before leaving the
 party. Cancel to stay in the room.
 After repeated stalls, the player may suggest a lower resolution on the
 same file. It waits for you to accept and keeps your bitrate limit.
-B or Down opens the party controls. The host can stop playback for everyone
-and return to the lobby, or end the party from there.
+Open the party controls during playback to invite friends or leave.
+Hosts can change guest controls, return everyone to the lobby or end the
+party. With host picks on a compatible server, they can choose whether
+the next title starts automatically. If the host leaves, they have two
+minutes to rejoin before the party ends.
 
 When a profile has an audio library, **Audio** appears beside the video
 tabs. Audiobooks use one timeline across all parts. On a book’s detail

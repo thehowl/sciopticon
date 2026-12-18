@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewModelScope
 import java.awt.Window
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.LocalSpoilers
@@ -31,18 +32,27 @@ import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.watchtogether.GuestControlPolicy
+import org.siloserver.silo.model.watchtogether.MemberRole
+import org.siloserver.silo.model.watchtogether.RoomPlaybackState
 import org.siloserver.silo.model.watchtogether.RoomSelectionMode
+import org.siloserver.silo.model.watchtogether.RoomSnapshot
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.getOrNull
+import org.siloserver.silo.repository.WatchPartyEndReason
 import org.siloserver.silo.viewmodel.WatchPartyConnectionStatus
 import org.siloserver.silo.viewmodel.WatchPartyItem
 import org.siloserver.silo.viewmodel.WatchPartySpoilers
+import org.siloserver.silo.watchtogether.RoomPlaybackBinding
 import org.siloserver.silo.watchtogether.WatchPartyAvailability
+import org.siloserver.silo.watchtogether.WatchPartyEligibility
+import org.siloserver.silo.watchtogether.WatchPartyInvite
 import org.siloserver.silo.watchtogether.canRemoveSuggestion
+import org.siloserver.silo.watchtogether.parseWatchPartyInvite
 import org.siloserver.silo.watchtogether.playbackContext
 import org.siloserver.silo.watchtogether.roomVoteWinner
 import org.siloserver.silo.watchtogether.watchPartyCanStart
 import org.siloserver.silo.watchtogether.watchPartyEligibility
+import org.siloserver.silo.watchtogether.watchPartyInviteUrl
 
 @Composable
 internal fun ExperimentalScreen(app: SiloAppState) {
@@ -87,7 +97,7 @@ internal fun PartyScreen(app: SiloAppState, item: WatchPartyItem?, window: Windo
             if (item != null && access.features.stagedSelection) {
                 add(TvOption("Host with ${item.title}") { hub.hostWithItem(item) })
             }
-            add(TvOption("Join with code") { joining = true })
+            add(TvOption("Join with code or link") { joining = true })
             if (state.recent != null) add(TvOption("Rejoin recent party", hub::rejoinRecent))
             if (access.features.stagedSelection) {
                 add(TvOption("Host a party") { hub.host() })
@@ -101,11 +111,13 @@ internal fun PartyScreen(app: SiloAppState, item: WatchPartyItem?, window: Windo
         state.busy != null -> "Connecting…"
         state.checking || state.availability == null -> "Checking server…"
         access == null -> "Watch Party is unavailable on this server."
+        state.ended?.reason == WatchPartyEndReason.Replaced -> "This profile joined the party on another device."
+        state.ended?.reason == WatchPartyEndReason.ConnectionLost -> "Lost the connection to the previous party."
         state.ended != null -> "The previous party ended."
         else -> "Join with a code, or start a party and choose what to watch together."
     }
     TvOptionList("Watch Party", options, { app.back() }, hint, state.error?.toDisplayString(), busy = state.busy != null)
-    if (joining) TvTextEntry("Enter the party code", onSubmit = {
+    if (joining) TvTextEntry("Enter the party code or invitation link", onSubmit = {
         joining = false
         hub.join(it)
     }, onCancel = { joining = false })
@@ -117,7 +129,7 @@ private fun PartyLobby(app: SiloAppState, id: String, item: WatchPartyItem?, win
     DisposableEffect(vm) { onDispose { vm.viewModelScope.cancel() } }
     val state by vm.state.collectAsState()
     var message by remember { mutableStateOf<String?>(null) }
-    var confirm by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf<PartyDialog?>(null) }
     LaunchedEffect(vm) { vm.messages.collect { message = it.toDisplayString() } }
     LaunchedEffect(state.pending) { if (state.pending != null) message = null }
     val room = state.room?.takeIf { it.roomId == id } ?: return
@@ -131,7 +143,7 @@ private fun PartyLobby(app: SiloAppState, id: String, item: WatchPartyItem?, win
         app.trace("party-room:${room.phase}:staged=${room.selectedContentId != null}:connected=${state.connection is WatchPartyConnectionStatus.Connected}")
     }
     if (context != null) {
-        LaunchedEffect(Unit) { picker = false; focus.intValue = 0 }
+        LaunchedEffect(Unit) { picker = false; dialog = null; focus.intValue = 0 }
         key(context.selectionRevision, context.fileId) {
             val route = remember {
                 AppRoute.Player(context.contentId, context.libraryId, context.fileId, context.positionSeconds, party = context)
@@ -140,11 +152,9 @@ private fun PartyLobby(app: SiloAppState, id: String, item: WatchPartyItem?, win
         }
         return
     }
-    if (confirm) {
-        TvOptionList("End the party for everyone?", listOf(
-            TvOption("Keep watching") { confirm = false },
-            TvOption("End party") { vm.endForEveryone(); app.back() },
-        ), { confirm = false })
+    val page = dialog
+    if (page != null) {
+        PartyDialogScreen(app, room, page, can) { dialog = null }
         return
     }
     val connected = state.connection is WatchPartyConnectionStatus.Connected
@@ -199,20 +209,9 @@ private fun PartyLobby(app: SiloAppState, id: String, item: WatchPartyItem?, win
                 vm.setMode(if (vote) RoomSelectionMode.HostPick else RoomSelectionMode.Vote)
             })
         }
-        if (can.canSetPolicy) {
-            val guests = room.guestControlPolicy == GuestControlPolicy.GuestPlayPause
-            add(TvOption(if (guests) "Only host controls playback" else "Allow guest controls") {
-                vm.setGuestPolicy(if (guests) GuestControlPolicy.HostOnly else GuestControlPolicy.GuestPlayPause)
-            })
-            if (features?.partyUpgrades == true) {
-                add(TvOption("Play next automatically    ·    ${if (room.autoAdvance) "On" else "Off"}") {
-                    vm.setAutoAdvance(!room.autoAdvance)
-                })
-            }
-        }
+        if (can.canSetPolicy) addPolicies(room, features?.partyUpgrades == true, vm::setGuestPolicy, vm::setAutoAdvance)
         add(TvOption("Browse for a title") { app.goToShell() })
-        add(TvOption("Leave party") { vm.leave(); app.back() })
-        if (can.canEnd) add(TvOption("End party…") { confirm = true })
+        addPartyActions(app, can) { dialog = it }
     }
     // A joining guest has no local selection. Load the room's title for this profile.
     val selection = room.selectedContentId
@@ -238,13 +237,112 @@ private fun PartyLobby(app: SiloAppState, id: String, item: WatchPartyItem?, win
     val members = room.members.filter { it.connected }.joinToString(", ") { it.displayName }
     val hint = when {
         state.connection is WatchPartyConnectionStatus.Reconnecting -> "Connecting to party…"
-        else -> listOfNotNull(staged, "${room.memberCount} in party    ·    $members",
+        else -> listOfNotNull(staged, "${room.memberCount} in party    ·    $members", room.hostAway(),
             if (features?.lobbyReady == true && state.readiness.guests > 0) {
                 "${state.readiness.ready} of ${state.readiness.guests} guests ready"
             } else null).joinToString("\n")
     }
-    TvOptionList("Watch Party\n${room.code}", options, { app.back() }, hint, message,
+    TvOptionList("Watch Party\n${room.displayCode()}", options, { app.back() }, hint, message,
         busy = state.pending != null, focus = focus, preview = { PartyPoster(poster) })
+}
+
+private fun RoomSnapshot.displayCode() = code.chunked(4).joinToString(" ")
+
+private fun RoomSnapshot.hostAway(): String? = if (selfRole == MemberRole.Guest && !hostConnected)
+    "Host disconnected. The party ends in two minutes unless they return." else null
+
+@Composable
+internal fun partyStatus(app: SiloAppState, binding: RoomPlaybackBinding): String? {
+    val rooms = app.parties.rooms
+    val connection by rooms.connectionState.collectAsState()
+    val snapshot by rooms.roomSnapshot.collectAsState()
+    val catchingUp by binding.catchingUp.collectAsState()
+    var reconnecting by remember(connection.writable) { mutableStateOf(false) }
+    LaunchedEffect(connection.writable) {
+        if (!connection.writable) {
+            delay(2_000)
+            reconnecting = true
+        }
+    }
+    val room = snapshot ?: return null
+    return when {
+        reconnecting -> "Reconnecting to Watch Party…"
+        !connection.writable -> null
+        catchingUp -> "Catching up with the party…"
+        room.playbackState == RoomPlaybackState.Waiting -> {
+            val names = room.members.filter { it.isSyncing && !it.isSelf }.map { it.displayName.ifBlank { "a guest" } }
+            if (names.isEmpty()) "Syncing playback…" else "Waiting for ${names.take(3).joinToString()}…"
+        }
+        else -> room.hostAway()
+    }
+}
+
+private fun MutableList<TvOption>.addPolicies(
+    room: RoomSnapshot, upgrades: Boolean, controls: (GuestControlPolicy) -> Unit, advance: (Boolean) -> Unit,
+) {
+    val guests = room.guestControlPolicy == GuestControlPolicy.GuestPlayPause
+    val policy = when {
+        !guests -> "Host only"
+        upgrades && room.guestsCanSeek -> "Everyone"
+        else -> "Guests can play and pause"
+    }
+    add(TvOption("Playback controls    ·    $policy") {
+        controls(if (guests) GuestControlPolicy.HostOnly else GuestControlPolicy.GuestPlayPause)
+    })
+    if (upgrades && room.selectionMode == RoomSelectionMode.HostPick) {
+        add(TvOption("Play next automatically    ·    ${if (room.autoAdvance) "On" else "Off"}") {
+            advance(!room.autoAdvance)
+        })
+    }
+}
+
+private enum class PartyDialog { Invite, Leave, End }
+
+private fun MutableList<TvOption>.addPartyActions(
+    app: SiloAppState, can: WatchPartyEligibility, open: (PartyDialog) -> Unit,
+) {
+    add(TvOption("Invite friends") { open(PartyDialog.Invite) })
+    add(TvOption(if (can.isHost) "Leave party…" else "Leave party") {
+        if (can.isHost) open(PartyDialog.Leave) else {
+            app.parties.session.depart()
+            app.back()
+        }
+    })
+    if (can.canEnd) add(TvOption("End party…") { open(PartyDialog.End) })
+}
+
+@Composable
+private fun PartyDialogScreen(
+    app: SiloAppState, room: RoomSnapshot, page: PartyDialog, can: WatchPartyEligibility, close: () -> Unit,
+) {
+    if (page == PartyDialog.Invite) {
+        val server = app.serverRegistry.activeEntry.value?.url
+        val url = remember(can.isHost, server, room.invitePath) {
+            if (can.isHost && server != null) watchPartyInviteUrl(server, room.invitePath)
+                ?.takeIf { parseWatchPartyInvite(it) is WatchPartyInvite.Link } else null
+        }
+        LaunchedEffect(url) { app.trace("party-invite:qr=${url != null}") }
+        val instructions = if (url == null) "Enter this code in Watch Party on the same server."
+            else "Scan to join, or enter this code in Watch Party on the same server."
+        TvOptionList("Invite friends\n${room.displayCode()}", listOf(TvOption("Done", close)), close, instructions,
+            preview = { if (url != null) UrlQr(url) })
+        return
+    }
+    val end = page == PartyDialog.End
+    if (!can.isHost || (end && !can.canEnd)) {
+        LaunchedEffect(Unit) { close() }
+        return
+    }
+    LaunchedEffect(page) { app.trace("party-confirm:$page") }
+    val title = if (end) "End the party for everyone?" else "Leave the party?"
+    val hint = if (end) "Everyone will leave the room." else "The party ends in two minutes unless you rejoin."
+    TvOptionList(title, listOf(
+        TvOption("Cancel", close),
+        TvOption(if (end) "End party" else "Leave party") {
+            app.parties.session.depart(closeRoom = end)
+            app.back()
+        },
+    ), close, hint)
 }
 
 @Composable
@@ -272,21 +370,42 @@ internal fun PartyControls(app: SiloAppState, ended: Boolean, dismiss: () -> Uni
     val room by parties.rooms.roomSnapshot.collectAsState()
     val pending by parties.rooms.pendingAction.collectAsState()
     val features = (parties.access as? WatchPartyAvailability.Available)?.features
-    val can = watchPartyEligibility(room, features, pending != null, false)
+    val current = room ?: return
+    // Keep the rows in place during a write. The menu blocks input until the server answers.
+    val can = watchPartyEligibility(current, features, false, false)
     var error by remember { mutableStateOf<String?>(null) }
+    var dialog by remember { mutableStateOf<PartyDialog?>(null) }
+    val focus = remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+    fun submit(operation: suspend () -> ApiResult<*>) {
+        error = null
+        scope.launch {
+            val result = operation()
+            if (result !is ApiResult.Success) error = result.displayError("Couldn't update the party.")
+        }
+    }
+    LaunchedEffect(current.guestControlPolicy, current.autoAdvance) {
+        app.trace("party-controls:guests=${current.guestControlPolicy}:auto=${current.autoAdvance}")
+    }
     val actions = buildList {
         if (!ended) add(TvOption("Return to player", dismiss))
         if (can.canStop) add(TvOption("Stop playback for everyone") {
-            scope.launch {
-                val result = parties.rooms.stopPlayback()
-                if (result !is ApiResult.Success) error = result.displayError("Couldn't stop playback.")
-            }
+            submit { parties.rooms.stopPlayback() }
         })
-        add(TvOption("Leave party") { parties.session.depart(); app.back() })
+        if (can.canSetPolicy) addPolicies(current, features?.partyUpgrades == true,
+            { policy -> submit { parties.rooms.setPlaybackControls(current, policy) } },
+            { enabled -> submit { parties.rooms.setAutoAdvance(current, enabled) } })
+        addPartyActions(app, can) { dialog = it }
     }
     Box(Modifier.fillMaxSize().background(TvColors.Background)) {
-        TvOptionList(if (ended) "Playback ended" else "Watch Party", actions,
-            { if (!ended) dismiss() }, "Code    ${room?.code.orEmpty()}", error, busy = pending != null)
+        val page = dialog
+        if (page != null) {
+            PartyDialogScreen(app, current, page, can) { dialog = null }
+        } else {
+            val members = current.members.filter { it.connected }.joinToString(", ") { it.displayName }
+            TvOptionList(if (ended) "Playback ended" else "Watch Party", actions, { if (!ended) dismiss() },
+                "Code    ${current.displayCode()}\n${current.memberCount} in party    ·    $members", error,
+                busy = pending != null, focus = focus)
+        }
     }
 }

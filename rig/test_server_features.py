@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import test_linux_tv as rig
-from test_device_login import actions
+from test_device_login import actions, decode_qr, qr_classpath
 from test_linux_tv import drive, read_log, wait_log, wait_screen
 
 
@@ -218,6 +218,8 @@ def guest(base, headers):
         wait_log("party-toggle:Sent", after=mark)
         wait_log("video-state:PAUSED", after=mark)
         actions("Back Down Select")
+        wait_log("party-invite:qr=false", after=mark)
+        actions("Back Down Select")
         wait_log("back:Experimental", after=mark)
         wait_log("acknowledged=true", after=mark)
         snapshot = api(base, path, headers={**host, "X-Room-Token": created["room_access_token"]})
@@ -227,7 +229,40 @@ def guest(base, headers):
         api(base, path, headers=host, method="DELETE")
 
 
-def party(base, headers):
+def host_controls(base, headers, jar):
+    upgrades = api(base, "watch-together/capabilities", headers=headers).get("party_upgrades", False)
+    mark = len(read_log())
+    actions("Back Down Down Select")
+    wait_log("party-controls:guests=GuestPlayPause:", after=mark)
+    if upgrades:
+        actions("Down Select")
+        wait_log("party-controls:guests=GuestPlayPause:auto=false", after=mark)
+    actions("Down Select")
+    wait_log("party-invite:qr=true", after=mark)
+    wait_screen(.4)
+    url = decode_qr(jar)
+    prefix = base + "/rooms/join?token="
+    assert url.startswith(prefix)
+    token = url[len(prefix):]
+    assert token and token not in read_log()
+    guest = api(base, "profiles", {"name": "Invited", "is_child": False}, headers)
+    joined = api(base, "watch-together/join", {"join_token": token}, {**headers, "X-Profile-Id": guest["id"]})
+    room = joined["room"]
+    assert room["phase"] == "playing" and room["guest_control_policy"] == "guest_play_pause"
+    assert not room.get("invite_path")
+    if upgrades:
+        assert not room["auto_advance"]
+        print("PASS host turned off automatic advancement during playback")
+    actions("Back Down Select")
+    wait_log("party-confirm:Leave", after=mark)
+    actions("Select Down Select")
+    wait_log("party-confirm:End", after=mark)
+    actions("Select Back")
+    assert "back:Detail" not in read_log()[mark:]
+    print("PASS host permissions, scannable invitation and safe exit defaults")
+
+
+def party(base, headers, jar):
     drive.tap("START", .35)
     actions("Down Select")
     wait_log("navigate:Settings")
@@ -279,13 +314,15 @@ def party(base, headers):
     log = wait_log("video-state:PLAYING", after=mark)
     assert int(re.search(r"video-state:PLAYING:position_ms=(\d+)", log[mark:])[1]) >= 9500
     print("PASS scheduled room pause, seek and resume")
+    host_controls(base, headers, jar)
     actions("Back")
     mark = len(read_log())
     actions("Down Select")
     wait_log("party-room:Lobby:", after=mark)
     wait_log("acknowledged=true", after=mark)
     wait_screen(.5)
-    actions("Down " * 8 + "Select")
+    actions("Down " * 10 + "Select")
+    wait_log("party-confirm:End", after=mark)
     actions("Down Select")
     wait_log("back:Detail")
     print("PASS stopped playback, returned to the lobby and ended the room")
@@ -491,8 +528,7 @@ if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Run with Python assertions enabled")
     rig.STATE.mkdir(parents=True, exist_ok=True)
-    if not os.environ.get("SILO_RIG_BINARY"):
-        rig.run([str(rig.DIR / "build-app.sh")], env=rig.rig_env())
+    jar = qr_classpath()
     with tempfile.TemporaryDirectory(dir=rig.STATE) as folder, rig.private_keyring() as bus:
         os.environ["DBUS_SESSION_BUS_ADDRESS"] = bus
         rig.DATA = Path(folder) / "app"
@@ -502,7 +538,7 @@ if __name__ == "__main__":
             try:
                 profile_headers = setup(origin)
                 accounts(origin, profile_headers)
-                party(origin, profile_headers)
+                party(origin, profile_headers, jar)
                 subtitles()
                 audiobook()
             finally:

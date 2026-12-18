@@ -862,7 +862,8 @@ private fun PlayerAttempt(
             PartyControls(appState, ended) { partyMenu = false }
             return@PlayerLayer
         }
-        notice?.let {
+        val status = binding?.let { partyStatus(appState, it) }
+        (notice ?: status)?.let {
             Box(Modifier.align(Alignment.TopCenter).padding(top = if (controlsVisible) 94.dp else 40.dp)) { HudChip(it) }
         }
         if (loading) {
