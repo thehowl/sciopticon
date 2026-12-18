@@ -304,6 +304,10 @@ profile's rating. Five empty stars mean the title is unrated. Select the
 stars to edit. Move left or right to adjust by half a star, then follow
 the prompts to save, cancel or clear an existing rating.
 
+When a description ends in an ellipsis, move up from the title actions
+and select the description to read the full text. Short descriptions
+stay out of the controller's focus order.
+
 Browse **Cast** below the title details. Select a person to see their other
 titles. Open options on a person to read their full biography and filter
 their work by media type. **More** opens title options, including crew, box

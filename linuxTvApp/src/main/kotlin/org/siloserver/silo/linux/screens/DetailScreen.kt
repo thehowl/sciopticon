@@ -96,7 +96,7 @@ import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.repository.port.MembershipPort
 import org.siloserver.silo.viewmodel.WatchPartyItem
 
-private enum class DetailZone { Actions, Cast, Seasons, Episodes }
+private enum class DetailZone { Overview, Actions, Cast, Seasons, Episodes }
 
 private class DetailAction(
     val label: String,
@@ -246,6 +246,10 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     }
     val spoilers = LocalSpoilers.current
     val hideOverview = item?.type == "episode" && spoilers.hidesOverview(EpisodeSpoilers.isUnwatched(item.userData))
+    var truncated by remember(item?.overview, hideOverview) { mutableStateOf(false) }
+    LaunchedEffect(truncated) {
+        if (!truncated && zone == DetailZone.Overview) zone = DetailZone.Actions
+    }
     val translation = translationOption(appState, item?.contentId, item?.pendingTranslationLanguage?.takeUnless { hideOverview },
         "Translate description") { owner, target ->
         val result = appState.translations.refreshDetail(contentId, owner)
@@ -542,7 +546,14 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             return@RegisterTvInput
         }
         when (zone) {
+            DetailZone.Overview -> when (action) {
+                TvAction.Down -> zone = DetailZone.Actions
+                TvAction.Select -> information = true
+                TvAction.PlayPause -> selectAction(0)
+                else -> Unit
+            }
             DetailZone.Actions -> when (action) {
+                TvAction.Up -> if (truncated) zone = DetailZone.Overview
                 TvAction.Left -> actionIndex = (focusedAction - 1).coerceAtLeast(0)
                 TvAction.Right -> actionIndex = (focusedAction + 1).coerceAtMost(actions.lastIndex)
                 TvAction.Down -> when {
@@ -623,6 +634,9 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 episodesLoading = episodesLoading,
                 episodesError = episodesError,
                 zone = zone,
+                truncated = truncated,
+                onOverflow = { truncated = it },
+                onRead = { information = true },
                 actionIndex = focusedAction,
                 actions = actions,
                 cast = cast,
@@ -770,6 +784,9 @@ private fun DetailHero(
     episodesLoading: Boolean,
     episodesError: String?,
     zone: DetailZone,
+    truncated: Boolean,
+    onOverflow: (Boolean) -> Unit,
+    onRead: () -> Unit,
     actionIndex: Int,
     actions: List<DetailAction>,
     cast: List<CastMember>,
@@ -834,8 +851,10 @@ private fun DetailHero(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 SciopticonLogo(dimmed = true)
+                val descriptionHint = if (zone == DetailZone.Actions && truncated) "{Up} Description      " else ""
                 PromptText(
-                    when {
+                    descriptionHint + when {
+                        zone == DetailZone.Overview -> "{Select} Read more      {Down} Actions      {Back} Back"
                         zone == DetailZone.Episodes -> when (cards.getOrNull(episodeIndex)) {
                             null -> "{Up} Seasons      {Back} Back"
                             is EpisodeRailEntry.Stack -> "{Select} Expand      {Back} Back"
@@ -890,14 +909,19 @@ private fun DetailHero(
                 }
                 val overview = item.overview?.takeUnless { spoilers.hidesOverview(unwatched) }?.trim().orEmpty()
                 if (overview.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
+                    val focused = zone == DetailZone.Overview
+                    Spacer(Modifier.height(6.dp))
                     Text(
                         text = overview.replace('\n', ' ').markTranslation(item.machineTranslatedFields),
-                        color = TvColors.OnSurface.copy(alpha = 0.88f),
+                        color = if (focused) TvColors.FocusedContent else TvColors.OnSurface.copy(alpha = 0.88f),
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.width(780.dp),
+                        onTextLayout = { onOverflow(it.hasVisualOverflow) },
+                        modifier = Modifier.width(800.dp).clip(TvCardShape)
+                            .background(if (focused) TvColors.FocusedContainer else Color.Transparent)
+                            .clickable(enabled = truncated, onClick = onRead)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                 }
                 val actionRow = rememberLazyListState()
