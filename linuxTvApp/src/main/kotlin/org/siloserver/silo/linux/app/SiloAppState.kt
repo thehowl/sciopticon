@@ -147,7 +147,9 @@ sealed interface AppRoute {
     data object Settings : AppRoute
     data object Accounts : AppRoute
     data object Connection : AppRoute
-    data object Notifications : AppRoute
+    class Notifications : AppRoute {
+        var focusedId: String? = null
+    }
     data object PairDevice : AppRoute
     data class Requests(val query: String = "") : AppRoute
 }

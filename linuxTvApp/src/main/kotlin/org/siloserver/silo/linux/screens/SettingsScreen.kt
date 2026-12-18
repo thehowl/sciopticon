@@ -62,6 +62,7 @@ fun SettingsScreen(appState: SiloAppState) {
         return
     }
     val profile = appState.activeProfile
+    val unread by appState.notifications.unreadCount.collectAsState()
     val server = appState.serverRegistry.activeEntry.value
     val actions = listOf(
         TvOption("Switch profile") {
@@ -69,7 +70,9 @@ fun SettingsScreen(appState: SiloAppState) {
             appState.navigate(AppRoute.Profiles)
         },
         TvOption("Pair a device") { appState.navigate(AppRoute.PairDevice) },
-        TvOption("Notifications") { appState.navigate(AppRoute.Notifications) },
+        TvOption(if (unread > 0) "Notifications    ·    $unread unread" else "Notifications") {
+            appState.navigate(AppRoute.Notifications())
+        },
         TvOption("Connection speed") { appState.navigate(AppRoute.Connection) },
         TvOption("Experimental") { appState.navigate(AppRoute.Experimental) },
         TvOption("Accounts and servers") { appState.navigate(AppRoute.Accounts) },

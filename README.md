@@ -250,8 +250,11 @@ collection, restore its saved order or shuffle all its titles. Sorting and
 filtering only change your current view. Open **Up Next** to see the next pick, ask Silo for another one
 or stop shuffling. A collection with just one playable item ends after it.
 
-**Settings → Notifications** opens your profile's inbox and notification
-preferences. **Settings → Connection speed** shows the last test, playback
+The number beside your profile shows unread notifications. Open
+**Settings → Notifications** to read them or change notification preferences.
+An episode notification opens the series with that episode selected.
+
+**Settings → Connection speed** shows the last test, playback
 sample and bitrate Silo uses for automatic quality when available. Run a
 test to update it (up to 1 GB), or clear a limit Silo learned from earlier
 playback. On compatible servers, you can compare a single stream with four

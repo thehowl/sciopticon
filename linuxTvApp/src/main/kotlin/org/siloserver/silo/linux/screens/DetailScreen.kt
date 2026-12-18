@@ -467,8 +467,10 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         }
     }
 
-    LaunchedEffect(zone, episodeIndex, card) {
-        if (zone == DetailZone.Episodes && card != null) {
+    // Choose the effect while composing. On a deep link the page loader can
+    // focus a different card before this frame's effects start running.
+    if (zone == DetailZone.Episodes && card != null) {
+        LaunchedEffect(episodeIndex, card) {
             episodeKey = card.key
             if (card !is EpisodeRailEntry.Episode && season != null) gaps?.load(season.contentId)
             episodeRowState.animateScrollToItem((episodeIndex - 1).coerceAtLeast(0))

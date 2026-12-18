@@ -213,7 +213,7 @@ class NotificationsRepositoryTest {
     }
 
     @Test
-    fun `loadMore appends the next page and dedupes`() = kotlinx.coroutines.test.runTest {
+    fun `retrying loadMore clears the paging error and dedupes the next page`() = kotlinx.coroutines.test.runTest {
         val api = FakeNotificationsApi().apply {
             listResponse = ApiResult.Success(
                 NotificationListResponse(
@@ -224,6 +224,10 @@ class NotificationsRepositoryTest {
         }
         val repo = NotificationsRepository(api)
         repo.refresh()
+        api.listResponse = ApiResult.Error(503, "unavailable", "retry")
+        repo.loadMore("cur-1")
+        assertEquals(NotificationsError.OlderFailed, repo.error.value)
+        assertEquals("cur-1", repo.nextCursor.value)
         api.listResponse = ApiResult.Success(
             NotificationListResponse(
                 notifications = listOf(
@@ -234,6 +238,7 @@ class NotificationsRepositoryTest {
             ),
         )
         repo.loadMore("cur-1")
+        assertEquals(null, repo.error.value)
         assertEquals(listOf("a", "z"), repo.rows.value.map { it.id })
         assertEquals(null, repo.nextCursor.value)
     }

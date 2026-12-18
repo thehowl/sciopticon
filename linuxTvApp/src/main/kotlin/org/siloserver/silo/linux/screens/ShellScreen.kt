@@ -140,11 +140,12 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
     var topIndex by remember { mutableStateOf(1) }
     val requestsEnabled by appState.requestsFeature.isEnabled.collectAsState()
     val partyEnabled = appState.parties.available
+    val unread by appState.notifications.unreadCount.collectAsState()
     var menuIndex by remember(requestsEnabled, partyEnabled) { mutableStateOf(0) }
     val updates = appState.updates
     val menuItems = buildList {
         add("Switch profile")
-        add("Settings")
+        add(if (unread > 0) "Settings   ·   $unread unread" else "Settings")
         if (requestsEnabled) add("Requests")
         if (partyEnabled) add("Watch Party")
         if (updates.enabled) add(updates.label)
@@ -268,6 +269,12 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
             topItems.forEachIndexed { index, item ->
                 if (item is TopItem.Profile) {
                     Spacer(Modifier.weight(1f))
+                    if (unread > 0) {
+                        Text(if (unread > 99) "99+" else "$unread",
+                            Modifier.background(TvColors.OnSurface, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
+                            color = TvColors.FocusedContent, style = MaterialTheme.typography.labelLarge)
+                        Spacer(Modifier.width(10.dp))
+                    }
                     val focused = topFocused && topIndex == index
                     Box(
                         modifier = Modifier

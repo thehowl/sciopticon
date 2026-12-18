@@ -69,6 +69,7 @@ import org.siloserver.silo.linux.screens.SettingsScreen
 import org.siloserver.silo.linux.screens.ExperimentalScreen
 import org.siloserver.silo.linux.screens.PartyScreen
 import org.siloserver.silo.linux.screens.ConnectionScreen
+import org.siloserver.silo.linux.screens.NotificationUpdates
 import org.siloserver.silo.linux.screens.NotificationsScreen
 import org.siloserver.silo.linux.screens.ShellScreen
 import org.siloserver.silo.linux.screens.CreateAccountScreen
@@ -214,6 +215,7 @@ internal fun handleKeyboard(event: KeyEvent, registry: TvInputRegistry): Boolean
 @Composable
 private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?, onExit: () -> Unit) {
     val music = rememberThemeMusic(appState, playerWindow)
+    NotificationUpdates(appState)
     Box(Modifier.fillMaxSize().background(TvColors.Background)) {
         when (val route = appState.route) {
             AppRoute.Starting -> LoadingView("Starting Sciopticon…")
@@ -240,7 +242,7 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
             AppRoute.Experimental -> ExperimentalScreen(appState)
             is AppRoute.Party -> PartyScreen(appState, route.item, playerWindow)
             AppRoute.Connection -> ConnectionScreen(appState)
-            AppRoute.Notifications -> NotificationsScreen(appState)
+            is AppRoute.Notifications -> NotificationsScreen(appState, route)
             AppRoute.PairDevice -> PairDeviceScreen(appState)
             is AppRoute.Requests -> RequestsScreen(appState, route.query)
             is AppRoute.LibraryOptions -> LibraryOptions(appState, route)

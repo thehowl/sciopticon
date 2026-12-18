@@ -297,6 +297,7 @@ class NotificationsRepository(
         if (result !is ApiResult.Success) publishFor(viewer) { _error.value = NotificationsError.OlderFailed }
         if (result is ApiResult.Success) publishFor(viewer) {
             if (cursor != _nextCursor.value) return@publishFor
+            _error.compareAndSet(NotificationsError.OlderFailed, null)
             mutate { old -> old.copy(rows = (old.rows + result.data.notifications).dedupeById()) }
             _nextCursor.value = result.data.nextCursor
         }
