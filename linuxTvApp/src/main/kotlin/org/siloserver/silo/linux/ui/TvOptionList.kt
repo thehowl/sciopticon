@@ -44,6 +44,7 @@ internal fun TvOptionList(
     busyLabel: String = "Saving…",
     focus: MutableIntState = remember { mutableIntStateOf(0) },
     adjust: ((Int) -> Unit)? = null,
+    onOptions: ((Int) -> Unit)? = null,
     preview: (@Composable () -> Unit)? = null,
 ) {
     var position by focus
@@ -59,6 +60,7 @@ internal fun TvOptionList(
             TvAction.Down -> position = (focused + 1).coerceAtMost(items.lastIndex)
             TvAction.Left, TvAction.Right -> if (!busy) adjust?.invoke(if (action == TvAction.Left) -1 else 1)
             TvAction.Select -> activate(focused)
+            TvAction.Options -> if (!busy && focused in items.indices) onOptions?.invoke(focused)
             TvAction.Back -> if (!busy) onBack()
             else -> Unit
         }

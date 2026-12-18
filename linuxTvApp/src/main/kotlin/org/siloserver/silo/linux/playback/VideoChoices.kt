@@ -8,6 +8,13 @@ import org.siloserver.silo.model.playback.isUnplayableSubtitle
 import org.siloserver.silo.model.playback.playbackQualityMenu
 import org.siloserver.silo.model.playback.reportedQuality
 
+internal fun subtitleCodecLabel(codec: String?): String? = when (codec) {
+    "mov_text" -> "MP4 text"
+    "hdmv_pgs_subtitle" -> "PGS"
+    "dvd_subtitle" -> "VobSub"
+    else -> codec?.uppercase()
+}
+
 internal data class TrackOption(
     val id: Int,
     val title: String,
@@ -52,11 +59,7 @@ internal class VideoChoices(val session: DesktopPlaybackSession, private val eng
     } else inventory.map { item ->
         val title = item.label?.takeIf { it.isNotBlank() } ?: item.language?.takeIf { it.isNotBlank() }
             ?: "Track ${item.combinedIndex + 1}"
-        val codec = when (item.codec) {
-            "hdmv_pgs_subtitle" -> "PGS"
-            "dvd_subtitle" -> "VobSub"
-            else -> item.codec?.uppercase()
-        }
+        val codec = subtitleCodecLabel(item.codec)
         val detail = listOfNotNull(item.language, codec, "Forced".takeIf { item.forced })
             .filter { it.isNotBlank() && it != title }.joinToString(" · ")
         TrackOption(item.combinedIndex, title, detail, PlaybackTrackIdentityV3(item.trackId, item.combinedIndex))

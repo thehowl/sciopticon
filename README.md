@@ -287,6 +287,10 @@ it if possible. After you finish the set, it starts again with the first
 film. You can also pick any film below. You can mark a movie, season or
 series watched or unwatched. Confirming clears the affected resume points.
 Use **Play a version** on a movie or episode to choose an edition and file.
+Highlight a version and follow the **Audio and subtitles** prompt to
+choose tracks before starting. The choices apply to this playback only.
+**Automatic** follows your saved settings. **Off** disables subtitles
+even when your settings normally turn them on.
 **Trailers and extras** plays bonus videos stored on your server. For
 YouTube trailers, scan the QR code to watch on another device.
 

@@ -223,6 +223,10 @@ private suspend fun CatalogRepository.seriesTarget(seriesId: String, libraryId: 
     return (result as? ApiResult.Success)?.data?.episodes?.playTarget()
 }
 
+// The ordinals belong to this exact inventory. Null follows viewer settings;
+// -1 means subtitles were explicitly switched off and stays off the wire.
+data class VersionTracks(val version: FileVersion, val audioIndex: Int?, val subtitleIndex: Int?)
+
 suspend fun startDesktopPlayback(
     appState: SiloAppState,
     route: AppRoute.Player,
@@ -271,9 +275,17 @@ suspend fun startDesktopPlayback(
     val caps = desktopCodecCapabilities()
     val context = desktopPlaybackContext(caps)
     val audioTracks = version.audioTracks.orEmpty()
+    val picks = route.versionTracks
+    if (picks != null && (picks.version.fileId != version.fileId ||
+            picks.audioIndex != null && picks.version.audioTracks != version.audioTracks ||
+            (picks.subtitleIndex ?: -1) >= 0 && picks.version.subtitleTracks != version.subtitleTracks)) {
+        return DesktopPlaybackResult.Failed("The tracks for this version changed. Choose them again.")
+    }
+    val subtitleIndex = picks?.subtitleIndex?.takeIf { it >= 0 }
     val selectedAudio = version.effectiveAudioTrackIndex?.takeIf { it in audioTracks.indices }
     val audioIndex = when {
         audio != null || route.party != null || audioTracks.size < 2 -> null
+        picks?.audioIndex != null -> picks.audioIndex
         selectedAudio != null -> selectedAudio
         else -> {
             val language = settings.value(SettingKeys.PLAYBACK_AUDIO_LANGUAGE)?.takeIf { it.isNotBlank() } ?: profile.language
@@ -302,6 +314,8 @@ suspend fun startDesktopPlayback(
         subtitleFidelityPreference = SubtitleFidelityPreference.PRESERVE,
         audioTrackId = audioIndex?.let { "file:${version.fileId}:audio:$it" },
         audioTrackIndex = audioIndex,
+        subtitleTrackId = subtitleIndex?.let { "file:${version.fileId}:subtitle:$it" },
+        subtitleTrackIndex = subtitleIndex,
         startPosition = resolutionStart,
         allowAlternateVersions = if (route.fileId != null) false else null,
         watchPartyPreparation = route.party?.preparation,
@@ -367,7 +381,7 @@ suspend fun startDesktopPlayback(
         appState.stopPlayback(session.sessionId, null)
         return started
     }
-    if (started !is DesktopPlaybackResult.Ready || audio != null || route.party != null) return started
+    if (started !is DesktopPlaybackResult.Ready || audio != null || route.party != null || picks?.subtitleIndex != null) return started
 
     // The server inventory includes external tracks the decoder cannot see until mounted.
     // Resolve only at launch: an explicit switch or later quality change must keep its choice.

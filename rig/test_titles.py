@@ -27,6 +27,19 @@ def media(root):
         os.link(path, show / f"Series (2024) S01E0{i}.mp4")
 
 
+def add_tracks(movies):
+    for path in movies.rglob("*.mp4"):
+        captions = path.with_suffix(".en.srt")
+        captions.write_text("1\n00:00:00,000 --> 00:01:17,000\nTest captions\n")
+        # The catalog puts the embedded track first. Playback addresses the external one first.
+        out = movies.parent / "remux.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-i", captions,
+                        "-map", "0:v", "-map", "0:a", "-map", "0:a", "-map", "1:s",
+                        "-c", "copy", "-c:s", "mov_text", "-metadata:s:a:0", "language=eng",
+                        "-metadata:s:a:1", "language=fra", "-metadata:s:s:0", "language=ita", out], check=True)
+        out.replace(path)
+
+
 def check_vlc_exit(root):
     jdk = os.environ.get("SILO_JDK") or os.environ.get("JAVA_HOME")
     java = str(Path(jdk) / "bin/java") if jdk else "java"
@@ -124,14 +137,33 @@ def exercise(root, base, password, headers, movie, series):
     actions("Down Select")
     wait_log("versions-loaded:count=2", after=mark)
     rig.shot("versions")
-    actions("Down Select")
-    wait_log("video-state:PLAYING", 20, after=mark)
+    actions("Down")
+    drive.tap("Y", .4)
+    actions("Down Select Down Down Select Down Select")
+    rig.shot("version-subtitles")
+    actions("Down Down Select")
+    rig.shot("version-tracks")
+    actions("Up Up Select")
+    log = wait_log("player-started:session=", 20, after=mark)
+    assert "selected-tracks:audio=1:subtitle=0" in log[mark:]
+    assert "subtitle-mount-failed" not in log[mark:]
     version = re.search(r"version-selected:(\d+)", read_log()[mark:])[1]
     actions("Back")
     wait_log("back:Detail", after=mark)
     wait_log("acknowledged=true", after=mark)
     assert str(detail()["user_data"]["last_file_id"]) == version
     print("PASS explicit second version plays and is recorded on the server")
+    wait_screen(.5)
+    mark = len(read_log())
+    drive.tap("Y", .45)
+    actions("Down Select")
+    wait_log("versions-loaded:count=2", after=mark)
+    actions("Down Select")
+    log = wait_log("player-started:session=", 20, after=mark)
+    assert "selected-tracks:audio=0:subtitle=null" in log[mark:]
+    actions("Back")
+    wait_log("acknowledged=true", after=mark)
+    print("PASS French audio and external subtitles apply only to the configured play")
 
     actions("Back")
     drive.tap("RB", .6)
@@ -261,6 +293,7 @@ if __name__ == "__main__":
         root = Path(folder).resolve()
         os.environ["DBUS_SESSION_BUS_ADDRESS"] = rig.NO_BUS
         media(root / "media")
+        add_tracks(root / "media/movies")
         if os.environ.get("SILO_VIDEO_BACKEND", "vlc") == "vlc":
             check_vlc_exit(root)
         with server(root / "media") as base:

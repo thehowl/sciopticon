@@ -14,11 +14,19 @@ import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.playback.VideoChoices
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
+import org.siloserver.silo.model.catalog.AudioTrack
 import org.siloserver.silo.model.playback.PlayerSubtitleInfo
 import org.siloserver.silo.model.playback.SeriesAudioChoice
 import org.siloserver.silo.model.playback.SeriesSubtitleChoice
 import org.siloserver.silo.model.playback.seriesTrackChoiceKey
 import org.siloserver.silo.network.ApiResult
+
+internal fun AudioTrack.optionLabel(index: Int): String {
+    val format = codec?.uppercase()
+    val name = title?.takeUnless { format != null && it.startsWith("$format (", ignoreCase = true) }
+    return listOfNotNull(language?.let(::language), name, channelLayout, format)
+        .distinct().joinToString(" · ").ifBlank { "Track ${index + 1}" }
+}
 
 /** Separate explicit profile writes from temporary decoder, phone and Watch Party choices. */
 @Composable
@@ -61,10 +69,7 @@ internal fun TrackPreferences(app: SiloAppState, media: VideoChoices, onBack: ()
             // Never save ordinals from an alternate file against this version's metadata.
             if ((session.plan.effectiveMediaFileId ?: session.version.fileId) == session.version.fileId) {
                 session.version.audioTracks.orEmpty().forEachIndexed { index, track ->
-                    val codec = track.codec?.uppercase()
-                    val title = track.title?.takeUnless { codec != null && it.startsWith("$codec (", ignoreCase = true) }
-                    val label = listOfNotNull(track.language?.let(::language), title, track.channelLayout, codec)
-                        .distinct().joinToString(" · ").ifBlank { "Track ${index + 1}" }
+                    val label = track.optionLabel(index)
                     add(TvOption(label) {
                         save(label) { api.putAudioPreference(key, SeriesAudioChoice.of(track, index), session.owner) }
                     })

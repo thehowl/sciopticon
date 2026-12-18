@@ -23,6 +23,7 @@ import org.siloserver.silo.domain.MediaActionsCoordinator
 import org.siloserver.silo.linux.platform.DesktopCleartextConsent
 import org.siloserver.silo.linux.platform.AppUpdates
 import org.siloserver.silo.linux.playback.EpisodeLocation
+import org.siloserver.silo.linux.playback.VersionTracks
 import org.siloserver.silo.model.auth.isPasswordChangeRequired
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.TrailerRailEntry
@@ -163,6 +164,7 @@ sealed interface AppRoute {
         val party: WatchPartyPlaybackContext? = null,
         val shuffle: org.siloserver.silo.playback.ShufflePlayback? = null,
         val automaticStarts: Int = 0,
+        val versionTracks: VersionTracks? = null,
     ) : AppRoute
     data class Party(val item: WatchPartyItem? = null) : AppRoute
     data object Experimental : AppRoute
@@ -846,9 +848,10 @@ class SiloAppState(
         startPosition: Double? = null,
         titleHint: String? = null,
         series: Boolean = false,
+        versionTracks: VersionTracks? = null,
     ) {
         trace("open-player:" + contentId)
-        navigate(AppRoute.Player(contentId, libraryId, fileId, startPosition, titleHint, series))
+        navigate(AppRoute.Player(contentId, libraryId, fileId, startPosition, titleHint, series, versionTracks = versionTracks))
     }
 
     fun rememberPlayingEpisode(episode: EpisodeLocation) {
