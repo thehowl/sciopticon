@@ -298,9 +298,14 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         }
     }
     val cards = if (rail.any { it.seasonNumber == selectedSeasonNumber }) rail.distinctBy { it.key } else emptyList()
-    val episodeIndex = cards.indexOfFirst { it.key == episodeKey && it.seasonNumber == selectedSeasonNumber }
-        .takeIf { it >= 0 } ?: if (landAtEnd) cards.indexOfLast { it.seasonNumber == selectedSeasonNumber }
-        else cards.indexOfFirst { it.seasonNumber == selectedSeasonNumber }
+    fun focusedEpisodeIndex(): Int {
+        val number = seasons.getOrNull(seasonIndex)?.seasonNumber ?: return -1
+        val id = episodeKey
+        return cards.indexOfFirst { it.key == id && it.seasonNumber == number }
+            .takeIf { it >= 0 } ?: if (landAtEnd) cards.indexOfLast { it.seasonNumber == number }
+            else cards.indexOfFirst { it.seasonNumber == number }
+    }
+    val episodeIndex = focusedEpisodeIndex()
     val card = cards.getOrNull(episodeIndex)
     val currentEpisode = (card as? EpisodeRailEntry.Episode)?.episode
     val target = currentEpisode?.takeIf { choseEpisode } ?: episodes.playTarget()
@@ -482,9 +487,9 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         landAtEnd = false
         episodeKey = entry.key
     }
-    fun moveEpisode(direction: Int) {
-        if (card == null) return
-        val next = cards.getOrNull(episodeIndex + direction)
+    fun moveEpisode(index: Int, direction: Int) {
+        if (index < 0) return
+        val next = cards.getOrNull(index + direction)
         if (next != null) {
             focusEpisode(next)
         } else if (seasonIndex + direction in seasons.indices) {
@@ -513,6 +518,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     // focus a different card before this frame's effects start running.
     if (zone == DetailZone.Episodes && card != null) {
         LaunchedEffect(episodeIndex, card) {
+            if (focusedEpisodeIndex() != episodeIndex) return@LaunchedEffect
             episodeKey = card.key
             if (card !is EpisodeRailEntry.Episode && season != null) gaps?.load(season.contentId)
             episodeRowState.animateScrollToItem((episodeIndex - 1).coerceAtLeast(0))
@@ -605,17 +611,23 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 TvAction.PlayPause -> selectAction(0)
                 else -> Unit
             }
-            DetailZone.Episodes -> when (action) {
-                TvAction.Left -> moveEpisode(-1)
-                TvAction.Right -> moveEpisode(1)
-                TvAction.Up -> zone = DetailZone.Seasons
-                TvAction.Options -> if (card is EpisodeRailEntry.Gap) showGap = true else currentEpisode?.let { episode ->
-                    options = episode
-                    appState.trace("episode-options:season=${episode.seasonNumber}:episode=${episode.episodeNumber}")
+            DetailZone.Episodes -> {
+                // Multiple presses can arrive between frames, including a move immediately followed by play.
+                val index = focusedEpisodeIndex()
+                val focusedCard = cards.getOrNull(index)
+                val episode = (focusedCard as? EpisodeRailEntry.Episode)?.episode
+                when (action) {
+                    TvAction.Left -> moveEpisode(index, -1)
+                    TvAction.Right -> moveEpisode(index, 1)
+                    TvAction.Up -> zone = DetailZone.Seasons
+                    TvAction.Options -> if (focusedCard is EpisodeRailEntry.Gap) showGap = true else if (episode != null) {
+                        options = episode
+                        appState.trace("episode-options:season=${episode.seasonNumber}:episode=${episode.episodeNumber}")
+                    }
+                    TvAction.Select -> if (episodesError != null) reload++ else selectEpisode(index)
+                    TvAction.PlayPause -> episode?.let { play(it, it.userData.resumeSeconds()) }
+                    else -> Unit
                 }
-                TvAction.Select -> if (episodesError != null) reload++ else selectEpisode(episodeIndex)
-                TvAction.PlayPause -> currentEpisode?.let { play(it, it.userData.resumeSeconds()) }
-                else -> Unit
             }
         }
     }

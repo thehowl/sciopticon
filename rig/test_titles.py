@@ -245,7 +245,18 @@ def exercise(root, base, password, headers, movie, series):
     actions("Select")
     wait_log("episodes-loaded:season=1:count=2")
     mark = len(read_log())
-    actions("Right " * 8 + "Down Down Right Up Up Select")
+    actions("Right " * 8 + "Down Down")
+    wait_log("episode-focus:season=1:episode=1:", after=mark)
+    # Open options immediately, before the next frame draws episode 2.
+    drive.raw_press("right", 1)
+    try:
+        drive.tap("Y")
+    finally:
+        drive.raw_press("right", 0)
+    wait_log("episode-options:season=1:episode=2", after=mark)
+    wait_log("episode-favorite:", after=mark)
+    print("PASS quick episode options follow the last move")
+    actions("Back Up Up Select")
     wait_log("title-options:series", after=mark)
     assert "navigate:Player" not in read_log()[mark:]
     actions("Back")
