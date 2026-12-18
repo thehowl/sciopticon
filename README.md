@@ -255,7 +255,9 @@ Search or open **Requests** in the profile menu. The header switches between
 to filter a search by movie or series, or to remove a failed request that
 delivered nothing if the server allows it. Confirm to request a title or
 cancel your own pending request. Servers that support follows also offer
-**Notify me** on other viewers’ requests.
+**Notify me** on other viewers’ requests. Open a title to see its progress
+from request to library, read the synopsis and credits under **About**, or
+explore **More like this** when recommendations are available.
 
 You can also favorite an individual episode in its options. **For You**
 includes Watchlist, Favorites, dated **History** and **Discover**
