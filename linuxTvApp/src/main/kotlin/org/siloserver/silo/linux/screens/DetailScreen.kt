@@ -234,16 +234,16 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         } else target
     }
     val season = seasons.getOrNull(seasonIndex)
-    val episodeLanguage = episodes.filterNot { spoilers.hidesOverview(EpisodeSpoilers.isUnwatched(it.userData)) }
+    fun visibleEpisodeLanguage() = episodes.filterNot { spoilers.hidesOverview(EpisodeSpoilers.isUnwatched(it.userData)) }
         .pendingEpisodeTranslationLanguage()
-    val episodeTranslation = translationOption(appState, season?.contentId, episodeLanguage,
+    val episodeTranslation = translationOption(appState, season?.contentId, visibleEpisodeLanguage(),
         "Translate episode descriptions") { owner, target ->
         val number = season?.seasonNumber ?: return@translationOption target
         val result = appState.catalogRepository.getEpisodes(contentId, number, libraryId, fresh = true)
         if (result is ApiResult.Success && appState.translations.isCurrent(owner) && seasons.getOrNull(seasonIndex) == season) {
             val fresh = result.data.episodes.associateBy { it.contentId }
             episodes = episodes.map { row -> fresh[row.contentId]?.let(row::withTranslatedDescription) ?: row }
-            episodes.pendingEpisodeTranslationLanguage()
+            visibleEpisodeLanguage()
         } else target
     }
     val isSeries = item?.type == "series"
