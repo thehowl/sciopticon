@@ -262,6 +262,7 @@ class SiloAppState(
     var homeRow by mutableStateOf(0)
     var homeCol by mutableStateOf(0)
     val browseFocus = mutableStateMapOf<ShellTab, Int>()
+    val browsePrefix = mutableStateMapOf<ShellTab, String>()
     val browseSection = mutableStateMapOf<ShellTab, Int>()
     var discoverRow by mutableStateOf<String?>(null)
 
@@ -299,6 +300,7 @@ class SiloAppState(
             .putString("$key:rating", null)
             .apply()
         browseFocus[selectedTab] = 0
+        browsePrefix.remove(selectedTab)
     }
 
     var searchQuery by mutableStateOf("")
@@ -720,6 +722,7 @@ class SiloAppState(
         homeRow = 0
         homeCol = 0
         browseFocus.clear()
+        browsePrefix.clear()
         browseSection.clear()
         discoverRow = null
         searchGeneration++

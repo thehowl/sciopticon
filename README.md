@@ -186,7 +186,9 @@ On Home, a preview follows the focused card. Press Y to change watchlist,
 favorite or watched status, or remove a card from Continue Watching or Next Up.
 Open library options to sort titles, filter the library or browse sections
 and collections. Choose **Sort** for the fields available in this library.
-Choose the same field again to reverse it. Date added in Watchlist and
+Choose the same field again to reverse it. When sorting a library by title,
+move up from the first row to choose an initial, **#** for other characters,
+or **All**. Date added in Watchlist and
 Favorites means when you saved the title. **Filter titles** includes watch status, decade and the
 categories available for this library, such as genre, rating, language
 or narrator. Pick several values in a category to include any of them.

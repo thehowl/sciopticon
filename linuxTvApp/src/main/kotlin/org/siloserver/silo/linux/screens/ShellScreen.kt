@@ -862,6 +862,27 @@ private fun DiscoverRows(
 }
 
 @Composable
+private fun AlphabetRow(selected: Int, focused: Int?, choose: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 4.dp)) {
+        alphabet.forEachIndexed { index, text ->
+            val active = focused == index && LocalContentFocused.current
+            val background = when {
+                active -> TvColors.FocusedContainer
+                index == selected -> Color.White.copy(alpha = .24f)
+                else -> Color.Transparent
+            }
+            Box(Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(8.dp))
+                .background(background).clickable { choose(index) }, contentAlignment = Alignment.Center) {
+                Text(text, color = if (active) TvColors.FocusedContent else TvColors.OnSurface,
+                    style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+private val alphabet = listOf("All", "#") + ('A'..'Z').map { it.toString() }
+
+@Composable
 private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: ShellContentInput) {
     val columns = posterColumns()
     val personal = tab == ShellTab.ForYou
@@ -880,6 +901,10 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
         }
     }
     val filter = remember(options) { options?.let { appState.libraryFilter(it.filterId) } ?: LibraryFilter() }
+    val alphabetical = library != null && filter.sort.field == "title"
+    val prefix = appState.browsePrefix[tab].takeIf { alphabetical }
+    val selectedLetter = alphabet.indexOf(prefix).coerceAtLeast(0)
+    var letter by remember(tab, section, filter) { mutableStateOf<Int?>(null) }
     val type = if (library?.type == "mixed") (if (tab == ShellTab.Movies) "movie" else "series") else null
     val title = if (personal) sections[section] else tab.name
     val discovery = if (source == "discover") remember { RecommendationsViewModel(appState.recommendations) } else null
@@ -894,10 +919,10 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
     val current = rows.getOrNull(rowIndex)
     var header by remember(tab) { mutableStateOf(personal && tab !in appState.browseFocus) }
     var reload by remember(tab) { mutableStateOf(0) }
-    var loading by remember(tab, section) { mutableStateOf(true) }
-    var error by remember(tab, section) { mutableStateOf<String?>(null) }
-    var items by remember(tab, section) { mutableStateOf<List<BrowseItem>>(emptyList()) }
-    var continuation by remember(tab, section) { mutableStateOf<CatalogContinuationV2?>(null) }
+    var loading by remember(tab, section, prefix) { mutableStateOf(true) }
+    var error by remember(tab, section, prefix) { mutableStateOf<String?>(null) }
+    var items by remember(tab, section, prefix) { mutableStateOf<List<BrowseItem>>(emptyList()) }
+    var continuation by remember(tab, section, prefix) { mutableStateOf<CatalogContinuationV2?>(null) }
     var historyCursor by remember(tab, section) { mutableStateOf<HistoryContinuationV2?>(null) }
     var watches by remember(tab, section) { mutableStateOf(emptyMap<String, HistoryWatchV2>()) }
     suspend fun load(): ApiResult<CatalogResponse> {
@@ -910,6 +935,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
         }
         return appState.catalogRepository.browse(
             source = source, libraryId = library?.id, mediaType = type, continuation = continuation, limit = 60,
+            namePrefix = prefix,
             sort = filter.sort.field, order = filter.sort.order,
             queryGroups = CatalogFilterQueryBuilder.buildGroups(filter.facets),
             match = filter.facets.takeIf { it.hasActiveFilters }?.let(CatalogFilterQueryBuilder::matchParam),
@@ -917,8 +943,15 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
     }
     fun focusNow() = appState.browseFocus[tab] ?: 0
     fun setFocus(index: Int) { appState.browseFocus[tab] = index }
+    fun chooseLetter(index: Int) {
+        if (index == 0) appState.browsePrefix.remove(tab) else appState.browsePrefix[tab] = alphabet[index]
+        setFocus(0)
+        header = false
+        letter = null
+    }
     fun switchSection(index: Int) {
         if (index !in sections.indices || section == index) return
+        appState.browsePrefix.remove(tab)
         appState.browseSection[tab] = index
         if (personal) appState.discoverRow = null
         setFocus(0)
@@ -932,7 +965,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
         setFocus(focusNow().coerceIn(0, current?.items?.lastIndex ?: 0))
         appState.trace("discover:rows=${rows.size}:items=${rows.sumOf { it.items.size }}:ok=${error == null}")
     }
-    LaunchedEffect(tab, library?.id, section, filter, appState.librariesLoading, reload) {
+    LaunchedEffect(tab, library?.id, section, filter, prefix, appState.librariesLoading, reload) {
         if (discovery != null) return@LaunchedEffect
         if (!personal && library == null) {
             loading = appState.librariesLoading
@@ -951,14 +984,14 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                 items = result.data.items.filterNot { isEbookLikeLibraryType(it.type) }
                 continuation = result.data.continuation
                 if (items.isNotEmpty() && continuation == null && historyCursor == null) setFocus(focusNow().coerceIn(0, items.lastIndex))
-                appState.trace("library-loaded:$title:count=${items.size}:sort=${filter.sort.name}")
+                appState.trace("library-loaded:$title:count=${items.size}:sort=${filter.sort.name}:prefix=${prefix ?: "all"}")
             }
             else -> error = result.displayError("Couldn't load $title.")
         }
     }
 
     val loadMore = !loading && focusNow() >= items.size - 12
-    LaunchedEffect(tab, section, filter, continuation, historyCursor, loadMore) {
+    LaunchedEffect(tab, section, filter, prefix, continuation, historyCursor, loadMore) {
         if (!loadMore || (continuation == null && historyCursor == null)) return@LaunchedEffect
         val page = load()
         if (page is ApiResult.Success) {
@@ -991,10 +1024,32 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                     TvAction.Left -> switchSection(section - 1)
                     TvAction.Right -> switchSection(section + 1)
                     TvAction.Down, TvAction.Select -> {
-                        if (!empty) header = false else if (error != null) retry()
+                        if (alphabetical) {
+                            header = false
+                            letter = selectedLetter
+                        } else if (!empty) header = false else if (error != null) retry()
                     }
                     else -> return@handler false
                 }
+                return@handler true
+            }
+            val cursor = letter
+            if (cursor != null) {
+                when (action) {
+                    TvAction.Left -> letter = (cursor - 1).mod(alphabet.size)
+                    TvAction.Right -> letter = (cursor + 1).mod(alphabet.size)
+                    TvAction.Select -> chooseLetter(cursor)
+                    TvAction.Back, TvAction.Down -> letter = null
+                    TvAction.Up -> {
+                        letter = null
+                        if (sections.size > 1) header = true else return@handler false
+                    }
+                    else -> return@handler false
+                }
+                return@handler true
+            }
+            if (alphabetical && action == TvAction.Up && (empty || focusNow() < columns)) {
+                letter = selectedLetter
                 return@handler true
             }
             if (current != null) {
@@ -1053,7 +1108,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
             LazyRow(state = sectionRow, contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp)) {
                 itemsIndexed(sections) { i, label ->
                     TvPillButton(label, LocalContentFocused.current && header && section == i,
-                        { header = true; switchSection(i) }, selected = section == i)
+                        { letter = null; header = true; switchSection(i) }, selected = section == i)
                 }
             }
         } else {
@@ -1071,6 +1126,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
         } else if (personal) {
             PromptText("$hint    ·    {Options} Next list", color = TvColors.SecondaryText, modifier = Modifier.padding(start = 54.dp, bottom = 8.dp))
         }
+        if (alphabetical) AlphabetRow(selectedLetter, letter, ::chooseLetter)
         when {
             loading -> LoadingView("Loading $title…")
             current != null -> DiscoverRows(rows, rowIndex, focusNow(), !header) { row, col ->
@@ -1080,6 +1136,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
             }
             empty -> when {
                 error != null -> EmptyView(MediaGlyph.Stack, "Couldn’t load $title", "$error    ·    {Select} Retry")
+                prefix != null -> EmptyView(MediaGlyph.Stack, "No titles under $prefix", "{Up} Choose another letter or All")
                 filter.facets.hasActiveFilters ->
                     EmptyView(MediaGlyph.Stack, "No matching titles", "{Options} Change or reset filters")
                 source == "discover" -> EmptyView(MediaGlyph.Compass, "No recommendations yet",
@@ -1094,7 +1151,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
             }
             else -> {
                 error?.let { Text(it, color = TvColors.Error, modifier = Modifier.padding(horizontal = 48.dp)) }
-                CatalogGrid(items, focusNow(), LocalContentFocused.current && !header, caption = { item ->
+                CatalogGrid(items, focusNow(), LocalContentFocused.current && !header && letter == null, caption = { item ->
                     watches[item.contentId]?.caption() ?: item.caption()
                 }) { index ->
                     setFocus(index)
