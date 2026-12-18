@@ -241,11 +241,16 @@ include chapters, skip intervals, a sleep timer and bookmarks.
 speed for other audiobooks. Bookmarks and narration speed stay on this
 device for the current server and profile.
 
-On Home and in **For You → Discover**, pause on a title to see a preview,
-cast and air date when available. If Silo reorders the rows or titles,
-Sciopticon keeps the same card selected. On Home, open the card’s options
-to change watchlist, favorite or watched status, or remove the card from
-Continue Watching or Next Up.
+Home and **For You → Discover** preload logos and cast for nearby titles.
+Only a focused, featured title can trigger an automatic translation.
+If Silo reorders the rows or titles, Sciopticon keeps the same card
+selected. Open a movie or series card’s options on Home, in Discover
+or in a library section to change its watchlist, favorite or watched
+status. On Home you can also remove a card from Continue Watching or Next Up.
+
+On supported servers, **Not interested** removes a movie or series from
+recommendations for this profile. You can still find it in your library.
+Open its title options and choose **Show in recommendations** to undo.
 
 Open library options to sort titles, filter the library or browse sections
 and collections. Choose **Sort** for the fields available in this library.

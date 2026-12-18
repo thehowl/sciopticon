@@ -117,6 +117,7 @@ sealed interface AppRoute {
             val id: String, title: String, library: Int? = null, val detailLibrary: Int? = library,
             val mediaScope: String? = null,
             val profileItems: List<BrowseItem>? = null,
+            val sectionType: String,
         ) : Shelf(title, library)
         class Collection(
             val id: String, title: String, library: Int?, val personal: Boolean, val mediaScope: String? = null,
@@ -326,6 +327,7 @@ class SiloAppState(
     val recommendations: RecommendationRepository = koin.get()
     val sectionRepository: SectionRepository = koin.get()
     val mediaActions: MediaActionsCoordinator = koin.get()
+    val notInterested: org.siloserver.silo.repository.NotInterestedActions = koin.get()
     val serverRegistry: ServerRegistry = koin.get()
     val serverIdentity: ServerIdentityRepository = koin.get()
     val tokenManager: TokenManager = koin.get()

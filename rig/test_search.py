@@ -28,13 +28,15 @@ class Catalog(http.server.BaseHTTPRequestHandler):
         if path.endswith("/capabilities/metadata-ai"):
             return dict(state="available", revision="77", on_view="auto")
         if path.endswith("/translate-description"):
-            assert path.split("/")[-2] == front.movie
+            target = path.split("/")[-2]
+            assert target == front.movie or (front.opening_series and target == front.series)
             assert json.loads(body)["target_language"] == "fr"
             front.translations += 1
-            return dict(id="1", target_kind="item", content_id=front.movie, target_language="fr", status="pending")
+            return dict(id="1", target_kind="item", content_id=target, target_language="fr", status="pending")
         if path.endswith("/catalog/search/capabilities"):
             return dict(revision="1", state="available", provider="local", people_media_scope=True)
-        film = dict(content_id=front.movie, type="movie", title="Film", year=2024)
+        film = dict(content_id=front.movie, type="movie", title="Film", year=2024,
+                    user_state=dict(not_interested=front.marked))
         series = dict(content_id=front.series, type="series", title="Series")
         if path.endswith("/user/libraries"):
             return dict(items=[dict(id=front.library, name="Video", type="mixed", sort_order=0)])
@@ -137,6 +139,8 @@ class Catalog(http.server.BaseHTTPRequestHandler):
 
     def dispatch(self):
         path = urlsplit(self.path).path
+        if path.endswith("/not-interested/" + front.movie) and self.command in ("PUT", "DELETE"):
+            assert self.headers.get("X-Profile-Id") == front.profile
         body = self.rfile.read(int(self.headers["Content-Length"])) if "Content-Length" in self.headers else None
         data = self.optional(path, body)
         if path.startswith("/art/"):
@@ -161,6 +165,8 @@ class Catalog(http.server.BaseHTTPRequestHandler):
             except urllib.error.HTTPError as error:
                 upstream = error
             with upstream:
+                if upstream.status == 204 and path.endswith("/not-interested/" + front.movie):
+                    front.marked = self.command == "PUT"
                 self.send_response(upstream.status)
                 for k, v in upstream.headers.items():
                     if k.lower() not in ("connection", "transfer-encoding", "content-length"):
@@ -182,6 +188,7 @@ class Catalog(http.server.BaseHTTPRequestHandler):
 def exercise(root, password, headers, movie, series):
     front.movie, front.profile = movie, headers["X-Profile-Id"]
     front.series = series
+    front.marked = front.opening_series = False
     front.library = next(item["id"] for item in api(front.origin, "user/libraries", headers=headers)["items"]
                          if item["type"] == "movies")
     front.collection_reads = []
@@ -312,6 +319,25 @@ def exercise(root, password, headers, movie, series):
         wait_log("discover:rows=3:", after=mark)
     print("PASS Discover reopens the same film after both rows and titles reorder")
 
+    # The movie is selected after the row reorder. Drop it from Discover and
+    # keep focus on the remaining series in the same row.
+    mark = len(read_log())
+    drive.tap("Y", .4)
+    wait_log("recommendation-option:marked=false", after=mark)
+    actions("Down Down Down")
+    rig.shot("not-interested")
+    actions("Select")
+    wait_log("recommendation-marked:true", after=mark)
+    wait_log("discover:rows=3:items=3:", after=mark)
+    assert api(front.origin, "not-interested/" + front.movie, headers=headers)["item_id"] == front.movie
+    assert front.translations == 1
+    front.opening_series = True
+    actions("Select")
+    wait_log("detail-loaded:type=series:title=Series", after=mark)
+    actions("Back")
+    wait_log("discover:rows=3:", after=read_log().rindex("detail-loaded:"))
+    print("PASS Not interested removes the selected movie from Discover and focuses its neighbor")
+
     def choose(keys, expected):
         offset = len(read_log())
         actions(keys)
@@ -327,8 +353,30 @@ def exercise(root, password, headers, movie, series):
         wait_log(loaded, after=mark)
         choose("Down " * 6 + "Select", "shelf-loaded:New video:count=1")
         rig.shot("section-" + tab)
+        if kind == "movie":
+            mark = len(read_log())
+            drive.tap("Y", .45)
+            wait_log("recommendation-option:marked=true", after=mark)
+            actions("Down Down Down")
+            rig.shot("show-in-recommendations")
+            actions("Select")
+            wait_log("recommendation-marked:false", after=mark)
+            assert not api(front.origin, "catalog/items/" + front.movie, headers=headers)["user_state"]["not_interested"]
+            print("PASS library still contains the movie and its menu restores recommendations")
         choose("Back", loaded)
         choose("Down Select", "shelf-loaded:My choices:count=1")
+        if kind == "movie":
+            mark = len(read_log())
+            drive.tap("Y", .45)
+            wait_log("recommendation-option:marked=false", after=mark)
+            choose("Down Down Down Select", "recommendation-marked:true")
+            choose("Select", "detail-loaded:type=movie:title=Film")
+            choose("Back", "shelf-loaded:My choices:count=1")
+            mark = len(read_log())
+            drive.tap("Y", .45)
+            wait_log("recommendation-option:marked=true", after=mark)
+            choose("Down Down Down Select", "recommendation-marked:false")
+            print("PASS customized section keeps the changed mark on return from detail")
         choose("Back", loaded)
         choose("Down Select", "links-loaded:Spotlight:count=2")
         choose("Right Select", "shelf-loaded:Weekend:count=1")

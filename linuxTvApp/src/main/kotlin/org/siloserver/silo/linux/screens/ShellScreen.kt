@@ -86,7 +86,6 @@ import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvTextEntry
 import org.siloserver.silo.linux.ui.TvOption
-import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.linux.ui.TvPanelShape
 import org.siloserver.silo.linux.ui.TvPillButton
 import org.siloserver.silo.linux.ui.artworkRef
@@ -475,7 +474,7 @@ private fun List<ResolvedSection>.restore(saved: SectionFocus?, home: Boolean): 
 }
 
 private fun SiloAppState.explore(section: ResolvedSection) {
-    navigate(AppRoute.Shelf.Section(section.id, section.title, detailLibrary = section.libraryIdInt))
+    navigate(AppRoute.Shelf.Section(section.id, section.title, detailLibrary = section.libraryIdInt, sectionType = section.sectionType))
 }
 
 private fun SectionItem.seriesEpisode(): EpisodeLocation? =
@@ -602,9 +601,15 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
         }
     }
     menu?.let { (section, item) ->
-        HomeActions(item, section, viewModel) {
+        val close = {
             appState.trace("home-actions:closed")
             menu = null
+        }
+        val dismiss = if (section.sectionType in HomeDismissal.sectionTypes) HomeDismissal.of(item)?.let {
+            TvOption(it.menuLabel) { viewModel.dismissFromHome(item); close() }
+        } else null
+        CardActions(appState, item.contentId, item.type, item.title, item.userState, close, dismiss) { updated ->
+            if (updated.played != (item.userState?.played == true)) viewModel.refresh()
         }
     }
 }
@@ -718,46 +723,6 @@ private fun SectionPreview(
                 },
                 style = MaterialTheme.typography.labelMedium, color = TvColors.SecondaryText,
             )
-        }
-    }
-}
-
-@Composable
-private fun HomeActions(item: SectionItem, section: ResolvedSection, vm: HomeViewModel, close: () -> Unit) {
-    var confirm by remember { mutableStateOf<TvOption?>(null) }
-    val state = item.userState
-    val watched = state?.played == true
-    val favorite = state?.isFavorite == true
-    val watchlist = state?.inWatchlist == true
-    val actions = buildList {
-        add(TvOption(if (watchlist) "Remove from Watchlist" else "Add to Watchlist") {
-            vm.toggleWatchlist(item.contentId, !watchlist)
-            close()
-        })
-        add(TvOption(if (favorite) "Remove from Favorites" else "Add to Favorites") {
-            vm.toggleFavorite(item.contentId, !favorite)
-            close()
-        })
-        val label = if (watched) "Mark unwatched" else "Mark watched"
-        add(TvOption(label) {
-            confirm = TvOption(label) { vm.setWatched(item.contentId, !watched); close() }
-        })
-        if (section.sectionType in HomeDismissal.sectionTypes) {
-            HomeDismissal.of(item)?.let { dismissal ->
-                add(TvOption(dismissal.menuLabel) {
-                    confirm = TvOption(dismissal.menuLabel) { vm.dismissFromHome(item); close() }
-                })
-            }
-        }
-        add(TvOption("Back", close))
-    }
-    Box(Modifier.fillMaxSize().background(TvColors.Background)) {
-        val pending = confirm
-        if (pending == null) {
-            TvOptionList(item.title, actions, close)
-        } else {
-            TvOptionList(item.title, listOf(TvOption("Cancel") { confirm = null }, pending), { confirm = null },
-                "${pending.label} for this profile?")
         }
     }
 }
@@ -935,7 +900,10 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
         else -> null
     }
     val title = if (personal) sections[section] else tab.name
-    val discovery = if (source == "discover") remember { RecommendationsViewModel(appState.recommendations) } else null
+    val discovery = if (source == "discover") remember {
+        RecommendationsViewModel(appState.recommendations, memberships = appState.mediaActions.memberships)
+    } else null
+    var menu by remember(discovery) { mutableStateOf<SectionItem?>(null) }
     DisposableEffect(discovery) { onDispose { discovery?.viewModelScope?.cancel() } }
     val feed = discovery?.uiState?.collectAsState()?.value
     val rows = remember(feed?.sections) {
@@ -1061,6 +1029,10 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                 appState.navigate(options)
                 return@handler true
             }
+            if (action == TvAction.Options && recommendation != null && !header) {
+                menu = rows[recommendation.row].items[recommendation.column]
+                return@handler true
+            }
             if (personal && action == TvAction.Options) {
                 switchSection((section + 1) % sections.size)
                 return@handler true
@@ -1176,9 +1148,9 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
         when {
             loading -> LoadingView("Loading $title…")
             recommendation != null -> {
-                SectionPreview(appState, rows, recommendation, !header && LocalContentFocused.current,
-                    options = "Next list", header = header, onTranslated = { discovery?.refresh() })
-                SectionRows(rows, recommendation, home = false, highlighted = !header) { row, col ->
+                SectionPreview(appState, rows, recommendation, !header && menu == null && LocalContentFocused.current,
+                    options = if (header) "Next list" else "More", header = header, onTranslated = { discovery?.refresh() })
+                SectionRows(rows, recommendation, home = false, highlighted = !header && menu == null) { row, col ->
                     header = false
                     appState.discoverFocus = rows.select(row, col, home = false)
                     appState.openHomeCard(rows[row].items[col], null)
@@ -1209,6 +1181,12 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                         ?: item.caption()
                 }) { index -> open(index, play = false) }
             }
+        }
+    }
+    menu?.let { card ->
+        CardActions(appState, card.contentId, card.type, card.title, card.userState,
+            close = { menu = null }) { updated ->
+            if (updated.notInterested != true) discovery?.refresh()
         }
     }
 }

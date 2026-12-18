@@ -20,6 +20,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,6 +55,8 @@ import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.catalog.BrowseItem
+import org.siloserver.silo.model.catalog.MediaItemUserState
+import org.siloserver.silo.model.catalog.NotInterested
 import org.siloserver.silo.model.catalog.CatalogBoxSet
 import org.siloserver.silo.model.catalog.CatalogQueryGroup
 import org.siloserver.silo.model.catalog.CatalogQueryRule
@@ -114,6 +117,17 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     } else null
     DisposableEffect(section) { onDispose { section?.viewModelScope?.cancel() } }
     val sectionState = section?.uiState?.collectAsState()?.value
+    // Keep confirmed card changes across page loads without changing the catalog cursor.
+    val changes = remember(page) { mutableStateMapOf<String, MediaItemUserState>() }
+    val recommendations = page is Shelf.Section && page.sectionType.lowercase() in NotInterested.hidingSectionTypes
+    fun List<BrowseItem>.updated() = mapNotNull { item ->
+        val state = changes[item.contentId] ?: item.userState
+        when {
+            recommendations && state?.notInterested == true -> null
+            state == item.userState -> item
+            else -> item.copy(userState = state)
+        }
+    }
     var items by remember { mutableStateOf(emptyList<BrowseItem>()) }
     var boxSet by remember { mutableStateOf<CatalogBoxSet?>(null) }
     var person by remember { mutableStateOf<Person?>(null) }
@@ -135,7 +149,7 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     LaunchedEffect(page, mediaType, attempt, needsPage, cursor, sectionState) {
         if (sectionState != null) {
             loading = sectionState.isLoading
-            items = sectionState.items
+            items = sectionState.items.updated()
             error = (sectionState.error ?: sectionState.loadMoreError)?.toDisplayString()
             if (!loading && !sectionState.isLoadingMore && error == null && !sectionState.unavailable) {
                 if (!sectionState.hasMore) page.focus = page.focus.coerceAtMost(items.lastIndex.coerceAtLeast(0))
@@ -151,7 +165,17 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                 libraryId = page.libraryId, sort = "title", order = "asc", continuation = cursor, limit = 60,
                 queryGroups = listOf(CatalogQueryGroup("all", listOf(CatalogQueryRule(page.index.field, "is", page.title)))),
             )
-            is Shelf.Section -> ApiResult.Success(CatalogResponse(items = requireNotNull(page.profileItems)))
+            is Shelf.Section -> if (page.returnContentId == null) {
+                ApiResult.Success(CatalogResponse(items = requireNotNull(page.profileItems).updated()))
+            } else {
+                // A title menu or playback may have changed the profile's flags or row membership.
+                // Re-read the customized row, never the underlying admin definition.
+                val owner = app.sectionRepository.captureLibrarySectionAuthority()
+                if (owner == null) ApiResult.Error(0, "identity_changed", "Choose a profile to see this section.")
+                else app.sectionRepository.getLibrarySectionItems(requireNotNull(page.libraryId), page.id, owner).map {
+                    CatalogResponse(items = it.items.profileCards(page.mediaScope).updated())
+                }
+            }
             is Shelf.Collection -> app.sectionRepository.getLibraryCollectionItems(
                 page.id, cursor, libraryId = page.libraryId, mediaType = page.mediaScope,
                 source = page.source, sort = page.filter.sort.field, order = page.filter.sort.order,
@@ -185,6 +209,16 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
             if (cursor == null) page.focus = page.focus.coerceAtMost(items.lastIndex.coerceAtLeast(0))
             app.trace("shelf-loaded:${page.title}:count=${items.size}")
         } else error = result.displayError("Couldn't open this page.")
+    }
+    val card = if (page is Shelf.Section) items.getOrNull(index)?.takeIf { NotInterested.canMark(it.type) } else null
+    var menu by remember(page) { mutableStateOf<BrowseItem?>(null) }
+    menu?.let { item ->
+        CardActions(app, item.contentId, item.type, item.title, item.userState, close = { menu = null }) { updated ->
+            changes[item.contentId] = updated
+            items = items.updated()
+            page.focus = page.focus.coerceAtMost(items.lastIndex.coerceAtLeast(0))
+        }
+        return
     }
     if (options && page is Shelf.Person) {
         PersonOptions(app, page, person, { options = false }) { type ->
@@ -230,6 +264,7 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                 }
             }
             action == TvAction.Options && page is Shelf.Person && !loading -> options = true
+            action == TvAction.Options && card != null -> menu = card
             onPlay && page is Shelf.BoxSet -> when (action) {
                 TvAction.Select, TvAction.PlayPause -> playNext()
                 TvAction.Down -> page.playFocused = false
@@ -260,6 +295,9 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                         icon = { MediaIcon(MediaGlyph.Play, it, Modifier.size(22.dp)) }, onClick = ::playNext)
                 }
             }
+        }
+        if (card != null && error == null) {
+            PromptText("{Options} More", color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp))
         }
         if (items.isNotEmpty()) error?.let {
             PromptText("$it   ·   {Options} Retry", color = TvColors.Error, modifier = Modifier.padding(horizontal = 54.dp))

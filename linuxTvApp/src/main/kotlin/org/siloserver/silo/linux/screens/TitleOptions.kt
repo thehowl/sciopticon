@@ -104,6 +104,7 @@ internal fun TitleOptions(
     }
 
     val shuffle = rememberShuffle(app)
+    val interest = recommendationOption(app, item.contentId, item.type, item.userState?.notInterested, onChanged)
     val extras = remember(item.extras, item.videos) {
         trailerRailEntries(item).filter { entry ->
             when (entry) {
@@ -141,6 +142,7 @@ internal fun TitleOptions(
         })
         translation?.let { add(it) }
         add(TvOption("About this title") { information = true })
+        interest?.let { add(it) }
         add(TvOption("Back", onBack))
     }
     LaunchedEffect(Unit) { app.trace("title-options:${item.type}:played=${item.userData?.played == true}") }

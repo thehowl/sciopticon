@@ -44,6 +44,7 @@ import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.section.LibraryCollection
 import org.siloserver.silo.model.section.LibraryCollectionsResponse
 import org.siloserver.silo.model.section.ResolvedSection
+import org.siloserver.silo.model.section.SectionItem
 import org.siloserver.silo.model.shuffle.ShuffleScopeKind
 import org.siloserver.silo.model.shuffle.isShuffleLibraryType
 import org.siloserver.silo.network.ApiResult
@@ -103,6 +104,10 @@ private suspend fun SectionRepository.visibleRows(
     }.awaitAll().filterNotNull()
 }
 
+internal fun List<SectionItem>.profileCards(mediaScope: String?): List<BrowseItem> =
+    filter { matchesLibraryMediaScope(it.type, mediaScope) && !isEbookLikeLibraryType(it.type) }
+        .map { SiloJson.decodeFromJsonElement<BrowseItem>(SiloJson.encodeToJsonElement(it)) }
+
 private fun ResolvedSection.destination(library: Int, mediaScope: String?): AppRoute {
     if (isCollectionRow) {
         return AppRoute.Links(title, collections.map {
@@ -110,10 +115,8 @@ private fun ResolvedSection.destination(library: Int, mediaScope: String?): AppR
         })
     }
     // Paging a customized row would silently switch to the admin definition.
-    val profileItems = if (customized || isCustom) {
-        items.map { SiloJson.decodeFromJsonElement<BrowseItem>(SiloJson.encodeToJsonElement(it)) }
-    } else null
-    return AppRoute.Shelf.Section(id, title, library, mediaScope = mediaScope, profileItems = profileItems)
+    val profileItems = if (customized || isCustom) items.profileCards(mediaScope) else null
+    return AppRoute.Shelf.Section(id, title, library, mediaScope = mediaScope, profileItems = profileItems, sectionType = sectionType)
 }
 
 @Composable

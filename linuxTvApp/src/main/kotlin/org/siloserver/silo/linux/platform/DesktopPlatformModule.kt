@@ -123,7 +123,7 @@ class DesktopUserItemStatePort(
     ) = Unit
 }
 
-/** Desktop favorites/watchlist port: direct network writes with no offline queue. */
+/** Desktop membership port: direct network writes with no offline queue. */
 class DesktopMembershipPort(
     private val api: MembershipV2Api,
     private val authorities: DurableLoginAuthorityProvider,
@@ -143,6 +143,8 @@ class DesktopMembershipPort(
                 api.favorite(itemId, authority.scope)
             org.siloserver.silo.repository.port.MembershipPort.Kind.WATCHLIST ->
                 api.watchlist(itemId, authority.scope)
+            org.siloserver.silo.repository.port.MembershipPort.Kind.NOT_INTERESTED ->
+                api.notInterested(itemId, authority.scope)
         }
         return when (result) {
             is ApiResult.Success -> ApiResult.Success(result.data != null)
@@ -184,6 +186,9 @@ class DesktopMembershipPort(
             org.siloserver.silo.repository.port.MembershipPort.Kind.WATCHLIST ->
                 if (command.present) api.addToWatchlist(command.itemId, command.authority.scope)
                 else api.removeFromWatchlist(command.itemId, command.authority.scope)
+            org.siloserver.silo.repository.port.MembershipPort.Kind.NOT_INTERESTED ->
+                if (command.present) api.markNotInterested(command.itemId, command.authority.scope)
+                else api.clearNotInterested(command.itemId, command.authority.scope)
         }
         return if (result is ApiResult.Success) {
             org.siloserver.silo.repository.port.MembershipPort.Completion(
@@ -206,6 +211,12 @@ class DesktopMembershipPort(
             org.siloserver.silo.repository.port.MembershipPort.Completion(
                 org.siloserver.silo.repository.port.MembershipPort.Disposition.RECONCILED,
                 true,
+            )
+        } else if (current is ApiResult.Success) {
+            // The read confirmed the write didn't stick. Only a fresh user action may retry it.
+            org.siloserver.silo.repository.port.MembershipPort.Completion(
+                org.siloserver.silo.repository.port.MembershipPort.Disposition.PAUSED,
+                false,
             )
         } else {
             org.siloserver.silo.repository.port.MembershipPort.Completion(
