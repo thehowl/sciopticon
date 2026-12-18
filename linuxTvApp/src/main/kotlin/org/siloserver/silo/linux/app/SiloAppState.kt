@@ -152,6 +152,7 @@ sealed interface AppRoute {
     data object Experimental : AppRoute
     data object Settings : AppRoute
     data object Accounts : AppRoute
+    data class Forget(val server: ServerEntry, val account: AccountEntry?) : AppRoute
     data object Connection : AppRoute
     class Notifications : AppRoute {
         var focusedId: String? = null
@@ -853,20 +854,53 @@ class SiloAppState(
         librariesError = null
     }
 
-    fun signOut(onDone: () -> Unit = {}) {
-        // Keep account changes unavailable until the departing login has been cleared.
-        route = AppRoute.Starting
-        scope.launch {
-            val serverUrl = runCatching { authRepository.getServerUrl() }.getOrNull().orEmpty()
-            // logout clears the credentials in its finally block even when offline.
-            runCatching { authRepository.logout() }
-            activeProfile = null
-            clearBrowseState()
-            profiles = emptyList()
-            backStack.clear()
-            route = AppRoute.Login(serverUrl)
-            onDone()
+    fun signOut() {
+        val server = serverRegistry.activeEntry.value ?: return
+        val account = serverRegistry.activeAccount.value ?: return
+        navigate(AppRoute.Forget(server, account))
+    }
+
+    suspend fun forget(request: AppRoute.Forget) {
+        val server = request.server
+        val account = request.account
+        val active = serverRegistry.activeServerId.value == server.id
+        if (account == null) {
+            serverRegistry.remove(server.id)
+            trace("server-removed:active=$active")
+        } else if (!active || serverRegistry.activeAccountId.value != account.localAccountId) {
+            check(authRepository.signOutAccount(server.id, account.localAccountId))
+            trace("account-removed:active=false")
+            back()
+            return
+        } else {
+            // Logout also clears credentials locally when the server is offline.
+            authRepository.logout()
+            trace("account-removed:active=true")
         }
+        if (!active) {
+            back()
+            return
+        }
+        activeProfile = null
+        clearBrowseState()
+        profiles = emptyList()
+        backStack.clear()
+        // A promoted server must go through the full switch before any new
+        // profile reads. Always let the viewer choose the next account.
+        val next = serverRegistry.activeEntry.value
+        if (account == null) {
+            if (next != null && !cleartextConsent.requiresApproval(next.url)) {
+                authRepository.switchToServer(next.id)
+                profileRepository.clearProfile()
+            } else tokenManager.switchActiveServer(null)
+        }
+        val destination = when {
+            next == null -> AppRoute.ServerSetup
+            account == null || serverRegistry.accounts.value.isNotEmpty() -> AppRoute.Accounts
+            else -> AppRoute.Login(next.url)
+        }
+        if (destination == AppRoute.Accounts) backStack.add(AppRoute.ServerSetup)
+        replace(destination)
     }
 
     fun showProfileMenu() { profileMenuOpen = true }

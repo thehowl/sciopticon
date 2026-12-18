@@ -21,6 +21,7 @@ import org.siloserver.silo.network.getOrNull
 import org.siloserver.silo.linux.platform.SCIOPTICON_VERSION
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
+import org.siloserver.silo.linux.ui.TvTextEntry
 import org.siloserver.silo.model.server.AccountEntry
 import org.siloserver.silo.model.server.ServerEntry
 import org.siloserver.silo.model.server.buildAccountGroups
@@ -220,27 +221,64 @@ internal fun AccountsScreen(app: SiloAppState, onExit: () -> Unit) {
     val activeServer by registry.activeServerId.collectAsState()
     val activeAccount by registry.activeAccountId.collectAsState()
     val groups = buildAccountGroups(entries, accounts, activeServer, activeAccount)
+    val focus = remember { mutableIntStateOf(0) }
+    var managing by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var changing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    fun open(server: ServerEntry, account: AccountEntry?) {
+    fun change(failure: String, action: suspend () -> String?) {
         if (changing) return
         changing = true
         error = null
         scope.launch {
             try {
-                error = app.changeAccount(server, account)
+                error = action()
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                error = "Couldn't switch accounts. Try again."
+                error = failure
             } finally {
                 changing = false
             }
         }
     }
 
+    fun open(server: ServerEntry, account: AccountEntry?) {
+        change("Couldn't switch accounts. Try again.") { app.changeAccount(server, account) }
+    }
+
+    val group = groups.firstOrNull { it.server.id == managing }
+    if (group != null) {
+        val server = group.server
+        fun close() { managing = null; error = null }
+        val options = buildList {
+            add(TvOption("Rename on this device") { renaming = true })
+            for ((account, current) in group.accounts) {
+                val status = if (current) "    ·    Current" else ""
+                add(TvOption("Sign out ${account.username ?: "saved account"}…$status") {
+                    app.navigate(AppRoute.Forget(server, account))
+                })
+            }
+            add(TvOption("Remove server…") { app.navigate(AppRoute.Forget(server, null)) })
+            add(TvOption("Back", ::close))
+        }
+        TvOptionList(server.displayName, options, ::close, server.url, error, changing)
+        if (renaming) {
+            TvTextEntry("Server nickname", "Leave blank to use the server's own name.",
+                initial = server.userOverrideName.orEmpty(), onCancel = { renaming = false }, onSubmit = { name ->
+                    renaming = false
+                    change("Couldn't save the nickname. Try again.") {
+                        registry.rename(server.id, name)
+                        app.trace("server-renamed:custom=${name.isNotBlank()}")
+                        null
+                    }
+                })
+        }
+        return
+    }
+    LaunchedEffect(groups) { app.trace("accounts:servers=${groups.size}:logins=${accounts.size}") }
     val actions = buildList {
         for ((server, cards) in groups) {
             for ((account, current) in cards) {
@@ -253,11 +291,40 @@ internal fun AccountsScreen(app: SiloAppState, onExit: () -> Unit) {
                 add(TvOption("$name    ·    ${server.displayName}$status") { open(server, account) })
             }
             add(TvOption("Add account    ·    ${server.displayName}") { open(server, null) })
+            add(TvOption("Manage server    ·    ${server.displayName}") { error = null; managing = server.id })
         }
         add(TvOption("Connect to another server") { app.navigate(AppRoute.ServerSetup) })
         add(TvOption("Exit Sciopticon", onExit))
         add(TvOption("Back") { app.back() })
     }
     TvOptionList("Accounts and servers", actions, { app.back() },
-        "Choose a saved account to open its profile picker.", error, changing)
+        "Choose a saved account to open its profile picker.", error, changing, focus = focus)
+}
+
+@Composable
+internal fun ForgetScreen(app: SiloAppState, request: AppRoute.Forget) {
+    val account = request.account
+    val server = request.server
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val title = if (account == null) "Remove ${server.displayName}?" else "Sign out ${account.username ?: "this account"}?"
+    val hint = if (account == null) "This forgets the server and all its saved logins on this device."
+        else "You'll need to sign in again to use this account on ${server.displayName}."
+    TvOptionList(title, listOf(
+        TvOption("Cancel") { app.back() },
+        TvOption(if (account == null) "Remove server" else "Sign out") {
+            busy = true
+            scope.launch {
+                try {
+                    app.forget(request)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    error = "Couldn't update saved logins. Check your accounts and try again."
+                    busy = false
+                }
+            }
+        },
+    ), { app.back() }, "$hint\n${server.url}", error, busy, "Updating saved logins…")
 }

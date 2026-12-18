@@ -149,7 +149,9 @@ screen, B focuses the exit button and A confirms.
 **Add account** to sign in as another user, or **Connect to another server**
 to enter a new address. Switching accounts opens the profile picker, where
 protected profiles require their PIN. You can also choose **Accounts** from
-the profile picker without signing out.
+the profile picker without signing out. **Manage server** lets you set a
+local nickname, sign out a single account or forget the server and all its
+saved logins on this device. Both removal actions ask for confirmation.
 
 **Settings → Display and startup → Profile at startup** opens the last
 profile by default, including profiles protected by a PIN. On a shared

@@ -52,6 +52,7 @@ import com.sun.jna.NativeLibrary
 import org.siloserver.silo.linux.platform.SCIOPTICON_VERSION
 import org.siloserver.silo.linux.platform.desktopPlatformModule
 import org.siloserver.silo.linux.screens.AccountsScreen
+import org.siloserver.silo.linux.screens.ForgetScreen
 import org.siloserver.silo.linux.screens.DetailScreen
 import org.siloserver.silo.linux.screens.LibraryOptions
 import org.siloserver.silo.linux.screens.LoginScreen
@@ -246,6 +247,7 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
             }
             AppRoute.Settings -> SettingsScreen(appState)
             AppRoute.Accounts -> AccountsScreen(appState, onExit)
+            is AppRoute.Forget -> ForgetScreen(appState, route)
             AppRoute.Experimental -> ExperimentalScreen(appState)
             is AppRoute.Party -> PartyScreen(appState, route.item, playerWindow)
             AppRoute.Connection -> ConnectionScreen(appState)
