@@ -5,6 +5,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import org.siloserver.silo.model.catalog.Person
 import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.network.getOrNull
 
 /**
  * People (cast and crew) matching a main-search query.
@@ -24,15 +25,27 @@ suspend fun CatalogRepository.searchPeopleForQuery(
     query: String,
     mediaScopes: List<String?>,
     limit: Int = PEOPLE_SEARCH_LIMIT,
-): List<Person> {
+): List<Person> = searchPeopleResult(query, mediaScopes, limit).getOrNull().orEmpty()
+
+/** Standalone people searches can offer a retry if every requested scope failed. */
+suspend fun CatalogRepository.searchPeopleResult(
+    query: String,
+    mediaScopes: List<String?>,
+    limit: Int = PEOPLE_SEARCH_LIMIT,
+): ApiResult<List<Person>> {
     val trimmed = query.trim()
-    if (trimmed.isEmpty() || mediaScopes.isEmpty()) return emptyList()
-    val supported = (searchCapabilities() as? ApiResult.Success)?.data?.peopleMediaScope == true
-    if (!supported) return emptyList()
+    if (trimmed.isEmpty() || mediaScopes.isEmpty()) return ApiResult.Success(emptyList())
+    when (val capabilities = searchCapabilities()) {
+        is ApiResult.Success -> if (!capabilities.data.peopleMediaScope) return ApiResult.Success(emptyList())
+        is ApiResult.Error -> return capabilities
+        is ApiResult.NetworkError -> return capabilities
+    }
     return coroutineScope {
         val searches = mediaScopes.distinct().map { scope -> async { searchPeople(trimmed, scope) } }
-        val lists = searches.awaitAll().mapNotNull { (it as? ApiResult.Success)?.data }
-        mergePeopleSearchResults(trimmed, lists, limit)
+        val results = searches.awaitAll()
+        val lists = results.mapNotNull { it.getOrNull() }
+        if (lists.isEmpty()) results.first()
+        else ApiResult.Success(mergePeopleSearchResults(trimmed, lists, limit))
     }
 }
 

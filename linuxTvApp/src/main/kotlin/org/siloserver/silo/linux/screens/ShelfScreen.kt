@@ -30,6 +30,7 @@ import org.siloserver.silo.catalog.filter.CatalogFilterQueryBuilder
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.AppRoute.Shelf
 import org.siloserver.silo.linux.app.LocalCards
+import org.siloserver.silo.linux.app.SearchKind
 import org.siloserver.silo.linux.app.ShelfLink
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
@@ -62,6 +63,7 @@ import org.siloserver.silo.model.settings.CardPosterSize
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.apiv2.CatalogContinuationV2
 import org.siloserver.silo.network.map
+import org.siloserver.silo.repository.searchPeopleResult
 
 internal fun SiloAppState.openCollection(card: SectionCollectionCard) {
     if (card.isOpenable) navigate(Shelf.Collection(card.id, card.title, card.libraryIdInt, card.isUserCollection))
@@ -328,7 +330,11 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
                 }
             }
         } else if (route.peopleQuery != null) {
-            app.catalogRepository.searchPeople(route.peopleQuery).map { people ->
+            val scopes = app.searchKind.mediaType?.let { listOf(it) } ?: buildList {
+                if (app.hasMovieLibrary() || app.hasShowLibrary()) add("video")
+                if (SearchKind.Audiobooks in app.searchKinds) add("audiobook")
+            }
+            app.catalogRepository.searchPeopleResult(route.peopleQuery, scopes).map { people ->
                 people.map { person -> ShelfLink(Shelf.Person(person.id, person.name), person.photoUrl, person.birthplace) }
             }
         } else app.collectionRepository.listCollections().map { groups ->
@@ -395,6 +401,8 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
                 "Check the audiobook metadata or choose another library.")
             links.isEmpty() && error == null && personal -> EmptyView(MediaGlyph.Stack, "Create your first collection",
                 "Add movies and series from My collections in title options.")
+            links.isEmpty() && error == null && route.peopleQuery != null -> EmptyView(MediaGlyph.Compass, "No matching people",
+                "Try another name or media type. Your server needs to support people search by media type.")
             links.isEmpty() -> PromptText(error?.let { "$it   ·   {Select} Retry" } ?: "No matching titles.",
                 color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp))
             else -> LazyVerticalGrid(

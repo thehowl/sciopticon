@@ -635,6 +635,14 @@ def main() -> int:
         return 1
     wait_screen(1.0)
     shot("07-search")
+    drive.action("Up")
+    for kind, count in (("Movies", 0), ("Series", 1), ("All", 1)):
+        mark = len(read_log())
+        drive.action("Right")
+        wait_log("search-kind:" + kind, after=mark)
+        wait_log(f"search-results:{count}:", after=mark)
+    check(True, "Search narrows to available media types and back to all")
+    drive.action("Down")
     drive.tap("A")  # first result: Test Show
     try:
         wait_log("[rig] detail-loaded:type=series:title=Test Show", 12)

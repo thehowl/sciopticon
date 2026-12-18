@@ -1165,6 +1165,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
 @Composable
 private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput) {
     val columns = posterColumns()
+    val kinds = appState.searchKinds
     val requestsEnabled by appState.requestsFeature.isEnabled.collectAsState()
     var editing by remember { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
@@ -1193,6 +1194,11 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
             }
             if (appState.searchZone == 0) {
                 when (action) {
+                    TvAction.Left, TvAction.Right -> {
+                        val delta = if (action == TvAction.Left) -1 else 1
+                        appState.changeSearchKind(kinds[(kinds.indexOf(appState.searchKind) + delta).mod(kinds.size)])
+                        true
+                    }
                     TvAction.Select -> {
                         editing = true
                         true
@@ -1258,6 +1264,10 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
         Column(Modifier.fillMaxSize()) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                 Text("Search", color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall)
+                if (kinds.size > 1) {
+                    val arrows = if (appState.searchZone == 0 && !editing) "{Left}{Right} " else ""
+                    PromptText(arrows + appState.searchKind.label, color = TvColors.OnSurface)
+                }
                 if (appState.searchQuery.isNotBlank()) PromptText("{Options} People", color = TvColors.SecondaryText)
                 if (requestsEnabled && appState.searchError == null) PromptText("{PlayPause} Requests", color = TvColors.SecondaryText)
             }
@@ -1285,7 +1295,7 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(
-                    text = appState.searchQuery.ifBlank { "Search movies, shows and episodes" },
+                    text = appState.searchQuery.ifBlank { "Search ${appState.searchKind.label.lowercase()}" },
                     color = if (appState.searchQuery.isBlank()) TvColors.TertiaryText else TvColors.OnSurface,
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,

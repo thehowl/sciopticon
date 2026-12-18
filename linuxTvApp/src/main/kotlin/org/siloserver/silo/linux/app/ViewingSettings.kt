@@ -136,6 +136,8 @@ internal class ViewingSettings(
         showAudio = !showAudio
         app.preferences.edit().putBoolean(audioTabKey, showAudio).apply()
         if (!showAudio && app.selectedTab == ShellTab.Audio) app.selectedTab = ShellTab.Home
+        if (!showAudio && app.searchKind == SearchKind.Audiobooks) app.changeSearchKind(SearchKind.All)
+        else if (app.searchQuery.isNotBlank()) app.runSearch()
         app.trace("audio-tab:$showAudio")
     }
 

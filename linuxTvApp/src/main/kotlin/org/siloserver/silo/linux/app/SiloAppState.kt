@@ -67,6 +67,10 @@ import org.siloserver.silo.viewmodel.HomeViewModel
 
 enum class ShellTab { Home, Movies, Shows, Audio, ForYou, Calendar, Search }
 
+enum class SearchKind(val label: String, val mediaType: String?) {
+    All("All titles", null), Movies("Movies", "movie"), Series("Shows", "series"), Audiobooks("Audiobooks", "audiobook"),
+}
+
 data class LibraryFilter(
     val sort: LibrarySort = LibrarySort.Default,
     val facets: CatalogFilterState = CatalogFilterState(),
@@ -304,6 +308,24 @@ class SiloAppState(
     }
 
     var searchQuery by mutableStateOf("")
+    var searchKind by mutableStateOf(SearchKind.All)
+        private set
+    val searchKinds get() = buildList {
+        add(SearchKind.All)
+        if (hasMovieLibrary()) add(SearchKind.Movies)
+        if (hasShowLibrary()) add(SearchKind.Series)
+        if (viewing.showAudio && librariesFor(ShellTab.Audio).isNotEmpty()) add(SearchKind.Audiobooks)
+    }
+
+    fun changeSearchKind(kind: SearchKind) {
+        if (searchKind == kind) return
+        searchKind = kind
+        searchIndex = 0
+        searchZone = 0
+        trace("search-kind:$kind")
+        runSearch()
+    }
+
     var searchItems by mutableStateOf<List<BrowseItem>>(emptyList())
     var searchLoading by mutableStateOf(false)
     var searchError by mutableStateOf<String?>(null)
@@ -598,6 +620,7 @@ class SiloAppState(
                     librariesError = null
                     libraries = personalDataRepository.withoutHidden(result.data)
                         .sortedBy { it.sortOrder }
+                    if (searchKind !in searchKinds) changeSearchKind(SearchKind.All)
                 }
                 is ApiResult.Error -> librariesError = result.displayError("Couldn't load libraries.")
                 is ApiResult.NetworkError -> librariesError = result.displayError("Couldn't load libraries.")
@@ -620,6 +643,7 @@ class SiloAppState(
 
     fun runSearch(more: Boolean = false) {
         val query = searchQuery.trim()
+        val kind = searchKind
         if (more && (searchLoading || searchCursor == null)) return
         if (!more) {
             searchItems = emptyList()
@@ -636,8 +660,9 @@ class SiloAppState(
         searchLoading = true
         searchError = null
         scope.launch {
-            val result = catalogRepository.browse(query = query, limit = 60, continuation = searchCursor)
-            val boxSets = if (!more && libraries.any { it.boxSetsEnabled }) {
+            val result = catalogRepository.browse(query = query, mediaType = kind.mediaType, limit = 60, continuation = searchCursor)
+            if (generation != searchGeneration) return@launch
+            val boxSets = if (!more && (kind == SearchKind.All || kind == SearchKind.Movies) && libraries.any { it.boxSetsEnabled }) {
                 catalogRepository.searchBoxSets(query).map { it.toSearchCard() }
             } else emptyList()
             if (generation != searchGeneration) return@launch
@@ -645,14 +670,19 @@ class SiloAppState(
             when (result) {
                 is ApiResult.Success -> {
                     searchCursor = result.data.continuation
-                    val visible = result.data.items.filterNot { isEbookLikeLibraryType(it.type) }
+                    val visible = result.data.items.filterNot {
+                        isEbookLikeLibraryType(it.type) || (!viewing.showAudio && it.type == "audiobook")
+                    }
                     searchItems = (searchItems + visible + boxSets).distinctBy { it.contentId }
                     searchTotal = if (searchCursor == null) searchItems.size else maxOf(searchItems.size, result.data.total)
                     searchIndex = searchIndex.coerceAtMost((searchItems.size - 1).coerceAtLeast(0))
                     trace("search-results:" + searchItems.size + ":total=" + searchTotal)
+                    if (visible.isEmpty() && searchCursor != null) runSearch(more = true)
+                    else if (searchItems.isEmpty()) searchZone = 0
                 }
                 else -> {
                     searchError = result.displayError("Search failed.")
+                    if (searchItems.isEmpty()) searchZone = 0
                     trace("search-failed")
                 }
             }
@@ -728,6 +758,7 @@ class SiloAppState(
         searchGeneration++
         searchCursor = null
         searchQuery = ""
+        searchKind = SearchKind.All
         searchItems = emptyList()
         searchIndex = 0
         searchZone = 0

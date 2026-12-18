@@ -205,7 +205,9 @@ return to the library.
 settings. Open **Sort and filter** from either list. Resetting one list
 leaves the other as it was.
 
-In Search, Y opens matching people.
+With the search field focused, move left or right to search all titles,
+movies, shows or audiobooks. **People** uses the same filter on servers
+that support searches by media type.
 On Home, **Explore all** opens the full list at the end of a row.
 In **Settings → Home rows**, show, hide or reorder rows for this profile
 across devices. On supported servers you can also separate **Next Up** from
