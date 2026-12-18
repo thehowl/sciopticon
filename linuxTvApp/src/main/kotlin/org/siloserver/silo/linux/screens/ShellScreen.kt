@@ -117,13 +117,15 @@ internal class ShellContentInput {
 
 @Composable
 fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
-    val topItems = remember(appState.libraries) {
+    val topItems = remember(appState.libraries, appState.viewing.showAudio) {
         buildList {
             add(TopItem.Search)
             add(TopItem.Tab(ShellTab.Home, "Home"))
             if (appState.hasMovieLibrary()) add(TopItem.Tab(ShellTab.Movies, "Movies"))
             if (appState.hasShowLibrary()) add(TopItem.Tab(ShellTab.Shows, "Shows"))
-            if (appState.librariesFor(ShellTab.Audio).isNotEmpty()) add(TopItem.Tab(ShellTab.Audio, "Audio"))
+            if (appState.viewing.showAudio && appState.librariesFor(ShellTab.Audio).isNotEmpty()) {
+                add(TopItem.Tab(ShellTab.Audio, "Audio"))
+            }
             add(TopItem.Tab(ShellTab.ForYou, "For You"))
             add(TopItem.Tab(ShellTab.Calendar, "Calendar"))
             add(TopItem.Profile)

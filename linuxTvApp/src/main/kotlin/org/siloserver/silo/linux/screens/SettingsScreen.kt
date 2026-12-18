@@ -11,6 +11,8 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.siloserver.silo.linux.app.AppRoute
+import org.siloserver.silo.linux.app.ProfileLaunch
+import org.siloserver.silo.linux.app.ShellTab
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.platform.SCIOPTICON_VERSION
 import org.siloserver.silo.linux.ui.TvOption
@@ -70,6 +72,23 @@ private fun GeneralOptions(app: SiloAppState, onBack: () -> Unit) {
     val deviceOnly = settings.overridden(SettingKeys.UI_CARD_PRESENTATION)
     val size = settings.cards.posterSize
     var picking by remember { mutableStateOf(false) }
+    val startup = app.startup
+    var choosingProfile by remember { mutableStateOf(false) }
+    var launchError by remember { mutableStateOf<String?>(null) }
+    if (choosingProfile) {
+        val choices = ProfileLaunch.entries.map { option ->
+            TvOption(option.label + if (option == startup.mode) "    ·    Selected" else "") {
+                if (startup.choose(option)) {
+                    app.trace("profile-launch:${option.name}")
+                    choosingProfile = false
+                } else launchError = "Couldn't save the startup preference."
+            }
+        }
+        TvOptionList("Profile at startup", choices, { choosingProfile = false },
+            "Applies to everyone on this device. Reopening the last profile can skip its PIN. Timers start when you exit Sciopticon.",
+            error = launchError, focus = remember { mutableIntStateOf(startup.mode.ordinal) })
+        return
+    }
     if (picking) {
         val sizes = CardPosterSize.entries.map { option ->
             val label = option.name + if (size == option) "    ·    Selected" else ""
@@ -94,10 +113,17 @@ private fun GeneralOptions(app: SiloAppState, onBack: () -> Unit) {
                 add(TvOption("Use profile poster size on TVs") { settings.saveCards(null, deviceOnly = false) })
             }
         }
+        add(TvOption("Profile at startup    ·    ${startup.mode.label}") {
+            launchError = null
+            choosingProfile = true
+        })
+        if (app.librariesFor(ShellTab.Audio).isNotEmpty()) {
+            add(TvOption("Show Audio tab    ·    ${if (settings.showAudio) "On" else "Off"}", settings::toggleAudioTab))
+        }
         add(TvOption("Back", onBack))
     }
     TvOptionList("Display and startup", options, onBack,
-        "Poster size changes how many titles fit in a row.", error = settings.error, busy = settings.busy, focus = focus)
+        "Choose how to browse and which profile opens on this device.", error = settings.error, busy = settings.busy, focus = focus)
 }
 
 @Composable

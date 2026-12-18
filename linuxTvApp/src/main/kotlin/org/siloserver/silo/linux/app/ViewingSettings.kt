@@ -46,6 +46,9 @@ internal class ViewingSettings(
     private var values by mutableStateOf(emptyMap<String, EffectiveSettingValue>())
     private var operation: Job? = null
     private var rewindKey = ""
+    private var audioTabKey = ""
+    var showAudio by mutableStateOf(true)
+        private set
     private var limitKey = ""
     private var autoplayKey = ""
     private var localAutoplay by mutableStateOf(false)
@@ -94,12 +97,21 @@ internal class ViewingSettings(
         val entry = app.serverRegistry.activeEntry.value ?: return
         val profile = app.activeProfile ?: return
         rewindKey = "rewind:${entry.id}:${entry.accountId}:${profile.id}"
+        audioTabKey = "audio-tab:${entry.id}:${entry.accountId}:${profile.id}"
+        showAudio = app.preferences.getBoolean(audioTabKey, true)
         rewind = app.preferences.getInt(rewindKey, DefaultResumeRewindSeconds.toInt()).coerceIn(0, 30)
         limitKey = "autoplay-limit:${entry.id}:${entry.accountId}:${profile.id}"
         autoplayLimit = app.preferences.getInt(limitKey, 3)
         autoplayKey = "autoplay:${entry.id}:${profile.id}"
         localAutoplay = app.preferences.getBoolean(autoplayKey)
         refresh()
+    }
+
+    fun toggleAudioTab() {
+        showAudio = !showAudio
+        app.preferences.edit().putBoolean(audioTabKey, showAudio).apply()
+        if (!showAudio && app.selectedTab == ShellTab.Audio) app.selectedTab = ShellTab.Home
+        app.trace("audio-tab:$showAudio")
     }
 
     fun setAutoplay(on: Boolean) {

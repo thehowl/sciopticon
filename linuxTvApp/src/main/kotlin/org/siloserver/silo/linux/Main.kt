@@ -151,6 +151,7 @@ fun main() {
                 // to the app scope, which exitApplication would cancel.
                 LaunchedEffect(Unit) {
                     appState.awaitPlaybackStop()
+                    appState.startup.recordExit()
                     exitApplication()
                 }
                 return@Window

@@ -131,6 +131,13 @@ to enter a new address. Switching accounts opens the profile picker, where
 protected profiles require their PIN. You can also choose **Accounts** from
 the profile picker without signing out.
 
+**Settings → Display and startup → Profile at startup** opens the last
+profile by default, including profiles protected by a PIN. On a shared
+device you can ask who's watching on every launch, or after one or twelve
+hours away. The timer starts when Sciopticon exits normally. If the app
+stops unexpectedly, a timed setting asks on the next launch. Opening the
+Steam overlay or keyboard keeps the current session active.
+
 From **Switch profile** or the profile picker, choose **Manage profiles**
 to add, edit or remove other household profiles. Enter the primary PIN if
 asked. Child profiles start with a PG limit and require a library selection.
@@ -266,7 +273,8 @@ audiobook chapters. You can cancel it in the same menu or exit playback.
 titles across a row with Compact, Standard or Large. The size follows your
 profile across TVs. Turn on **Set size on this device only** before changing
 it to keep a different size here. Turn that option off to use the TV setting
-again.
+again. **Show Audio tab** controls the audiobook tab for the current profile
+on this device.
 
 **Settings → Languages and subtitles** sets the preferred languages, when to
 show subtitles and how text subtitles look. Changes apply when playback

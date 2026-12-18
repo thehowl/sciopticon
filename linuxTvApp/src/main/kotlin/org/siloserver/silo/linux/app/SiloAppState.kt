@@ -172,6 +172,7 @@ class SiloAppState(
     initialServerUrl: String? = System.getenv("SILO_SERVER_URL")?.trim()?.takeIf { it.isNotBlank() },
 ) {
     val preferences: org.siloserver.silo.network.DesktopPreferences = koin.get()
+    internal val startup = ProfileStartup(preferences)
     internal val viewing = ViewingSettings(this, koin.get(), koin.get())
     internal val shuffles: org.siloserver.silo.model.feature.ShuffleFeatureStore = koin.get()
     internal val trickplay: org.siloserver.silo.playback.trickplay.TrickplayManifestSource = koin.get()
@@ -314,8 +315,19 @@ class SiloAppState(
 
     private suspend fun restoreSession() {
         val entry = serverRegistry.activeEntry.value ?: run { route = AppRoute.ServerSetup; return }
-        val storedProfileId = runCatching { tokenManager.getProfileId() }.getOrNull()
-            ?: serverRegistry.activeAccount.value?.profileId
+        val ask = startup.shouldAsk()
+        if (ask) {
+            profileRepository.clearProfile()
+            trace("profile-prompt:${startup.mode.name}")
+            if (serverRegistry.accounts.value.size > 1) {
+                onAuthenticated()
+                navigate(AppRoute.Accounts)
+                return
+            }
+        }
+        val storedProfileId = if (ask) null else {
+            runCatching { tokenManager.getProfileId() }.getOrNull() ?: serverRegistry.activeAccount.value?.profileId
+        }
         profilesLoading = true
         profilesError = null
         when (val result = profileRepository.householdProfiles()) {
