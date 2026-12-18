@@ -23,6 +23,7 @@ const val DEVICE_QUIRKS_V3_FEATURE = "device_quirks_v1"
 const val SEEK_REANCHOR_V3_FEATURE = "seek_reanchor_v1"
 const val DIRECT_STREAM_RESUME_V1_FEATURE = "direct_stream_resume_v1"
 const val EMBEDDED_SUBTITLES_V1_FEATURE = "embedded_subtitles_v1"
+const val SUBRIP_SIDECAR_V1_FEATURE = "subrip_sidecar_v1"
 const val NATIVE_HLS_PLAYBACK_V1_FEATURE = "native_hls_playback_v1"
 
 /**
@@ -37,7 +38,7 @@ const val HLS_SUBTITLE_RENDITIONS_V1_FEATURE = "hls_subtitle_renditions_v1"
  * Extends [HLS_SUBTITLE_RENDITIONS_V1_FEATURE], which it requires, to
  * `server_remux_hls`: a copy remux then carries its embedded text track as a
  * rendition instead of a whole-file sidecar extraction. Sent only to a server
- * that advertises it ([gatedForHlsSubtitleRenditions]). `/api/v2` only,
+ * that advertises it ([gatedForSubtitleDelivery]). `/api/v2` only,
  * and attempt-sticky on the server.
  */
 const val HLS_REMUX_SUBTITLE_RENDITIONS_V1_FEATURE = "hls_remux_subtitle_renditions_v1"
@@ -49,7 +50,7 @@ const val HLS_REMUX_SUBTITLE_RENDITIONS_V1_FEATURE = "hls_remux_subtitle_renditi
  * [HLS_REMUX_SUBTITLE_RENDITIONS_V1_FEATURE]), its inventory row carries
  * [PlaybackSubtitleInventoryItemV3.hlsRendition], and a switch among them, or
  * to Off, keeps the running stream. Sent only to a server that advertises it
- * ([gatedForHlsSubtitleRenditions]). `/api/v2` only, and attempt-sticky.
+ * ([gatedForSubtitleDelivery]). `/api/v2` only, and attempt-sticky.
  */
 const val HLS_SUBTITLE_RENDITIONS_ALL_V1_FEATURE = "hls_subtitle_renditions_all_v1"
 
@@ -228,29 +229,31 @@ fun playbackClientFeaturesV3(
  * [HLS_REMUX_SUBTITLE_RENDITIONS_V1_FEATURE] and
  * [HLS_SUBTITLE_RENDITIONS_ALL_V1_FEATURE] only when the server advertises
  * them and the request already lists [HLS_SUBTITLE_RENDITIONS_V1_FEATURE],
- * which both require. Pure and idempotent.
+ * which both require. Original SubRip sidecars require both peers to opt in.
  */
-fun PlaybackStartRequestV3.gatedForHlsSubtitleRenditions(
+fun PlaybackStartRequestV3.gatedForSubtitleDelivery(
     serverFeatures: Collection<String>,
-): PlaybackStartRequestV3 = copy(clientFeatures = clientFeatures.gatedForHlsSubtitleRenditions(serverFeatures))
+): PlaybackStartRequestV3 = copy(clientFeatures = clientFeatures.gatedForSubtitleDelivery(serverFeatures))
 
 /**
  * The replan request to send to a server advertising [serverFeatures]. The
- * server pins both features to what the start negotiated, so this only keeps
+ * server pins subtitle delivery to what the start negotiated, so this keeps
  * the replan's list consistent with it.
  */
-fun PlaybackReplanRequestV3.gatedForHlsSubtitleRenditions(
+fun PlaybackReplanRequestV3.gatedForSubtitleDelivery(
     serverFeatures: Collection<String>,
-): PlaybackReplanRequestV3 = copy(clientFeatures = clientFeatures.gatedForHlsSubtitleRenditions(serverFeatures))
+): PlaybackReplanRequestV3 = copy(clientFeatures = clientFeatures.gatedForSubtitleDelivery(serverFeatures))
 
 private val HLS_SUBTITLE_RENDITION_EXTENSIONS = listOf(
     HLS_REMUX_SUBTITLE_RENDITIONS_V1_FEATURE,
     HLS_SUBTITLE_RENDITIONS_ALL_V1_FEATURE,
 )
 
-private fun List<String>.gatedForHlsSubtitleRenditions(serverFeatures: Collection<String>): List<String> {
+private fun List<String>.gatedForSubtitleDelivery(serverFeatures: Collection<String>): List<String> {
     val renditions = HLS_SUBTITLE_RENDITIONS_V1_FEATURE in this
-    val kept = filterNot { it in HLS_SUBTITLE_RENDITION_EXTENSIONS }
+    val kept = filterNot {
+        it in HLS_SUBTITLE_RENDITION_EXTENSIONS || (it == SUBRIP_SIDECAR_V1_FEATURE && it !in serverFeatures)
+    }
     val wanted = HLS_SUBTITLE_RENDITION_EXTENSIONS.filter { renditions && it in serverFeatures }
     val gated = kept + wanted
     return if (gated == this) this else gated

@@ -422,7 +422,10 @@ Added desktop platform actuals/sources:
     Both players apply text styles and SDR brightness. The bundled mpv
     also supports position changes and editing during playback. It lifts
     bottom captions above the timeline while the controls are visible.
-    On resumed HLS, VLC reads WebVTT cues relative to the playlist using
+    Both players request original external and downloaded SubRip files
+    when Silo advertises `subrip_sidecar_v1`. This keeps an active cue
+    visible across seeks in VLC. For resumed HLS, VLC needs WebVTT cues
+    relative to the playlist. Sciopticon requests the same track using
     Silo's `timestamp_offset`. It restores the packet time origin when
     displaying them. User timing adjustments stay separate.
     The viewer can save separate audio and subtitle choices for one

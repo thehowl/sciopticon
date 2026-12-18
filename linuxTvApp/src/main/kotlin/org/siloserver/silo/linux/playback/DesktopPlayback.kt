@@ -48,6 +48,7 @@ import org.siloserver.silo.model.playback.QUALITY_CHANGE_V3_OPERATION
 import org.siloserver.silo.model.playback.QUALITY_ORIGINAL_V3
 import org.siloserver.silo.model.playback.PlaybackTrackIdentityV3
 import org.siloserver.silo.model.playback.SEEK_REANCHOR_V3_FEATURE
+import org.siloserver.silo.model.playback.SUBRIP_SIDECAR_V1_FEATURE
 import org.siloserver.silo.model.playback.SEEK_REANCHOR_V3_OPERATION
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
 import org.siloserver.silo.model.playback.TRACK_CHANGE_V3_OPERATION
@@ -421,7 +422,8 @@ suspend fun startDesktopPlayback(
         allowAlternateVersions = if (route.fileId != null) false else null,
         watchPartyPreparation = route.party?.preparation,
         progressPersistence = if (audio != null) ProgressPersistenceV3.CLIENT else ProgressPersistenceV3.SERVER,
-        clientFeatures = playbackClientFeaturesV3(context, pausedTimeout = audio == null),
+        clientFeatures = playbackClientFeaturesV3(context, pausedTimeout = audio == null) +
+            if (audio == null) listOf(SUBRIP_SIDECAR_V1_FEATURE) else emptyList(),
         capabilities = caps,
         clientPlaybackContext = context,
     )

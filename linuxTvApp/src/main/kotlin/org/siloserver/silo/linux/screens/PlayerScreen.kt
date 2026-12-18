@@ -689,12 +689,22 @@ private fun PlayerAttempt(
                             // VLC reads WebVTT against playlist time but draws it against
                             // the original packet timestamps retained by Silo's HLS remux.
                             // Give the demuxer local cues and restore the origin at display.
-                            val vlcHls = video is DesktopVideoEngine && session.hls && source.encodedPath.endsWith(".vtt")
+                            val originalSrt = source.encodedPath.endsWith(".srt") && source.queryParameter("original") == "1"
+                            val vlcHls = video is DesktopVideoEngine && session.hls &&
+                                (source.encodedPath.endsWith(".vtt") || originalSrt)
                             val shifted = vlcHls && shift != 0.0
-                            val url = if (shifted) source.newBuilder()
-                                .setQueryParameter("timestamp_offset", shift.toString()).build() else source
+                            val url = if (shifted) source.newBuilder().apply {
+                                // Only Silo's WebVTT representation accepts timestamp_offset.
+                                // Preserve the file and track pins when requesting it.
+                                if (originalSrt) {
+                                    encodedPath(source.encodedPath.removeSuffix(".srt") + ".vtt")
+                                    removeAllQueryParameters("original")
+                                }
+                                setQueryParameter("timestamp_offset", shift.toString())
+                            }.build() else source
                             subtitleOrigin = if (vlcHls) offsetMs else (shift * 1000).toLong()
-                            appState.trace("subtitle-artifact:format=${artifact.format}:shifted=$shifted")
+                            val format = if (shifted) "vtt" else artifact.format
+                            appState.trace("subtitle-artifact:format=$format:shifted=$shifted")
                             if (!video.addSubtitle(relay.subtitleUrl(url.toString()), subtitleOrigin + subtitleDelayMs())) {
                                 appState.trace("subtitle-mount-failed")
                             }
