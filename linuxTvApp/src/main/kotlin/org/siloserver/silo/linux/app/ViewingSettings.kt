@@ -129,6 +129,7 @@ internal class ViewingSettings(
     val videoSpeed get() = PlaybackSpeedRange.normalize(value(Keys.PlaybackSpeed)?.toDoubleOrNull() ?: 1.0)
     val timerMinutes get() = value(Keys.SleepTimerDefaultMinutes)?.toIntOrNull()?.coerceIn(0, 240) ?: 30
     val subtitleDelayMs get() = value(Keys.SubtitleSyncMs)?.toLongOrNull()?.coerceIn(-10000, 10000) ?: 0L
+    val showNextUp get() = value(SettingKeys.PLAYBACK_NEXT_UP_ENABLED)?.toBooleanStrictOrNull() ?: true
     val nextPrompt get() = value(Keys.NextUpPromptSeconds)?.toIntOrNull()?.coerceIn(0, 120) ?: 30
     // Keep an untouched Sciopticon installation opt-in. Honor an explicit server preference.
     val autoplay get() = if (values[Keys.AutoPlayNext]?.scope == null) localAutoplay
@@ -314,7 +315,7 @@ internal class ViewingSettings(
                 val manifest = if (key == null) app.settingsApi.contractKeys() else null
                 if (!isActive) return@launch
                 val extras = (badgeKeys + mode + Keys.SubtitleBrightness + SettingKeys.CATALOG_SHOW_ADVISORY_AGE +
-                    SettingKeys.PLAYBACK_AUTO_SKIP_RECAP).filter { id ->
+                    SettingKeys.PLAYBACK_AUTO_SKIP_RECAP + SettingKeys.PLAYBACK_NEXT_UP_ENABLED).filter { id ->
                     if (manifest is ApiResult.Success) id in manifest.data else supports(id)
                 }
                 val available = mode in extras

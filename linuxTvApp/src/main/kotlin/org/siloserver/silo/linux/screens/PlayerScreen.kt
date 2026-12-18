@@ -388,6 +388,7 @@ private fun PlayerAttempt(
     var changing by remember { mutableStateOf(false) }
     val viewing = appState.viewing
     val autoplay = viewing.autoplay
+    fun automaticNextUp() = shuffle != null || viewing.showNextUp
 
     fun openOptions() {
         resumeAfterMenu = isPlaying && party == null
@@ -651,6 +652,7 @@ private fun PlayerAttempt(
                     return@LaunchedEffect
                 }
                 appState.trace("player-ended:session=${session.sessionId}:position_ms=$positionMs")
+                if (party == null && session.episode != null && !automaticNextUp()) appState.back()
                 return@LaunchedEffect
             }
             if (state == State.PLAYING || state == State.PAUSED) {
@@ -731,7 +733,7 @@ private fun PlayerAttempt(
                 if (time >= 0 && !loading && !pausedSeek) positionMs = (time + offsetMs).coerceAtLeast(0)
                 val length = video.lengthMs()
                 if (length > 0 && (durationMs <= 0 || !session.hls)) durationMs = length + offsetMs
-                if (next != null && isPlaying && !options && gesture == null && !showNext &&
+                if (next != null && automaticNextUp() && isPlaying && !options && gesture == null && !showNext &&
                     positionMs - before in 1L..1_500L && NextUpPrompt.crossesPromptPoint(
                         before / 1000.0, positionMs / 1000.0, durationMs / 1000.0, viewing.nextPrompt,
                     )

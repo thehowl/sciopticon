@@ -418,6 +418,11 @@ the next episode or replay the current one. To play successive episodes,
 enable **Play next automatically** under **Playback**. During the five-second
 countdown, move focus to cancel automatic playback.
 
+On servers that support **Up Next for episodes**, choose **Off** in
+**Settings → Playback and spoilers** to close the player when an episode
+ends. You can still open Up Next manually. Shuffle keeps its own queue.
+Turning Up Next back on restores your saved timing and autoplay choices.
+
 **Settings → Playback and spoilers** controls intro prompts, automatic
 recap and credit skipping, autoplay, when Up Next appears, and resume rewind.
 Playback overrides apply to this profile on this device. Autoplay stays

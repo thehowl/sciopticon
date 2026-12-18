@@ -73,6 +73,22 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
     var picker by remember { mutableStateOf<String?>(null) }
     val key = picker
     LaunchedEffect(Unit) { app.trace("viewing-options") }
+    if (key == SettingKeys.PLAYBACK_NEXT_UP_ENABLED) {
+        val choices = buildList {
+            for (show in listOf(true, false)) {
+                val label = if (show) "On" else "Off"
+                add(TvOption(label + if (show == settings.showNextUp) "    ·    Selected" else "") {
+                    settings.save(key, JsonPrimitive(show))
+                    picker = null
+                })
+            }
+            if (settings.overridden(key)) add(TvOption("Use profile setting") { settings.save(key, null); picker = null })
+        }
+        TvOptionList("Up Next for episodes", choices, { picker = null },
+            "Off closes the player at the end of an episode. You can still open Up Next yourself. Shuffle keeps its queue.",
+            focus = remember { mutableIntStateOf(if (settings.showNextUp) 0 else 1) })
+        return
+    }
     if (key == Keys.BufferingQualityMode) {
         val choices = BufferingQualityMode.entries.map { mode ->
             TvOption(mode.label() + if (mode == settings.bufferingMode) "    ·    Selected" else "") {
@@ -157,10 +173,14 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         if (settings.supports(Keys.IntroSkipMode)) add(TvOption("Intros    ·    ${settings.intro.label()}") { picker = Keys.IntroSkipMode })
         toggle(SettingKeys.PLAYBACK_AUTO_SKIP_RECAP, "Skip recaps", settings.skipRecap)
         toggle(Keys.AutoSkipCredits, "Skip credits", settings.skipCredits)
-        add(TvOption("Play next automatically    ·    ${enabled(settings.autoplay)}") { settings.setAutoplay(!settings.autoplay) })
-        if (settings.supports(Keys.NextUpPromptSeconds)) add(TvOption("Up Next    ·    ${seconds(settings.nextPrompt, "At the end")}") {
-            picker = Keys.NextUpPromptSeconds
-        })
+        if (settings.supports(SettingKeys.PLAYBACK_NEXT_UP_ENABLED)) {
+            add(TvOption("Up Next for episodes    ·    ${enabled(settings.showNextUp)}") { picker = SettingKeys.PLAYBACK_NEXT_UP_ENABLED })
+        }
+        val autoplay = if (settings.showNextUp) "Play next automatically" else "Autoplay in shuffle"
+        add(TvOption("$autoplay    ·    ${enabled(settings.autoplay)}") { settings.setAutoplay(!settings.autoplay) })
+        if (settings.showNextUp && settings.supports(Keys.NextUpPromptSeconds)) {
+            add(TvOption("Up Next timing    ·    ${seconds(settings.nextPrompt, "At the end")}") { picker = Keys.NextUpPromptSeconds })
+        }
         add(TvOption("Resume rewind    ·    ${seconds(settings.rewind, "Off")}") { picker = Keys.ResumeRewindSeconds })
         toggle(SettingKeys.CATALOG_HIDE_UNWATCHED_EPISODE_IMAGES, "Hide unwatched episode images", settings.spoilers.hideImages)
         toggle(SettingKeys.CATALOG_HIDE_UNWATCHED_EPISODE_OVERVIEWS, "Hide unwatched descriptions", settings.spoilers.hideOverviews)

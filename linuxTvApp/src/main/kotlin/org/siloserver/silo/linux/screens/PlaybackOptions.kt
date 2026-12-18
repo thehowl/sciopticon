@@ -316,7 +316,8 @@ internal fun PlaybackOptions(
                 add(Choice(label) { savingTracks = true })
             }
             add(Choice("Video sizing", detail = sizing.name) { open("Video sizing", sizing.ordinal) })
-            if ((session.episode != null || (app.route as? AppRoute.Player)?.shuffle != null) && remote != null) {
+            val shuffle = (app.route as? AppRoute.Player)?.shuffle != null
+            if (remote != null && (shuffle || (session.episode != null && app.viewing.showNextUp))) {
                 val detail = when {
                     app.viewing.busy -> "Saving…"
                     app.viewing.error != null -> "Check playback settings"

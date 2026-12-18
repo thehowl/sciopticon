@@ -14,6 +14,9 @@ from test_titles import media, setup
 
 
 def exercise(root, base, password, headers, movie, series):
+    keys = {item["key"] for item in api(base, "settings/contract", headers=headers)["definitions"]}
+    has_next_up = "playback.next_up_enabled" in keys
+
     def detail():
         return api(base, f"catalog/items/{movie}", headers=headers)
 
@@ -46,6 +49,8 @@ def exercise(root, base, password, headers, movie, series):
     wait_log(":recap=true", 5)
     actions("Down Select")
     wait_log("intro=always:credits=true", 5)
+    if has_next_up:
+        actions("Down")
     actions("Down Select")
     wait_log("autoplay:true", 5)
     actions("Down Select Down Select")
@@ -171,7 +176,7 @@ def exercise(root, base, password, headers, movie, series):
     wait_log("viewing-options", after=mark)
     actions("Select Down Down Down Select")
     wait_log("intro=ask:credits=true", after=mark)
-    actions("Down " * 9 + "Select" + " Down" * 5 + " Select")
+    actions("Down " * (10 if has_next_up else 9) + "Select" + " Down" * 5 + " Select")
     wait_log("resolution=auto:bitrate=6000", after=mark)
     actions("Down Select Select")
     wait_log("resolution=auto:bitrate=null", after=mark)
