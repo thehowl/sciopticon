@@ -106,7 +106,10 @@ private class DetailAction(
     val tooltip: String? = null,
     val progress: Float? = null,
     val select: () -> Unit,
-)
+) {
+    // Start Over can appear or disappear when the selected episode changes.
+    val key = icon?.name ?: label
+}
 
 @Composable
 fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMusicCoordinator) {
@@ -123,7 +126,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     var restoreEpisode by remember { mutableStateOf(route.returnEpisode) }
     var zone by remember { mutableStateOf(DetailZone.Actions) }
     var castIndex by remember { mutableStateOf(0) }
-    var actionIndex by remember { mutableStateOf(0) }
+    var actionKey by remember { mutableStateOf<String?>(null) }
     // Missing episodes load separately. Preserve the focused card when earlier ones arrive.
     var episodeKey by remember { mutableStateOf<String?>(null) }
     var choseEpisode by remember { mutableStateOf(false) }
@@ -361,7 +364,6 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         landAtEnd = false
         seasonIndex = index
         choseEpisode = false
-        actionIndex = 0
         episodeKey = null
     }
 
@@ -442,7 +444,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         })
     }
     val playCount = if (startOver) 2 else 1
-    fun focusedIndex() = actionIndex.coerceAtMost(actions.lastIndex)
+    fun focusedIndex() = actions.indexOfFirst { it.key == actionKey }.coerceAtLeast(0)
     LaunchedEffect(item, playCount, present.size, episodesLoading) {
         if (item != null && !episodesLoading && (!isSeries || episodes.isNotEmpty()) && present.size == lists.size) {
             appState.trace("detail-actions:play=$playCount:watchlist=${present[MembershipPort.Kind.WATCHLIST]}:favorite=${present[MembershipPort.Kind.FAVORITE]}")
@@ -452,7 +454,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     fun selectAction(index: Int) {
         val action = actions.getOrNull(index) ?: return
         zone = DetailZone.Actions
-        actionIndex = index
+        actionKey = action.key
         action.select()
     }
 
@@ -562,14 +564,11 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             }
             DetailZone.Actions -> when (action) {
                 TvAction.Up -> if (truncated) zone = DetailZone.Overview
-                TvAction.Left -> actionIndex = (focusedAction - 1).coerceAtLeast(0)
-                TvAction.Right -> actionIndex = (focusedAction + 1).coerceAtMost(actions.lastIndex)
+                TvAction.Left -> actionKey = actions[(focusedAction - 1).coerceAtLeast(0)].key
+                TvAction.Right -> actionKey = actions[(focusedAction + 1).coerceAtMost(actions.lastIndex)].key
                 TvAction.Down -> when {
                     cast.isNotEmpty() -> zone = DetailZone.Cast
-                    seasons.isNotEmpty() -> {
-                        actionIndex = 0
-                        zone = DetailZone.Seasons
-                    }
+                    seasons.isNotEmpty() -> zone = DetailZone.Seasons
                 }
                 TvAction.Select -> selectAction(focusedAction)
                 TvAction.PlayPause -> selectAction(0)
@@ -579,10 +578,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 TvAction.Left -> castIndex = (castIndex - 1).coerceAtLeast(0)
                 TvAction.Right -> castIndex = (castIndex + 1).coerceAtMost(cast.lastIndex)
                 TvAction.Up -> zone = DetailZone.Actions
-                TvAction.Down -> if (seasons.isNotEmpty()) {
-                    actionIndex = 0
-                    zone = DetailZone.Seasons
-                }
+                TvAction.Down -> if (seasons.isNotEmpty()) zone = DetailZone.Seasons
                 TvAction.Select -> selectCast(castIndex)
                 else -> Unit
             }

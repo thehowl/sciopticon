@@ -237,6 +237,12 @@ def exercise(root, base, password, headers, movie, series):
     wait_log("library-loaded:Shows:")
     actions("Select")
     wait_log("episodes-loaded:season=1:count=2")
+    mark = len(read_log())
+    actions("Right " * 8 + "Down Down Right Up Up Select")
+    wait_log("title-options:series", after=mark)
+    assert "navigate:Player" not in read_log()[mark:]
+    actions("Back")
+    print("PASS returning from an episode restores More on the title row")
     for steps, target, watched in (("Down ", "season 1", True), ("", "series", False)):
         mark = len(read_log())
         drive.tap("Y", .4)
