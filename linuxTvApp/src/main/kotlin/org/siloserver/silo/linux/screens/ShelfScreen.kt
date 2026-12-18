@@ -66,10 +66,12 @@ import org.siloserver.silo.model.catalog.boxSetCard
 import org.siloserver.silo.model.catalog.boxSetNextMovie
 import org.siloserver.silo.model.catalog.boxSetResumePosition
 import org.siloserver.silo.model.catalog.heroFacts
+import org.siloserver.silo.model.catalog.isAudiobookItemType
 import org.siloserver.silo.model.catalog.playLabel
 import org.siloserver.silo.model.catalog.personInitials
 import org.siloserver.silo.model.catalog.personMetadataBadges
 import org.siloserver.silo.model.catalog.personWorksFiltersForTv
+import org.siloserver.silo.model.navigation.MediaMode
 import org.siloserver.silo.model.navigation.isAudiobookLikeLibraryType
 import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.section.SectionCollectionCard
@@ -116,7 +118,13 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     val columns = posterColumns()
     val section = if (page is Shelf.Section && page.profileItems == null) remember(page) {
         val args = SectionBrowseArgs(page.id, page.title, page.libraryId, page.mediaScope)
-        SectionBrowseViewModel(app.sectionRepository, args) { !isEbookLikeLibraryType(it.type) }
+        SectionBrowseViewModel(app.sectionRepository, args) { item ->
+            when (page.progressMode) {
+                MediaMode.Audio -> isAudiobookItemType(item.type)
+                MediaMode.Video -> !isEbookLikeLibraryType(item.type) && !isAudiobookItemType(item.type)
+                else -> !isEbookLikeLibraryType(item.type)
+            }
+        }
     } else null
     DisposableEffect(section) { onDispose { section?.viewModelScope?.cancel() } }
     val sectionState = section?.uiState?.collectAsState()?.value

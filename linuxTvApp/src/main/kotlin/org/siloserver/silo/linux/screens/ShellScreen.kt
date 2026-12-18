@@ -105,6 +105,7 @@ import org.siloserver.silo.model.catalog.boxSetCard
 import org.siloserver.silo.model.catalog.cardCaption
 import org.siloserver.silo.model.catalog.isAudiobookItemType
 import org.siloserver.silo.model.catalog.watchedFraction
+import org.siloserver.silo.model.navigation.MediaMode
 import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.section.SectionItem
@@ -116,6 +117,7 @@ import org.siloserver.silo.overlays.CardWatchStatus
 import org.siloserver.silo.overlays.OverlayDataExtractor
 import org.siloserver.silo.model.section.cappedForRow
 import org.siloserver.silo.model.section.offersExploreAll
+import org.siloserver.silo.model.section.showsWholeList
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.accountsOn
 import org.siloserver.silo.network.apiv2.CatalogContinuationV2
@@ -543,8 +545,30 @@ private fun List<ResolvedSection>.restore(saved: SectionFocus?, home: Boolean): 
     return nearestCard(row, next?.let(section.items::indexOf) ?: saved.column, home)
 }
 
-private fun SiloAppState.explore(section: ResolvedSection) {
-    navigate(AppRoute.Shelf.Section(section.id, section.title, detailLibrary = section.libraryIdInt, sectionType = section.sectionType))
+// Keep the local row distinct for focus, but use the server's original ID
+// for Explore all. Both rows keep the original playback dismissal rules.
+private const val LISTENING = "\u0000listening:"
+
+private fun ResolvedSection.homeRows(): List<ResolvedSection> {
+    if (!isProgressRow) return listOf(this)
+    val (books, video) = items.partition { isAudiobookItemType(it.type) }
+    if (books.isEmpty()) return listOf(this)
+    val complete = showsWholeList
+    return buildList {
+        if (video.isNotEmpty()) add(copy(items = video, totalCount = if (complete) video.size else totalCount))
+        add(copy(id = LISTENING + id, title = "Continue Listening", titleKey = null, titleArgs = null,
+            items = books, totalCount = if (complete) books.size else totalCount))
+    }
+}
+
+private fun SiloAppState.explore(section: ResolvedSection, rows: List<ResolvedSection>) {
+    val mode = when {
+        section.id.startsWith(LISTENING) -> MediaMode.Audio
+        rows.any { it.id == LISTENING + section.id } -> MediaMode.Video
+        else -> null
+    }
+    navigate(AppRoute.Shelf.Section(section.id.removePrefix(LISTENING), section.title,
+        detailLibrary = section.libraryIdInt, sectionType = section.sectionType, progressMode = mode))
 }
 
 private fun SectionItem.seriesEpisode(): EpisodeLocation? =
@@ -570,8 +594,8 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
     val sections = remember(state.sections, appState.libraries) {
         state.sections.map { section ->
             if (section.isCollectionRow) section.copy(collections = section.collections.filter(appState::showsCollection))
-            else section.copy(items = section.items.filterNot { isEbookLikeLibraryType(it.type) }).cappedForRow()
-        }.filter { it.hasCards }
+            else section.copy(items = section.items.filterNot { isEbookLikeLibraryType(it.type) })
+        }.filter { it.hasCards }.flatMap { it.homeRows() }.map { it.cappedForRow() }
     }
     val focus = remember(sections, appState.homeFocus) { sections.restore(appState.homeFocus, home = true) }
     val item = focus?.let { sections[it.row].items.getOrNull(it.column) }
@@ -591,7 +615,7 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
         when {
             section.isCollectionRow -> appState.openCollection(section.collections[column])
             item != null -> appState.openHomeCard(item, section.libraryIdInt)
-            section.offersExploreAll -> appState.explore(section)
+            section.offersExploreAll -> appState.explore(section, sections)
         }
     }
 

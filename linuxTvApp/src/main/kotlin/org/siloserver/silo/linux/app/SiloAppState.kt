@@ -128,6 +128,7 @@ sealed interface AppRoute {
             val mediaScope: String? = null,
             val profileItems: List<BrowseItem>? = null,
             val sectionType: String,
+            val progressMode: MediaMode? = null,
         ) : Shelf(title, library)
         class Collection(
             val id: String, title: String, library: Int?, val personal: Boolean, val mediaScope: String? = null,
