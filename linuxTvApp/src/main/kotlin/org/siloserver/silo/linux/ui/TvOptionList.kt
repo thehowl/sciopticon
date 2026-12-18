@@ -45,6 +45,7 @@ internal fun TvOptionList(
     focus: MutableIntState = remember { mutableIntStateOf(0) },
     adjust: ((Int) -> Unit)? = null,
     onOptions: ((Int) -> Unit)? = null,
+    heading: ((Int) -> String?)? = null,
     preview: (@Composable () -> Unit)? = null,
 ) {
     var position by focus
@@ -65,7 +66,7 @@ internal fun TvOptionList(
             else -> Unit
         }
     }
-    OptionPanel(title, if (busy) busyLabel else hint, error, items.map { it.label }, focused, ::activate, preview)
+    OptionPanel(title, if (busy) busyLabel else hint, error, items.map { it.label }, focused, ::activate, heading, preview)
 }
 
 @Composable
@@ -76,6 +77,7 @@ internal fun OptionPanel(
     labels: List<String>,
     focused: Int,
     activate: (Int) -> Unit,
+    heading: ((Int) -> String?)? = null,
     preview: (@Composable () -> Unit)? = null,
 ) {
     val scroll = rememberLazyListState()
@@ -106,6 +108,11 @@ internal fun OptionPanel(
             verticalArrangement = Arrangement.spacedBy(7.dp)) {
             itemsIndexed(labels) { i, label ->
                 val active = i == focused
+                // Keep the heading in the same scroll item, outside the focus order.
+                heading?.invoke(i)?.let {
+                    Text(it, Modifier.padding(start = 4.dp, top = if (i == 0) 0.dp else 12.dp, bottom = 9.dp),
+                        color = TvColors.SecondaryText, style = MaterialTheme.typography.labelLarge)
+                }
                 Row(
                     Modifier.fillMaxWidth().clip(TvCardShape)
                         .background(if (active) TvColors.FocusedContainer else TvColors.SubtleSurface)

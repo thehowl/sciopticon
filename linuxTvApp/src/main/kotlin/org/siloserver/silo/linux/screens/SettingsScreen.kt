@@ -1,5 +1,7 @@
 package org.siloserver.silo.linux.screens
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -9,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.siloserver.silo.linux.app.AppRoute
@@ -19,6 +22,7 @@ import org.siloserver.silo.linux.input.LocalTvInputRegistry
 import org.siloserver.silo.linux.playback.nativePlaybackAvailable
 import org.siloserver.silo.network.getOrNull
 import org.siloserver.silo.linux.platform.SCIOPTICON_VERSION
+import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.linux.ui.TvTextEntry
@@ -28,6 +32,8 @@ import org.siloserver.silo.model.server.buildAccountGroups
 import org.siloserver.silo.model.settings.CardPosterSize
 import org.siloserver.silo.model.settings.CardPresentation
 import org.siloserver.silo.model.settings.SettingKeys
+
+private class SettingsRow(val label: String, val description: String, val heading: String? = null, val select: () -> Unit)
 
 @Composable
 fun SettingsScreen(appState: SiloAppState) {
@@ -66,29 +72,44 @@ fun SettingsScreen(appState: SiloAppState) {
     val unread by appState.notifications.unreadCount.collectAsState()
     val server = appState.serverRegistry.activeEntry.value
     val actions = listOf(
-        TvOption("Switch profile") {
+        SettingsRow("Switch profile", "Choose who’s watching. Each profile has its own lists and history.", "Profile and server") {
             appState.loadProfiles()
             appState.navigate(AppRoute.Profiles)
         },
-        TvOption("Pair a device") { appState.navigate(AppRoute.PairDevice) },
-        TvOption(if (unread > 0) "Notifications    ·    $unread unread" else "Notifications") {
+        SettingsRow("Pair a device", "Enter the code shown on another device to sign it in to this account.") {
+            appState.navigate(AppRoute.PairDevice)
+        },
+        SettingsRow(if (unread > 0) "Notifications    ·    $unread unread" else "Notifications",
+            "Read messages from your server and catch up on alerts.") {
             appState.navigate(AppRoute.Notifications())
         },
-        TvOption("Connection speed") { appState.navigate(AppRoute.Connection) },
-        TvOption("Experimental") { appState.navigate(AppRoute.Experimental) },
-        TvOption("Accounts and servers") { appState.navigate(AppRoute.Accounts) },
-        TvOption("Playback and spoilers") { viewing = true },
-        TvOption("Languages and subtitles") { languages = true },
-        TvOption("Display and startup") { general = true },
-        TvOption("Home rows") { home = true },
-        TvOption("Controller guide") { guide = true },
-        TvOption("System information") { diagnostics = true },
-        TvOption("Sign out") { appState.signOut() },
-        TvOption("Back") { appState.back() },
+        SettingsRow("Connection speed", "Test the connection to this server or review the last playback measurement.") {
+            appState.navigate(AppRoute.Connection)
+        },
+        SettingsRow("Experimental", "Turn on Watch Party to watch together with others on this server.") {
+            appState.navigate(AppRoute.Experimental)
+        },
+        SettingsRow("Accounts and servers", "Add a server, switch accounts or manage saved logins on this device.") {
+            appState.navigate(AppRoute.Accounts)
+        },
+        SettingsRow("Playback and spoilers", "Set video quality, skip intervals and autoplay. Hide details of unwatched episodes.",
+            "Playback and subtitles") { viewing = true },
+        SettingsRow("Languages and subtitles", "Set audio, subtitle and description languages. Choose a caption style.") { languages = true },
+        SettingsRow("Display and startup", "Adjust poster size, badges and title art. Choose which profile opens at startup.",
+            "Appearance") { general = true },
+        SettingsRow("Home rows", "Choose which rows appear on Home and change their order for this profile.") { home = true },
+        SettingsRow("Controller guide", "See shortcuts for browsing and playing with your current controller.", "Help and information") { guide = true },
+        SettingsRow("System information", "Check the app version, display, controller and video player.") { diagnostics = true },
+        SettingsRow("Sign out…", "Remove this account’s saved login from this device. Other accounts stay signed in.", "Account") { appState.signOut() },
+        SettingsRow("Back", "Return to browsing.") { appState.back() },
     )
-    val hint = listOfNotNull(profile?.name, server?.displayName, server?.url).joinToString("   ·   ") +
+    val hint = listOfNotNull(profile?.name, server?.displayName).joinToString("   ·   ") +
         "\nSciopticon $SCIOPTICON_VERSION"
-    TvOptionList("Settings", actions, { appState.back() }, hint, focus = focus)
+    TvOptionList("Settings", actions.map { TvOption(it.label, it.select) }, { appState.back() }, hint,
+        focus = focus, heading = { actions[it].heading }) {
+        Text(actions[focus.intValue].description, color = TvColors.OnSurface, style = MaterialTheme.typography.bodyLarge,
+            minLines = 4, maxLines = 4, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 @Composable
