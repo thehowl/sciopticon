@@ -159,7 +159,7 @@ def exercise(root, base, password, headers, movie, series):
     assert api(base, "collections", headers=headers)["items"][0]["item_count"] == 1
     print("PASS create a collection, remove and add the movie from title options")
 
-    def play_second(configure):
+    def play_second(configure, start="Play"):
         mark = len(read_log())
         drive.tap("Y", .45)
         actions("Down Select")
@@ -168,11 +168,13 @@ def exercise(root, base, password, headers, movie, series):
         actions("Down")
         if configure:
             drive.tap("Y", .4)
+            if start != "Play":
+                drive.action("Down")  # Start Over appears below Resume.
             actions("Down Select Down Down Select Down Select")
             rig.shot("version-subtitles")
             actions("Down Down Select")
             rig.shot("version-tracks")
-            actions("Up Up")
+            actions("Up Up Up" if start == "Resume" else "Up Up")
         actions("Select")
         log = wait_log("player-started:session=", 20, after=mark)[mark:]
         expected = "audio=1:subtitle=0" if configure else "audio=0:subtitle=null"
@@ -199,7 +201,7 @@ def exercise(root, base, password, headers, movie, series):
     stop_version(mark)
 
     # Changing audio now creates an HLS timeline that starts partway through the film.
-    log, mark = play_second(True)
+    log, mark = play_second(True, "Resume")
     assert ":hls=true:" in log and int(re.search(r":start_ms=(\d+)", log)[1]) >= 8000
     wait_log("hud-hidden", 12, after=mark)
     wait_screen(.6)
@@ -231,6 +233,11 @@ def exercise(root, base, password, headers, movie, series):
     rig.shot("back-before-window")
     print("PASS paused seek before the HLS window preserves the file, tracks and session")
     stop_version(mark)
+
+    log, mark = play_second(True, "Start Over")
+    assert re.search(r"version-selected:(\d+)", log)[1] == version and ":start_ms=0:" in log
+    stop_version(mark)
+    print("PASS Start Over keeps the selected version, audio and subtitles")
 
     actions("Back")
     drive.tap("RB", .6)

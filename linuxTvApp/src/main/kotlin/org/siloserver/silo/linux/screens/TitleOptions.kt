@@ -232,13 +232,13 @@ internal fun Versions(app: SiloAppState, id: String, libraryId: Int?, onBack: ()
         if (options.isEmpty()) error = "No playable versions found."
         app.trace("versions-loaded:count=${options.size}")
     }
-    fun play(option: VersionOption, tracks: VersionTracks? = null) {
+    fun play(option: VersionOption, position: Double = option.resume, tracks: VersionTracks? = null) {
         app.trace("version-selected:${option.file.fileId}")
-        app.openPlayer(id, libraryId, option.file.fileId, option.resume, option.title, versionTracks = tracks)
+        app.openPlayer(id, libraryId, option.file.fileId, position, option.title, versionTracks = tracks)
     }
     if (configuring) {
         val option = options[focus.intValue]
-        VersionTrackOptions(option, { configuring = false }) { play(option, it) }
+        VersionTrackOptions(option, { configuring = false }) { position, tracks -> play(option, position, tracks) }
         return
     }
     val choices = if (error == null) options.map { TvOption(it.row) { play(it) } }
@@ -247,7 +247,10 @@ internal fun Versions(app: SiloAppState, id: String, libraryId: Int?, onBack: ()
     val hint = when {
         error != null -> "{Select} Retry     {Back} Cancel"
         current == null -> "Looking for versions…"
-        else -> "{Select} ${current.start}     {Back} Cancel\n{Options} Audio and subtitles"
+        else -> {
+            val more = if (current.resume > 0) "Start Over, audio and subtitles" else "Audio and subtitles"
+            "{Select} ${current.start}     {Back} Cancel\n{Options} $more"
+        }
     }
     TvOptionList("Play a version", choices, onBack, hint, error, focus = focus,
         onOptions = { if (it in options.indices) configuring = true }, preview = {
@@ -264,7 +267,7 @@ internal fun Versions(app: SiloAppState, id: String, libraryId: Int?, onBack: ()
 }
 
 @Composable
-private fun VersionTrackOptions(option: VersionOption, back: () -> Unit, play: (VersionTracks) -> Unit) {
+private fun VersionTrackOptions(option: VersionOption, back: () -> Unit, play: (Double, VersionTracks) -> Unit) {
     val file = option.file
     val audio = remember(file) {
         file.audioTracks.orEmpty().mapIndexed { i, track -> i to track.optionLabel(i) }
@@ -293,7 +296,8 @@ private fun VersionTrackOptions(option: VersionOption, back: () -> Unit, play: (
         return
     }
     TvOptionList("Audio and subtitles", buildList {
-        add(TvOption(option.start) { play(selection) })
+        add(TvOption(option.start) { play(option.resume, selection) })
+        if (option.resume > 0) add(TvOption("Start Over") { play(0.0, selection) })
         if (audio.size > 1) {
             val label = audio.firstOrNull { it.first == selection.audioIndex }?.second ?: automatic
             add(TvOption("Audio    ·    $label") { page = "Audio" })

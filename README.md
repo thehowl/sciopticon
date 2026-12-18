@@ -384,9 +384,10 @@ bitrate, duration and automatic audio track when available. HDR and Dolby
 Vision labels describe the source file. Both Linux players output SDR.
 Encodes of the same cut can share a resume point. Each part of a split
 movie has its own playback time.
-Highlight a version and follow the **Audio and subtitles** prompt to
-choose tracks before starting. For a series, Sciopticon also looks for
-a matching version and tracks as you continue to the next episode.
+Highlight a version and open its options to choose audio and subtitles.
+If that version has a saved position, choose **Resume** or **Start Over**.
+Both use the file and tracks you selected. For a series, Sciopticon also
+looks for a matching version and tracks as you continue to the next episode.
 **Automatic** follows your saved settings. **Off** disables subtitles
 even when your settings normally turn them on.
 **Trailers and extras** plays bonus videos stored on your server. For
