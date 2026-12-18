@@ -452,6 +452,10 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
         return
     }
     val state by viewModel.uiState.collectAsState()
+    DisposableEffect(viewModel) {
+        viewModel.onShown()
+        onDispose { viewModel.onHidden() }
+    }
     val sections = remember(state.sections) {
         state.sections.map { section ->
             if (section.isCollectionRow) section.copy(collections = section.collections.filter { it.isOpenable })
@@ -577,7 +581,8 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
                 ) {
                     Text("Home is empty", color = TvColors.OnSurface, style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        "Nothing is on your Home rows yet. Watch something or pick a library above.",
+                        if (state.hasHiddenRows) "Show hidden rows in Settings → Home rows."
+                        else "Nothing is on your Home rows yet. Watch something or pick a library above.",
                         color = TvColors.SecondaryText,
                         style = MaterialTheme.typography.bodyLarge,
                     )

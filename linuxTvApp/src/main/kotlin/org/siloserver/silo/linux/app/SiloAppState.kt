@@ -54,7 +54,10 @@ import org.siloserver.silo.repository.DeviceLoginRepository
 import org.siloserver.silo.repository.PersonalDataRepository
 import org.siloserver.silo.repository.PlaybackRepository
 import org.siloserver.silo.repository.ProfileCommitResult
+import org.siloserver.silo.repository.HomeLayoutChanges
+import org.siloserver.silo.repository.ProfileHomeLayoutRepository
 import org.siloserver.silo.repository.ProfileRepository
+import org.siloserver.silo.repository.SettingsRepository
 import org.siloserver.silo.repository.RecommendationRepository
 import org.siloserver.silo.repository.RequestsRepository
 import org.siloserver.silo.repository.SubtitlesRepository
@@ -146,6 +149,8 @@ fun UiText.toDisplayString(): String = when (this) {
         SharedString.RequestTimeout -> "The server took too long to respond."
         SharedString.HomeSignedOut -> "You are signed out."
         SharedString.HomeLoadFailed -> "Couldn't load Home."
+        SharedString.HomeEditorLoadFailed -> "Couldn't load the Home layout."
+        SharedString.HomeEditorSaveFailed -> "Couldn't save the Home layout. Check the rows and try again."
         SharedString.RecommendationsLoadFailed -> "Couldn't load recommendations. Check your connection."
         else -> key.name.replace(Regex("([a-z])([A-Z])"), "$1 $2")
     }
@@ -173,7 +178,10 @@ class SiloAppState(
 ) {
     val preferences: org.siloserver.silo.network.DesktopPreferences = koin.get()
     internal val startup = ProfileStartup(preferences)
-    internal val viewing = ViewingSettings(this, koin.get(), koin.get())
+    internal val settings: SettingsRepository = koin.get()
+    internal val viewing = ViewingSettings(this, settings, koin.get())
+    internal val homeLayouts: ProfileHomeLayoutRepository = koin.get()
+    private val layoutChanges: HomeLayoutChanges = koin.get()
     internal val shuffles: org.siloserver.silo.model.feature.ShuffleFeatureStore = koin.get()
     internal val trickplay: org.siloserver.silo.playback.trickplay.TrickplayManifestSource = koin.get()
     val cleartextConsent: DesktopCleartextConsent = koin.get()
@@ -551,7 +559,8 @@ class SiloAppState(
 
     private fun registerHomeViewIfNeeded() {
         if (homeViewModel == null) {
-            homeViewModel = HomeViewModel(sectionRepository, mediaActions)
+            homeViewModel = HomeViewModel(sectionRepository, mediaActions, startShown = false,
+                homeLayoutChanges = layoutChanges, homeLayouts = homeLayouts)
         }
     }
 

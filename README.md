@@ -187,6 +187,9 @@ return to the library.
 
 In Search, Y opens matching people.
 On Home, **Explore all** opens the full list at the end of a row.
+In **Settings → Home rows**, show, hide or reorder rows for this profile
+across devices. On supported servers you can also separate **Next Up** from
+**Continue Watching**. Changes save as you make them.
 
 On a movie or series, the bookmark and heart toggle Watchlist and Favorites.
 Filled icons mean the title is already saved. The five stars show this

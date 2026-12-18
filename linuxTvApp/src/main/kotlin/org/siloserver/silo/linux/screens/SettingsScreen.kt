@@ -30,6 +30,11 @@ fun SettingsScreen(appState: SiloAppState) {
     var viewing by remember { mutableStateOf(false) }
     var languages by remember { mutableStateOf(false) }
     var general by remember { mutableStateOf(false) }
+    var home by remember { mutableStateOf(false) }
+    if (home) {
+        HomeRows(appState) { home = false }
+        return
+    }
     if (general) {
         GeneralOptions(appState) { general = false }
         return
@@ -57,6 +62,7 @@ fun SettingsScreen(appState: SiloAppState) {
         TvOption("Playback and spoilers") { viewing = true },
         TvOption("Languages and subtitles") { languages = true },
         TvOption("Display and startup") { general = true },
+        TvOption("Home rows") { home = true },
         TvOption("Sign out") { appState.signOut() },
         TvOption("Back") { appState.back() },
     )

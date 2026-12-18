@@ -244,6 +244,7 @@ fun desktopPlatformModule(paths: DesktopPaths) = module {
     single<TokenManager> { get<DesktopTokenManagerImpl>() }
     single<DurableLoginAuthorityProvider> { get<DesktopTokenManagerImpl>() }
     single<DeviceMetadataProvider> { DesktopDeviceMetadataProvider(get()) }
+    single<org.siloserver.silo.repository.port.HomeCachePort> { org.siloserver.silo.repository.port.NoOpHomeCachePort }
     single { DesktopUserItemStatePort(get()) }
     single<org.siloserver.silo.repository.port.UserItemStatePort> { get<DesktopUserItemStatePort>() }
     single { DesktopMembershipPort(get<MembershipV2Api>(), get()) }
