@@ -330,6 +330,18 @@ def party(base, headers, jar):
 
 
 def held_seeking():
+    # A running video pauses for preview and must resume after the seek.
+    mark = len(read_log())
+    drive.raw_press("left", 1)
+    try:
+        wait_log("seek-preview:", after=mark)
+        wait_log("video-state:PAUSED", after=mark)
+    finally:
+        drive.raw_press("left", 0)
+    wait_log("player-seek:", after=mark)
+    wait_log("video-state:PLAYING", 5, after=mark)
+    print("PASS releasing a held seek resumes a previously playing video")
+
     start = len(read_log())
     drive.tap("X", .45)
     wait_log("video-state:PAUSED", after=start)

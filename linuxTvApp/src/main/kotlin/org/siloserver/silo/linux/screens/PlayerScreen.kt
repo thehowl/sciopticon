@@ -879,16 +879,16 @@ private fun PlayerAttempt(
         val hold = gesture?.takeIf { it.action == action } ?: return
         gesture = null
         if (stopped || changing || ended) return
-        if (hold.resume) {
-            engine?.resume()
-            isPlaying = true
-        }
+        // Report the intended state with the seek. VLC may queue a paused
+        // frame step until the seek completes, so resume the decoder last.
+        if (hold.resume) isPlaying = true
         if (!cancelled) {
             val offset = activeSession?.audio?.offsetMs ?: 0L
             val delta = hold.preview?.let { it - positionMs - offset }
                 ?: if (hold.sign < 0) -taps.backMs else taps.forwardMs
             seekBy(delta)
         }
+        if (hold.resume) engine?.resume()
     }
 
     RegisterTimedTvInput(onRelease = ::finishSeek) { action, heldMs ->
