@@ -193,8 +193,9 @@ after the playback controls hide and opens server timing data when available.
 On a paused movie, the suite measures preview acceleration, one seek per
 release and the next tap.
 It times a two-hour seek from beginning to end. It also checks author,
-narrator and series prefix filters, audiobook completion, the book description
-during playback, narration speed and whole-book resume. It changes and cancels
+narrator and series prefix filters, audiobook completion, current chapter
+selection on the book page, the description during playback, narration speed
+and whole-book resume. It changes and cancels
 a running sleep timer, jumps between files by chapter and bookmark, and checks
 that cancelling removal leaves the bookmark selected. The mpv run also opens
 a chapter whose start falls between two milliseconds at a file boundary.

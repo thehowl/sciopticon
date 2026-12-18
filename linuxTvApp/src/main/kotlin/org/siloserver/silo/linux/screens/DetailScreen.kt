@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -311,7 +312,9 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     val target = currentEpisode?.takeIf { choseEpisode } ?: episodes.playTarget()
     val playData = if (isSeries) target?.userData else item?.userData
     val resume = playData.resumeSeconds()
-    val isBook = item != null && isAudiobookItemType(item.type)
+    val bookProgress = remember(item) { item?.takeIf { isAudiobookItemType(it.type) }?.let(::BookProgress) }
+    val isBook = bookProgress != null
+    var chaptersOpen by remember { mutableStateOf(false) }
     val hasOptions = isSeries || isBook || item?.type == "movie" || item?.type == "episode"
     var titleOptions by remember { mutableStateOf(route.returnBookList != null) }
     var similar by remember(contentId) { mutableStateOf<List<BrowseItem>?>(null) }
@@ -396,6 +399,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         retry -> "Try again"
         isSeries && target == null -> if (episodesLoading || seasons.isEmpty()) "Loading…" else "No episodes"
         resume > 0 -> "Resume$episodeLabel  ${formatPlayerTime((resume * 1000).toLong())}"
+        bookProgress?.finished == true -> "Play Again"
         else -> "Play$episodeLabel"
     }
     val startOver = !retry && resume > 0
@@ -422,6 +426,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             if (retry) reload++ else play(target, resume)
         })
         if (startOver) add(DetailAction("Start Over") { play(target, 0.0) })
+        if (!bookProgress?.timeline?.chapters.isNullOrEmpty()) add(DetailAction("Chapters") { chaptersOpen = true })
         lists.forEach { kind ->
             val watchlist = kind == MembershipPort.Kind.WATCHLIST
             val name = if (watchlist) "Watchlist" else "Favorites"
@@ -536,8 +541,11 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         return
     }
     var options by remember { mutableStateOf<EpisodeListItem?>(null) }
-    if (titleOptions && isBook && item != null) {
-        BookContents(appState, route, item, similar) { titleOptions = false }
+    if ((titleOptions || chaptersOpen) && bookProgress != null && item != null) {
+        BookContents(appState, route, item, similar, bookProgress, chaptersOpen) {
+            chaptersOpen = false
+            titleOptions = false
+        }
         return
     }
     if (titleOptions && item != null) {
@@ -648,6 +656,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             }
             display != null -> DetailHero(
                 item = display,
+                bookProgress = bookProgress,
                 preview = route.preview,
                 showTitleArt = appState.viewing.titleArt.showTitleArt,
                 titleHint = titleHint,
@@ -829,9 +838,28 @@ private fun EpisodeOptions(
     )
 }
 
+// Keep the cover beside the description and leave the full width for the controls below.
+@Composable
+private fun ColumnScope.WithBookCover(
+    item: ItemDetail,
+    preview: ItemDetail?,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (!isAudiobookItemType(item.type)) {
+        content()
+        return
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(56.dp)) {
+        Column(Modifier.weight(1f), content = content)
+        BookCover(item.posterUrl, previewUrl = preview?.posterUrl)
+    }
+}
+
 @Composable
 private fun DetailHero(
     item: ItemDetail,
+    bookProgress: BookProgress?,
     preview: ItemDetail?,
     showTitleArt: Boolean,
     titleHint: String?,
@@ -901,8 +929,6 @@ private fun DetailHero(
                 )
         )
 
-        if (book) BookCover(item.posterUrl, Modifier.align(Alignment.CenterEnd).padding(end = 60.dp),
-            previewUrl = preview?.posterUrl)
         Column(
             modifier = Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 28.dp),
         ) {
@@ -941,60 +967,63 @@ private fun DetailHero(
                 }
             }
             Column(
-                Modifier.fillMaxWidth().weight(1f).padding(end = if (book) 368.dp else 0.dp)
+                Modifier.fillMaxWidth().weight(1f)
                     .then(if (previewEntry == null) Modifier.verticalScroll(scroll) else Modifier),
                 verticalArrangement = Arrangement.Center,
             ) {
-                Spacer(Modifier.height(16.dp))
-                val title = (if (book) item.bookTitle() else item.title).ifBlank { titleHint ?: "" }
-                // Fit the series logo in the space left above the preview and rail, even with cast at 720p.
-                val titleBox = if (previewEntry == null) Modifier else Modifier.weight(1f, fill = false)
-                Box(titleBox.height(if (showTitleArt && !item.logoUrl.isNullOrBlank()) 148.dp else 80.dp),
-                    contentAlignment = Alignment.CenterStart) {
-                    if (artwork != null) {
-                        Image(artwork, contentDescription = title, modifier = Modifier.width(640.dp).fillMaxHeight(),
-                            alignment = Alignment.CenterStart, contentScale = ContentScale.Fit)
-                    } else Text(
-                        text = title,
-                        color = TvColors.OnSurface,
-                        style = MaterialTheme.typography.displayMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.width(840.dp),
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                if (previewEntry != null) {
-                    EpisodePreview(previewEntry, item.episodeLabels)
-                } else {
-                    val meta = metaLine(item, LocalShowAdvisoryAge.current)
-                    if (meta.isNotBlank()) {
-                        Text(
-                            text = meta,
-                            color = TvColors.SecondaryText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
+                WithBookCover(item, preview) {
+                    Spacer(Modifier.height(16.dp))
+                    val title = (if (book) item.bookTitle() else item.title).ifBlank { titleHint ?: "" }
+                    // Fit the series logo in the space left above the preview and rail, even with cast at 720p.
+                    val titleBox = if (previewEntry == null) Modifier else Modifier.weight(1f, fill = false)
+                    Box(titleBox.height(if (showTitleArt && !item.logoUrl.isNullOrBlank()) 148.dp else 80.dp),
+                        contentAlignment = Alignment.CenterStart) {
+                        if (artwork != null) {
+                            Image(artwork, contentDescription = title, modifier = Modifier.width(640.dp).fillMaxHeight(),
+                                alignment = Alignment.CenterStart, contentScale = ContentScale.Fit)
+                        } else Text(
+                            text = title,
+                            color = TvColors.OnSurface,
+                            style = MaterialTheme.typography.displayMedium,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.width(840.dp),
                         )
                     }
-                    val overview = item.overview?.takeUnless { spoilers.hidesOverview(unwatched) }?.trim().orEmpty()
-                    if (overview.isNotEmpty()) {
-                        val focused = zone == DetailZone.Overview
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = overview.replace('\n', ' ').markTranslation(item.machineTranslatedFields),
-                            color = if (focused) TvColors.FocusedContent else TvColors.OnSurface.copy(alpha = 0.88f),
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            onTextLayout = { onOverflow(it.hasVisualOverflow) },
-                            modifier = Modifier.width(800.dp).clip(TvCardShape)
-                                .background(if (focused) TvColors.FocusedContainer else Color.Transparent)
-                                .clickable(enabled = truncated, onClick = onRead)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                        )
+                    Spacer(Modifier.height(10.dp))
+                    if (previewEntry != null) {
+                        EpisodePreview(previewEntry, item.episodeLabels)
+                    } else {
+                        val meta = metaLine(item, LocalShowAdvisoryAge.current)
+                        if (meta.isNotBlank()) {
+                            Text(
+                                text = meta,
+                                color = TvColors.SecondaryText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.width(840.dp),
+                            )
+                        }
+                        val overview = item.overview?.takeUnless { spoilers.hidesOverview(unwatched) }?.trim().orEmpty()
+                        if (overview.isNotEmpty()) {
+                            val focused = zone == DetailZone.Overview
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = overview.replace('\n', ' ').markTranslation(item.machineTranslatedFields),
+                                color = if (focused) TvColors.FocusedContent else TvColors.OnSurface.copy(alpha = 0.88f),
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { onOverflow(it.hasVisualOverflow) },
+                                modifier = Modifier.width(800.dp).clip(TvCardShape)
+                                    .background(if (focused) TvColors.FocusedContainer else Color.Transparent)
+                                    .clickable(enabled = truncated, onClick = onRead)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
                     }
+                    if (bookProgress != null) BookStatus(bookProgress)
                 }
                 val actionRow = rememberLazyListState()
                 LaunchedEffect(actionIndex) {
@@ -1193,9 +1222,7 @@ private fun metaLine(item: ItemDetail, showAdvisoryAge: Boolean): String = build
     if (item.year > 0) add(item.year.toString())
     item.contentRating?.takeIf { it.isNotBlank() }?.let { add(it) }
     if (showAdvisoryAge) item.advisoryAgeBadgeLabel()?.let { add(it) }
-    val seconds = item.audiobook?.totalDurationSeconds ?: 0
-    if (seconds > 0) add(formatPlayerTime(seconds * 1000L))
-    else if (item.runtime > 0) add(formatRuntime(item.runtime))
+    if (item.runtime > 0 && !isAudiobookItemType(item.type)) add(formatRuntime(item.runtime))
     if (item.genres.isNotEmpty()) add(item.genres.take(3).joinToString(", "))
     item.titleRatings().forEach { add("${it.name} ${it.display}") }
     item.overlaySummary?.formatSummary()?.let { add(it) }

@@ -104,6 +104,17 @@ private val AudioPlaybackChapter.name: String?
 
 internal val AudioPlaybackChapter.displayTitle get() = name ?: "Chapter ${index + 1}"
 
+internal fun AudioPlaybackChapter.heading(count: Int): String {
+    val label = name?.takeUnless { it.equals("Chapter ${index + 1}", ignoreCase = true) }
+    return "Chapter ${index + 1} of $count" + label?.let { "    ·    $it" }.orEmpty()
+}
+
+internal fun AudioPlaybackChapter.optionLabel(currentIndex: Int?): String {
+    val time = formatPlayerTime((startSeconds * 1000).toLong())
+    val status = if (index == currentIndex) "Current  ·  $time" else time
+    return "$displayTitle    ·    $status"
+}
+
 private val AudiobookBookmark.label: String
     get() = note?.takeIf { it.isNotBlank() } ?: chapterTitle?.takeIf { it.isNotBlank() } ?: "Bookmark"
 
@@ -152,7 +163,7 @@ internal fun AudioArtwork(session: DesktopPlaybackSession, detail: ItemDetail?, 
             if (credits.isNotEmpty()) Text(credits, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyLarge,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (chapter != null) {
-                Text("Chapter ${index + 1} of ${chapters.size}" + chapter.name?.let { "    ·    $it" }.orEmpty(),
+                Text(chapter.heading(chapters.size),
                     Modifier.padding(top = 12.dp), color = accent, style = MaterialTheme.typography.titleLarge,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val start = chapter.startSeconds
@@ -218,9 +229,7 @@ internal fun AudioOptions(
     val options = buildList {
         when {
             page == "Chapters" -> audio.timeline.chapters.forEach { chapter ->
-                val time = formatPlayerTime((chapter.startSeconds * 1000).toLong())
-                val status = if (chapter.index == currentChapter) "Current  ·  $time" else time
-                add(TvOption("${chapter.displayTitle}    ·    $status") { jump(chapter.startSeconds) })
+                add(TvOption(chapter.optionLabel(currentChapter)) { jump(chapter.startSeconds) })
             }
             page == "Speed" -> {
                 add(TvOption("Use ${listening.rate}×", dismiss))

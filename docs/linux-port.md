@@ -237,9 +237,13 @@ Added desktop platform actuals/sources:
     Author, narrator and series filters use scoped prefix search for names
     outside the initial list. If the server is unavailable, the picker can
     filter the initial names locally and retry the search.
-    Explore book links to other narrations, recommendations, chapters and
-    parts. A chapter launch uses a whole-book offset. The player stitches
-    audiobook parts with the shared timeline. Marking a book finished or
+    Each book shows its length and chapter count when available. During a
+    listen it shows the current chapter, time into it and time left in the
+    book. **Chapters** on the book page and in **Explore book** both open
+    on the saved chapter. Selecting one plays it from the start; **Resume**
+    continues at the saved position. **Explore book** also links to other
+    narrations, recommendations and parts. The player stitches audiobook
+    parts with the shared timeline. Marking a book finished or
     unfinished asks for confirmation before clearing its resume point.
     The player reports whole-book progress separately from per-file sessions
     and offers chapters, speed, encrypted local bookmarks and a sleep timer.

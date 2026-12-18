@@ -1,5 +1,13 @@
 package org.siloserver.silo.linux.screens
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -7,27 +15,96 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.siloserver.silo.audiobook.AudiobookDetailFormatting
 import org.siloserver.silo.audiobook.buildAudiobookTimeline
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.playback.resumeSeconds
+import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.ebook.MediaRelatedItem
+import kotlin.math.roundToInt
 
 internal fun ItemDetail.bookTitle() = AudiobookDetailFormatting.cleanTitle(title, audiobook?.series?.name)
 
+internal class BookProgress(item: ItemDetail) {
+    private val duration = item.audiobook?.totalDurationSeconds?.toDouble()?.takeIf { it > 0 }
+        ?: item.userData?.durationSeconds?.takeIf { it.isFinite() && it > 0 }
+    val timeline = buildAudiobookTimeline(item.versions, duration, item.userData?.lastFileId)
+    val total = timeline?.totalSeconds ?: duration
+        ?: item.runtime.takeIf { it > 0 }?.let { it * 60.0 }
+    val resume = item.userData.resumeSeconds()
+    val finished = resume == 0.0 && item.userData?.played == true
+    val current = if (resume > 0) timeline?.chapters?.lastOrNull { it.startSeconds <= resume } else null
+}
+
+@Composable
+internal fun BookStatus(progress: BookProgress) {
+    val chapter = progress.current
+    val count = progress.timeline?.chapters.orEmpty().size
+    val position = progress.resume
+    val total = progress.total
+    val accent = Color(0xFFBCDAD6)
+    val fraction = when {
+        progress.finished -> 1f
+        position > 0 && total != null -> (position / total).toFloat().coerceIn(0f, 1f)
+        else -> null
+    }
+    val title = when {
+        chapter != null -> chapter.heading(count)
+        position > 0 -> "In progress"
+        progress.finished -> "Finished"
+        else -> "Not started"
+    }
+    fun time(seconds: Double) = formatPlayerTime((seconds * 1000).toLong())
+    val details = buildList {
+        if (position > 0) {
+            if (chapter != null) add("${time(position - chapter.startSeconds)} into chapter")
+            else add("${time(position)} listened")
+            if (total != null) add("${time(total - position)} left in book")
+        } else {
+            if (total != null) add(time(total))
+            if (count > 0) add(if (count == 1) "1 chapter" else "$count chapters")
+        }
+    }.joinToString("    ·    ")
+    Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (fraction != null) {
+            Box(Modifier.size(60.dp).drawBehind {
+                val stroke = Stroke(width = 4.dp.toPx())
+                drawCircle(Color.White.copy(.16f), style = stroke)
+                drawArc(accent, -90f, 360f * fraction, false, style = stroke)
+            }, contentAlignment = Alignment.Center) {
+                val percent = if (progress.finished) 100 else (fraction * 100).roundToInt().coerceAtMost(99)
+                Text("$percent%", color = TvColors.OnSurface, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        Column {
+            Text(title, color = accent, style = MaterialTheme.typography.titleMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (details.isNotEmpty()) Text(details, color = TvColors.SecondaryText,
+                style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 @Composable
 internal fun BookContents(
-    app: SiloAppState, route: AppRoute.Detail, item: ItemDetail, similar: List<BrowseItem>?, back: () -> Unit,
+    app: SiloAppState, route: AppRoute.Detail, item: ItemDetail, similar: List<BrowseItem>?,
+    progress: BookProgress, chaptersOnly: Boolean, back: () -> Unit,
 ) {
     val book = item.audiobook
-    val timeline = remember(item) {
-        buildAudiobookTimeline(item.versions, book?.totalDurationSeconds?.toDouble(), item.userData?.lastFileId)
-    }
+    val timeline = progress.timeline
     val sections = remember(item, similar) {
         buildMap {
             fun addBooks(label: String, entries: List<MediaRelatedItem>) {
@@ -44,7 +121,7 @@ internal fun BookContents(
             })
         }
     }
-    var page by remember { mutableStateOf(route.returnBookList) }
+    var page by remember { mutableStateOf(if (chaptersOnly) "Chapters" else route.returnBookList) }
     val focus = remember { mutableIntStateOf(route.returnBookMenu) }
     var previousCount by remember { mutableIntStateOf(-1) }
     var about by remember { mutableStateOf(false) }
@@ -61,7 +138,7 @@ internal fun BookContents(
     val options = buildList {
         if (title == "Chapters") {
             timeline?.chapters?.forEach { chapter ->
-                add(TvOption("${chapter.displayTitle}    ·    ${formatPlayerTime((chapter.startSeconds * 1000).toLong())}") { play(chapter.startSeconds) })
+                add(TvOption(chapter.optionLabel(progress.current?.index)) { play(chapter.startSeconds) })
             }
         } else if (title == "Parts") {
             timeline?.tracks?.forEach { part ->
@@ -91,22 +168,28 @@ internal fun BookContents(
         if (previousCount >= 0 && focus.intValue >= previousCount - 1) focus.intValue += options.size - previousCount
         previousCount = options.size
     }
-    val selection = if (title == null) focus else remember(title) { mutableIntStateOf(route.returnBookIndex) }
+    val selection = if (title == null) focus else remember(title) {
+        mutableIntStateOf(if (title == "Chapters") progress.current?.index ?: 0 else route.returnBookIndex)
+    }
     fun close() {
-        if (page == null) back() else {
+        if (chaptersOnly || page == null) back() else {
             page = null
             route.returnBookList = null
             route.returnBookIndex = 0
         }
     }
-    LaunchedEffect(title, options.size) { app.trace("book-contents:page=${title ?: "Book"}:count=${options.size}") }
+    LaunchedEffect(title, options.size) {
+        app.trace("book-contents:page=${title ?: "Book"}:count=${options.size}:focus=${selection.intValue}")
+    }
     val heading = if (title == "In this series") book?.series?.name?.ifBlank { null } ?: title else title
     val hint = when {
         title == "More like this" && books == null && similar == null -> "Looking for similar books…"
         title != null && options.isEmpty() -> "No books are available here."
         else -> "{Select} Select     {Back} Back"
     }
-    TvOptionList(heading ?: item.bookTitle(), options + TvOption("Back", ::close), ::close, hint, focus = selection, preview = {
+    // The position counter should count only chapters or parts, as it does in the player.
+    val rows = if (title == "Chapters" || title == "Parts") options else options + TvOption("Back", ::close)
+    TvOptionList(heading ?: item.bookTitle(), rows, ::close, hint, focus = selection, preview = {
         val poster = if (books == null) item.posterUrl else books.getOrNull(selection.intValue)?.posterUrl
         BookCover(poster, size = 260.dp)
     })
