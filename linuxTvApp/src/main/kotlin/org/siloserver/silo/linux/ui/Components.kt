@@ -35,6 +35,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -79,6 +81,9 @@ import org.siloserver.silo.overlays.WATCH_STATUS_SIZE
 import org.siloserver.silo.linux.input.LocalTvInputRegistry
 import org.siloserver.silo.linux.input.RegisterTimedTvInput
 import org.siloserver.silo.linux.input.TvAction
+import org.siloserver.silo.model.catalog.ArtworkRef
+import org.siloserver.silo.model.catalog.isAudiobookItemType
+import org.siloserver.silo.model.catalog.isTvItemType
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -179,10 +184,39 @@ fun TvActionButton(
     }
 }
 
+// Match the soft blue, orange and red lighting of Silo's default artwork.
+// Retain the title or episode code so adjacent missing covers are distinct.
+@Composable
+private fun MissingArtwork(label: String, mark: MediaGlyph? = null) {
+    Column(
+        Modifier.fillMaxSize().drawWithCache {
+            val side = size.maxDimension.coerceAtLeast(1f)
+            fun glow(color: Color, center: Offset, radius: Float) =
+                Brush.radialGradient(listOf(color, color.copy(alpha = 0f)), center, radius * side)
+            val blue = glow(Color(0x2D0034FB), Offset.Zero, .75f)
+            val orange = glow(Color(0x25FD7403), Offset(size.width, size.height), .6f)
+            val red = glow(Color(0x1DF50B4F), Offset(size.width * .7f, size.height * .3f), .5f)
+            onDrawBehind {
+                drawRect(Color(0xFF16171C))
+                drawRect(blue)
+                drawRect(orange)
+                drawRect(red)
+            }
+        }.padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+    ) {
+        if (mark != null) MediaIcon(mark, Color.White.copy(alpha = .38f), Modifier.size(36.dp), fill = 0f)
+        if (label.isNotBlank()) Text(label, color = TvColors.OnSurface, textAlign = TextAlign.Center,
+            style = if (mark != null) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+            maxLines = 3, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 @Composable
 fun PosterCard(
     title: String,
-    imageUrl: String?,
+    image: ArtworkRef?,
     focused: Boolean,
     modifier: Modifier = Modifier,
     caption: String? = null,
@@ -192,6 +226,7 @@ fun PosterCard(
     overlays: OverlayData? = null,
     width: Dp = 164.dp * LocalCards.current.posterSize.posterScale,
     fallbackLabel: String = title,
+    mediaType: String? = null,
     onClick: () -> Unit = {},
 ) {
     val scale by animateFloatAsState(if (focused) 1.065f else 1f, label = "posterScale")
@@ -218,10 +253,17 @@ fun PosterCard(
                 ),
         ) {
             RemoteImage(
-                url = imageUrl,
-                fallbackLabel = fallbackLabel,
+                url = image?.url,
+                thumbhash = image?.thumbhash,
                 modifier = Modifier.fillMaxSize(),
-            )
+            ) {
+                MissingArtwork(fallbackLabel, when {
+                    isTvItemType(mediaType) -> MediaGlyph.Tv
+                    isAudiobookItemType(mediaType) -> MediaGlyph.Headphones
+                    mediaType == "movie" -> MediaGlyph.Film
+                    else -> MediaGlyph.Stack
+                })
+            }
             CardOverlays(overlays, modifier = Modifier.padding(top = if (badge == null) 0.dp else 24.dp),
                 hasProgressBar = progress != null && progress > 0f)
             if (badge != null) {
@@ -294,7 +336,7 @@ fun PosterCard(
 @Composable
 fun BackdropCard(
     title: String,
-    imageUrl: String?,
+    image: ArtworkRef?,
     focused: Boolean,
     modifier: Modifier = Modifier,
     caption: String? = null,
@@ -329,7 +371,9 @@ fun BackdropCard(
                     shape = TvCardShape,
                 ),
         ) {
-            RemoteImage(url = imageUrl, modifier = Modifier.fillMaxSize(), fallbackLabel = fallbackLabel)
+            RemoteImage(image?.url, Modifier.fillMaxSize(), thumbhash = image?.thumbhash) {
+                MissingArtwork(fallbackLabel)
+            }
             if (unavailable != null) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .52f)), contentAlignment = Alignment.Center) {
                     Text(unavailable, color = Color.White, style = MaterialTheme.typography.titleMedium)

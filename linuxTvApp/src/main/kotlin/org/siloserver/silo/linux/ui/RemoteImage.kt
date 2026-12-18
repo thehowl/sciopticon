@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jetbrains.skia.Image as SkiaImage
+import org.siloserver.silo.model.catalog.ArtworkRef
 import java.util.concurrent.TimeUnit
 
 object ImageCache {
@@ -83,6 +84,9 @@ object ImageCache {
     }
 }
 
+internal fun String?.artworkRef(thumbhash: String? = null) =
+    this?.takeIf { it.isNotBlank() }?.let { ArtworkRef(it, thumbhash) }
+
 @Composable
 fun RemoteImage(
     url: String?,
@@ -90,6 +94,7 @@ fun RemoteImage(
     contentScale: ContentScale = ContentScale.Crop,
     placeholderTint: Color = TvColors.SurfaceElevated,
     fallbackLabel: String? = null,
+    thumbhash: String? = null,
     fallback: (@Composable () -> Unit)? = null,
 ) {
     val cleaned = url?.trim()?.takeIf { it.isNotEmpty() }
@@ -107,7 +112,14 @@ fun RemoteImage(
         ),
         contentAlignment = Alignment.Center,
     ) {
-        val image = bitmap
+        val hash = thumbhash?.takeIf { bitmap == null && cleaned != null && it.length in 8..128 }
+        val image = bitmap ?: hash?.let {
+            key(it) {
+                produceState(initialValue = ThumbHash.cached(it)) {
+                    if (value == null) value = ThumbHash.load(it)
+                }.value
+            }
+        }
         if (image != null) {
             Image(
                 bitmap = image,

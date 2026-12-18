@@ -83,7 +83,11 @@ import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.linux.ui.TvPanelShape
 import org.siloserver.silo.linux.ui.TvPillButton
+import org.siloserver.silo.linux.ui.artworkRef
+import org.siloserver.silo.model.catalog.ArtworkRef
 import org.siloserver.silo.model.catalog.BrowseItem
+import org.siloserver.silo.model.catalog.parentPoster
+import org.siloserver.silo.model.catalog.seriesHeroBackdrop
 import org.siloserver.silo.model.catalog.CatalogResponse
 import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.catalog.boxSetCard
@@ -632,8 +636,9 @@ private fun HomeSelection(section: ResolvedSection, column: Int) {
     }.joinToString("    ·    ")
     val spoilers = LocalSpoilers.current
     val unwatched = item != null && item.type == "episode" && EpisodeSpoilers.isUnwatched(item)
-    val backdrop = item?.backdropUrl?.takeUnless { spoilers.hidesImage(unwatched, item.backdropIsEpisodeStill) }
-        ?: item?.seriesBackdropUrl
+    val backdrop = item?.seriesHeroBackdrop()
+        ?: item?.backdropUrl?.takeUnless { spoilers.hidesImage(unwatched, item.backdropIsEpisodeStill) }
+            ?.artworkRef(item.backdropThumbhash)
     var art by remember { mutableStateOf(backdrop) }
     // Skip artwork requests for titles passed over while holding the stick.
     LaunchedEffect(backdrop) {
@@ -641,10 +646,11 @@ private fun HomeSelection(section: ResolvedSection, column: Int) {
         art = backdrop
     }
     Box(Modifier.fillMaxWidth().height(172.dp)) {
-        Crossfade(art, Modifier.matchParentSize(), tween(240), label = "homeBackdrop") { url ->
-            if (url != null) {
+        Crossfade(art, Modifier.matchParentSize(), tween(240), label = "homeBackdrop") { image ->
+            if (image != null) {
                 Box(Modifier.fillMaxSize()) {
-                    RemoteImage(url, Modifier.fillMaxWidth(.65f).fillMaxHeight().align(Alignment.CenterEnd))
+                    RemoteImage(image.url, Modifier.fillMaxWidth(.65f).fillMaxHeight().align(Alignment.CenterEnd),
+                        thumbhash = image.thumbhash)
                     Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
                         .36f to Color.Black, .61f to Color.Black.copy(alpha = .8f), 1f to Color.Black.copy(alpha = .2f),
                     )).background(Brush.verticalGradient(
@@ -773,7 +779,8 @@ private fun HomeRow(
         ) {
             if (section.isCollectionRow) {
                 itemsIndexed(section.collections, key = { _, card -> card.rowKey }) { i, card ->
-                    PosterCard(card.title, card.posterUrl, LocalContentFocused.current && focusedHere && appState.homeCol == i,
+                    PosterCard(card.title, card.posterUrl.artworkRef(card.posterThumbhash),
+                        LocalContentFocused.current && focusedHere && appState.homeCol == i,
                         caption = "${card.itemCount} titles", onClick = {
                             appState.homeRow = rowIndex
                             appState.homeCol = i
@@ -790,7 +797,7 @@ private fun HomeRow(
                 if (progressRow) {
                     BackdropCard(
                         title = item.cardTitle(),
-                        imageUrl = item.artwork(wide = true),
+                        image = item.artwork(wide = true),
                         fallbackLabel = episodeBadge ?: item.title,
                         focused = focused,
                         caption = item.caption(),
@@ -806,7 +813,8 @@ private fun HomeRow(
                 } else {
                     PosterCard(
                         title = item.cardTitle(),
-                        imageUrl = item.artwork(),
+                        image = item.artwork(),
+                        mediaType = item.type,
                         focused = focused,
                         caption = item.caption(),
                         progress = progress,
@@ -870,6 +878,7 @@ private fun DiscoverRows(
                     itemsIndexed(section.items) { j, item ->
                         PosterCard(item.cardTitle(), item.artwork(),
                             LocalContentFocused.current && focused && i == row && j == col,
+                            mediaType = item.type,
                             caption = item.caption(), progress = item.progressFraction(), badge = item.episodeBadge(),
                             status = CardWatchStatus.of(item.userState),
                             overlays = remember(item) { OverlayDataExtractor.fromSectionItem(item) },
@@ -1370,7 +1379,8 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                         val focused = LocalContentFocused.current && appState.searchZone == 1 && appState.searchIndex == index
                         PosterCard(
                             title = item.cardTitle(),
-                            imageUrl = item.artwork(),
+                            image = item.artwork(),
+                            mediaType = item.type,
                             focused = focused,
                             caption = item.caption(),
                             status = CardWatchStatus.of(item.userState),
@@ -1426,20 +1436,25 @@ private fun SectionItem.episodeBadge(): String? {
 }
 
 @Composable
-internal fun SectionItem.artwork(wide: Boolean = false): String? {
+internal fun SectionItem.artwork(wide: Boolean = false): ArtworkRef? {
     val prefs = LocalSpoilers.current
     val unwatched = type == "episode" && EpisodeSpoilers.isUnwatched(this)
-    val poster = posterUrl?.takeUnless { prefs.hidesImage(unwatched, posterIsEpisodeStill) } ?: seriesPosterUrl
-    val backdrop = backdropUrl?.takeUnless { prefs.hidesImage(unwatched, backdropIsEpisodeStill) } ?: seriesBackdropUrl
+    val poster = posterUrl?.takeUnless { prefs.hidesImage(unwatched, posterIsEpisodeStill) }
+        .artworkRef(posterThumbhash) ?: parentPoster()
+    val backdrop = backdropUrl?.takeUnless { prefs.hidesImage(unwatched, backdropIsEpisodeStill) }
+        .artworkRef(backdropThumbhash) ?: seriesHeroBackdrop()
     return if (wide) backdrop ?: poster else poster ?: backdrop
 }
 
 @Composable
-internal fun BrowseItem.artwork(): String? {
+internal fun BrowseItem.artwork(): ArtworkRef? {
     val prefs = LocalSpoilers.current
-    return posterUrl?.takeUnless { EpisodeSpoilers.hidesBrowseArtwork(this, prefs) } ?: seriesPosterUrl
+    return posterUrl?.takeUnless { EpisodeSpoilers.hidesBrowseArtwork(this, prefs) }.artworkRef(posterThumbhash)
+        ?: seasonPosterUrl.artworkRef(seasonPosterThumbhash)
+        ?: seriesPosterUrl.artworkRef(seriesPosterThumbhash)
         ?: backdropUrl?.takeUnless { EpisodeSpoilers.hidesBrowseArtwork(this, prefs, selectBackdrop = true) }
-        ?: seriesBackdropUrl
+            .artworkRef(backdropThumbhash)
+        ?: seriesHeroBackdrop()
 }
 
 internal fun BrowseItem.progressFraction(): Float? {

@@ -29,7 +29,9 @@ import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvTextEntry
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
+import org.siloserver.silo.linux.ui.artworkRef
 import org.siloserver.silo.model.catalog.EpisodeLabel
+import org.siloserver.silo.model.catalog.parentPoster
 import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.watchtogether.GuestControlPolicy
 import org.siloserver.silo.model.watchtogether.MemberRole
@@ -233,7 +235,8 @@ private fun PartyLobby(app: SiloAppState, id: String, item: WatchPartyItem?, win
         ?: state.suggestions.firstOrNull { it.contentId == selection }?.title
     val spoilers = LocalSpoilers.current
     val poster = detail?.let { title ->
-        title.posterUrl?.takeUnless { WatchPartySpoilers.of(title).hidesPoster(spoilers) } ?: title.seriesPosterUrl
+        title.posterUrl?.takeUnless { WatchPartySpoilers.of(title).hidesPoster(spoilers) }
+            .artworkRef(title.posterThumbhash) ?: title.parentPoster()
     }
     val members = room.members.filter { it.connected }.joinToString(", ") { it.displayName }
     val hint = when {

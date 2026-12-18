@@ -14,6 +14,7 @@ import org.siloserver.silo.linux.app.LocalSpoilers
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.ui.BackdropCard
+import org.siloserver.silo.linux.ui.artworkRef
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.catalog.EpisodeCodeStyle
@@ -83,13 +84,13 @@ internal fun UnavailableCard(
 ) {
     val gap = (entry as? EpisodeRailEntry.Gap)?.gap
     if (gap != null) {
-        val image = EpisodeGaps.artwork(gap.episode, GapImage(season.posterUrl, null), GapImage(poster, null),
+        val image = EpisodeGaps.artwork(gap.episode, GapImage(season.posterUrl, season.posterThumbhash), GapImage(poster, null),
             LocalSpoilers.current.hidesImage(unwatched = true))
         val date = EpisodeLabel.englishAirDate(labels, gap.episode.airDate)
         val title = gap.episode.title.orEmpty().ifBlank { "Episode" }
         BackdropCard(
             title = if (date != null) title else "S${entry.seasonNumber} E${gap.episodeNumber} · $title",
-            imageUrl = image?.url, focused = focused, width = 246.dp, fallbackLabel = "",
+            image = image?.let { it.url.artworkRef(it.thumbhash) }, focused = focused, width = 246.dp, fallbackLabel = "",
             unavailable = if (gap.kind == EpisodeGapKind.Upcoming) "Upcoming" else "Missing",
             caption = gap.airing(), onClick = open,
         )

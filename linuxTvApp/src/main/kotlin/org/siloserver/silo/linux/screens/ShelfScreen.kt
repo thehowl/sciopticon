@@ -43,6 +43,7 @@ import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.MediaIcon
 import org.siloserver.silo.linux.ui.PosterCard
+import org.siloserver.silo.linux.ui.artworkRef
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.RemoteImage
 import org.siloserver.silo.linux.ui.TvActionButton
@@ -326,7 +327,8 @@ internal fun CatalogGrid(
         itemsIndexed(items, key = { _, item -> item.contentId }) { i, item ->
             PosterCard(
                 title = item.cardTitle(),
-                imageUrl = item.artwork(),
+                image = item.artwork(),
+                mediaType = item.type,
                 focused = focused && index == i,
                 caption = caption(item),
                 progress = item.progressFraction(),
@@ -445,7 +447,7 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
                 horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 itemsIndexed(links) { i, link ->
-                    PosterCard(link.page.title, link.poster, i == index, caption = link.caption, onClick = { select(i) })
+                    PosterCard(link.page.title, link.poster.artworkRef(), i == index, caption = link.caption, onClick = { select(i) })
                 }
             }
         }

@@ -33,6 +33,7 @@ import org.siloserver.silo.linux.ui.EmptyView
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.PosterCard
+import org.siloserver.silo.linux.ui.artworkRef
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvPillButton
@@ -170,8 +171,8 @@ internal fun CalendarContent(app: SiloAppState, input: ShellContentInput) {
                     ).joinToString(" · ").ifBlank { "Episode" } else null
                     val caption = if (code == null) "Movie" else
                         listOfNotNull(code, item.episodeTitle?.takeIf { it.isNotBlank() }).joinToString(" · ")
-                    PosterCard(item.title, item.posterUrl, focused && zone == 2 && index == i,
-                        fallbackLabel = code ?: item.title,
+                    PosterCard(item.title, item.posterUrl.artworkRef(item.posterThumbhash), focused && zone == 2 && index == i,
+                        fallbackLabel = code ?: item.title, mediaType = item.type,
                         badge = item.badges.firstNotNullOfOrNull(::calendarBadgeLabel)?.toDisplayString(),
                         status = if (item.watched) CardWatchStatus.Watched else CardWatchStatus.None,
                         caption = caption, onClick = { index = i; open(i) })

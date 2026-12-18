@@ -72,7 +72,9 @@ import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.linux.ui.TvPillButton
+import org.siloserver.silo.linux.ui.artworkRef
 import org.siloserver.silo.model.catalog.BrowseItem
+import org.siloserver.silo.model.catalog.seriesHeroBackdrop
 import org.siloserver.silo.model.catalog.CastMember
 import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.EpisodeRange
@@ -783,9 +785,11 @@ private fun DetailHero(
     val spoilers = LocalSpoilers.current
     val unwatched = item.type == "episode" && EpisodeSpoilers.isUnwatched(item.userData)
     val book = isAudiobookItemType(item.type)
-    val heroUrl = item.backdropUrl?.takeUnless { spoilers.hidesImage(unwatched, item.backdropIsEpisodeStill) }
+    val hero = item.seriesHeroBackdrop()
+        ?: item.backdropUrl?.takeUnless { spoilers.hidesImage(unwatched, item.backdropIsEpisodeStill) }
+            .artworkRef(item.backdropThumbhash)
         ?: item.posterUrl?.takeUnless { spoilers.hidesImage(unwatched, item.posterIsEpisodeStill) }
-        ?: item.seriesBackdropUrl
+            .artworkRef(item.posterThumbhash)
     val logo = item.logoUrl?.trim()?.takeIf { showTitleArt && it.isNotEmpty() }
     var artwork by remember(logo) { mutableStateOf(logo?.let(ImageCache::cached)) }
     LaunchedEffect(logo) {
@@ -794,7 +798,8 @@ private fun DetailHero(
     Box(Modifier.fillMaxSize()) {
         if (book) Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(TvColors.Background, Color(0xFF264448)))))
         else RemoteImage(
-            url = heroUrl,
+            url = hero?.url,
+            thumbhash = hero?.thumbhash,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
         )
@@ -1009,9 +1014,9 @@ private fun DetailHero(
                                     }
                                     BackdropCard(
                                         title = episodeTitle,
-                                        imageUrl = episode.stillUrl?.takeUnless {
+                                        image = episode.stillUrl?.takeUnless {
                                             spoilers.hidesImage(EpisodeSpoilers.isUnwatched(episode.userData), episode.stillIsEpisodeStill)
-                                        } ?: item.backdropUrl,
+                                        }.artworkRef(episode.stillThumbhash) ?: item.backdropUrl.artworkRef(item.backdropThumbhash),
                                         focused = focused,
                                         caption = episode.runtime.takeIf { it > 0 }?.let { it.toString() + " min" },
                                         progress = progress,
@@ -1046,7 +1051,8 @@ private fun CastRow(members: List<CastMember>, index: Int, focused: Boolean, onS
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RemoteImage(member.photoUrl, Modifier.size(72.dp).clip(CircleShape), fallbackLabel = personInitials(member.name))
+                RemoteImage(member.photoUrl, Modifier.size(72.dp).clip(CircleShape), fallbackLabel = personInitials(member.name),
+                    thumbhash = member.photoThumbhash)
                 Column {
                     Text(member.name, color = if (selected) TvColors.FocusedContent else TvColors.OnSurface,
                         style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)

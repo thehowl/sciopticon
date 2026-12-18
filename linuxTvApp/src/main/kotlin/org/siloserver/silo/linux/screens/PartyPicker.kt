@@ -24,6 +24,7 @@ import org.siloserver.silo.linux.ui.TvCardShape
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.linux.ui.TvTextEntry
+import org.siloserver.silo.model.catalog.ArtworkRef
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.watchtogether.ItemMemberState
@@ -209,6 +210,6 @@ private fun PartyReview(
 }
 
 @Composable
-internal fun PartyPoster(url: String?) {
-    url?.takeIf { it.isNotBlank() }?.let { RemoteImage(it, Modifier.height(246.dp).width(164.dp).clip(TvCardShape)) }
+internal fun PartyPoster(image: ArtworkRef?) {
+    if (image != null) RemoteImage(image.url, Modifier.height(246.dp).width(164.dp).clip(TvCardShape), thumbhash = image.thumbhash)
 }
