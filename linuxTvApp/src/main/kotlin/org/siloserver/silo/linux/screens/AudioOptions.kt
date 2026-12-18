@@ -1,11 +1,14 @@
 package org.siloserver.silo.linux.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -14,10 +17,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -26,13 +33,18 @@ import kotlinx.serialization.json.Json
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.playback.AudioPart
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
+import org.siloserver.silo.linux.ui.MediaGlyph
+import org.siloserver.silo.linux.ui.MediaIcon
 import org.siloserver.silo.linux.ui.RemoteImage
 import org.siloserver.silo.linux.ui.PromptText
+import org.siloserver.silo.linux.ui.TvCardShape
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.audiobook.AudiobookBookmark
+import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.settings.SettingKeys
+import org.siloserver.silo.network.getOrNull
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -71,20 +83,59 @@ private fun AudioPart.chapterName(ms: Long): String {
 }
 
 @Composable
-internal fun AudioArtwork(audio: AudioPart, globalMs: Long, listening: ListeningState) {
-    Box(Modifier.fillMaxSize().background(TvColors.Background), contentAlignment = Alignment.Center) {
-        Row(horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 98.dp)) {
-            audio.poster?.let {
-                RemoteImage(url = it, modifier = Modifier.size(300.dp), contentScale = ContentScale.Fit)
+internal fun AudioArtwork(app: SiloAppState, session: DesktopPlaybackSession, libraryId: Int?, globalMs: Long, listening: ListeningState) {
+    val audio = requireNotNull(session.audio)
+    // WatchDetail often omits the cover and credits. Don't delay audio for either.
+    val detail by produceState<ItemDetail?>(null, session.contentId, libraryId) {
+        val catalog = app.catalogRepository
+        value = catalog.getCachedItemDetail(session.contentId, libraryId)
+            ?: catalog.getItemDetail(session.contentId, libraryId).getOrNull()
+    }
+    val poster = audio.poster ?: detail?.posterUrl
+    val book = detail?.audiobook
+    val chapters = audio.timeline.chapters
+    val index = audio.chapterIndex(globalMs)
+    val chapter = chapters.getOrNull(index)
+    val accent = Color(0xFFBCDAD6)
+    Row(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF182B30), TvColors.Surface, TvColors.Background)))
+        .padding(start = 108.dp, end = 96.dp, bottom = 62.dp),
+        horizontalArrangement = Arrangement.spacedBy(54.dp), verticalAlignment = Alignment.CenterVertically) {
+        val cover = Modifier.size(312.dp).clip(TvCardShape).border(1.dp, Color.White.copy(.14f), TvCardShape)
+        if (poster != null) {
+            RemoteImage(poster, cover, contentScale = ContentScale.Fit, fallbackLabel = session.title)
+        } else {
+            Box(cover.background(Brush.linearGradient(listOf(Color(0xFF375F64), Color(0xFF132126)))),
+                contentAlignment = Alignment.Center) {
+                MediaIcon(MediaGlyph.Headphones, accent, Modifier.size(116.dp), fill = 0f)
             }
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text(audio.chapterName(globalMs), color = TvColors.OnSurface, style = MaterialTheme.typography.headlineMedium,
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(session.title, color = TvColors.OnSurface, style = MaterialTheme.typography.displayMedium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val credits = listOfNotNull(book?.authorNames, book?.narratorNames?.let { "Read by $it" }).joinToString("    ·    ")
+            if (credits.isNotEmpty()) Text(credits, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyLarge,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (chapter != null) {
+                val name = chapter.title?.takeUnless { it.isBlank() || it.toIntOrNull() == index + 1 }
+                Text("Chapter ${index + 1} of ${chapters.size}" + name?.let { "    ·    $it" }.orEmpty(),
+                    Modifier.padding(top = 12.dp), color = accent, style = MaterialTheme.typography.titleLarge,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val timer = listening.remaining()?.let { "    ·    Sleep in $it" }.orEmpty()
-                Text("${listening.rate}×$timer", color = TvColors.SecondaryText)
-                PromptText("{Up} Chapters, speed, bookmarks and sleep timer", color = TvColors.SecondaryText)
+                val start = chapter.startSeconds
+                val end = chapter.endSeconds?.takeIf { it > start } ?: chapters.getOrNull(index + 1)?.startSeconds
+                    ?: audio.timeline.totalSeconds
+                if (end > start) {
+                    val ratio = ((globalMs / 1000.0 - start) / (end - start)).toFloat().coerceIn(0f, 1f)
+                    Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(.16f))) {
+                        Box(Modifier.fillMaxWidth(ratio).height(4.dp).background(accent))
+                    }
+                }
             }
+            val left = ((audio.durationMs - globalMs).coerceAtLeast(0) / listening.rate).toLong()
+            val timer = listening.remaining()?.let { "    ·    Sleep in $it" }.orEmpty()
+            Text("${formatPlayerTime(left)} left at ${listening.rate}×$timer", color = TvColors.SecondaryText,
+                style = MaterialTheme.typography.bodyLarge)
+            PromptText("{Up} Chapters, speed, bookmarks and sleep timer", Modifier.padding(top = 8.dp),
+                color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

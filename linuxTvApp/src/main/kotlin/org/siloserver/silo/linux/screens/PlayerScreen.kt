@@ -798,8 +798,8 @@ private fun PlayerAttempt(
     PlayerLayer(playerWindow?.takeIf { engine is MpvVideoEngine }) {
         val audio = session?.audio
         val globalMs = gesture?.preview ?: (positionMs + (audio?.offsetMs ?: 0L))
-        if (audio != null && !loading && !ended && !options) {
-            AudioArtwork(audio, globalMs, listening)
+        if (audio != null && !loading && !ended) {
+            AudioArtwork(appState, session, route.libraryId, globalMs, listening)
         } else if (session != null && audio == null && engine is DesktopVideoEngine && error == null) {
             VideoFrame(engine, frame, sizing.value, Modifier.fillMaxSize())
         }
@@ -1107,7 +1107,7 @@ private fun PlayerHud(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = session.title,
+                    text = if (session.audio == null) session.title else if (isPlaying) "Now listening" else "Paused",
                     color = TvColors.OnSurface,
                     style = MaterialTheme.typography.headlineMedium,
                     maxLines = 1,
