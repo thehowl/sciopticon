@@ -100,6 +100,7 @@ import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.catalog.ExternalRatings
 import org.siloserver.silo.model.catalog.boxSetCard
 import org.siloserver.silo.model.catalog.cardCaption
+import org.siloserver.silo.model.catalog.isAudiobookItemType
 import org.siloserver.silo.model.catalog.watchedFraction
 import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.section.ResolvedSection
@@ -640,7 +641,8 @@ private fun SectionPreview(
         }
         item?.genres?.firstOrNull { it.isNotBlank() }?.let(::add)
         if (item?.userState?.played == true) add("Watched")
-        if (collection != null) add("${collection.itemCount} titles")
+        if (collection != null) add(if (collection.itemCount == 1) "1 title" else "${collection.itemCount} titles")
+        item?.overlaySummary?.formatSummary()?.let(::add)
     }.joinToString("    ·    ")
     val spoilers = LocalSpoilers.current
     val unwatched = item != null && item.type == "episode" && EpisodeSpoilers.isUnwatched(item)
@@ -654,6 +656,7 @@ private fun SectionPreview(
             ?.artworkRef(item.backdropThumbhash)
         ?: detail?.backdropUrl?.takeUnless { spoilers.hidesImage(unwatched, detail.backdropIsEpisodeStill) }
             ?.artworkRef(detail.backdropThumbhash)
+        ?: collection?.backdropUrl.artworkRef(collection?.backdropThumbhash)
     val cover = if (backdrop == null) item?.artwork() ?: collection?.posterUrl.artworkRef(collection?.posterThumbhash) else null
     var art by remember { mutableStateOf(backdrop) }
     // Skip artwork requests for titles passed over while holding the stick.
@@ -676,8 +679,9 @@ private fun SectionPreview(
             }
         }
         if (cover != null && art == null) {
+            val width = if (isAudiobookItemType(item?.type)) 174.dp else 116.dp
             RemoteImage(cover.url, Modifier.align(Alignment.CenterEnd).padding(end = 76.dp)
-                .height(174.dp).width(116.dp).clip(TvPanelShape), thumbhash = cover.thumbhash)
+                .height(174.dp).width(width).clip(TvPanelShape), thumbhash = cover.thumbhash)
         }
         Column(
             Modifier.align(Alignment.CenterStart).padding(start = 52.dp).width(780.dp),
@@ -821,7 +825,7 @@ private fun SectionRow(
                 itemsIndexed(section.collections, key = { _, card -> card.rowKey }) { i, card ->
                     PosterCard(card.title, card.posterUrl.artworkRef(card.posterThumbhash),
                         focusedHere && column == i,
-                        caption = "${card.itemCount} titles", onClick = { open(i) })
+                        caption = if (card.itemCount == 1) "1 title" else "${card.itemCount} titles", onClick = { open(i) })
                 }
                 return@LazyRow
             }
@@ -829,7 +833,7 @@ private fun SectionRow(
                 val focused = focusedHere && column == colIndex
                 val progress = item.progressFraction()
                 val episodeBadge = item.episodeBadge()
-                if (progressRow) {
+                if (progressRow && !isAudiobookItemType(item.type)) {
                     BackdropCard(
                         title = item.cardTitle(),
                         image = item.artwork(wide = true),
@@ -858,8 +862,10 @@ private fun SectionRow(
             }
             if (home && section.offersExploreAll) item {
                 val focused = focusedHere && column == section.items.size
-                if (progressRow) BackdropCard("Explore all", null, focused, onClick = { open(section.items.size) })
-                else PosterCard("Explore all", null, focused, onClick = { open(section.items.size) })
+                val type = section.items.lastOrNull()?.type
+                if (progressRow && !isAudiobookItemType(type)) BackdropCard("Explore all", null, focused, onClick = { open(section.items.size) })
+                else PosterCard("Explore all", null, focused, mediaType = type,
+                    onClick = { open(section.items.size) })
             }
         }
     }

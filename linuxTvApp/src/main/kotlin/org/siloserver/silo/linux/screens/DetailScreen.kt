@@ -1077,7 +1077,7 @@ private fun metaLine(item: ItemDetail): String = buildList {
     else if (item.runtime > 0) add(formatRuntime(item.runtime))
     if (item.genres.isNotEmpty()) add(item.genres.take(3).joinToString(", "))
     item.titleRatings().forEach { add("${it.name} ${it.display}") }
-    item.overlaySummary?.resolution?.takeIf { it.isNotBlank() }?.let { add(it) }
+    item.overlaySummary?.formatSummary()?.let { add(it) }
 }.joinToString("  ·  ")
 
 internal fun formatRuntime(minutes: Int): String {

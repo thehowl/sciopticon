@@ -480,6 +480,7 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
             ) {
                 itemsIndexed(links) { i, link ->
                     PosterCard(link.page.title, link.poster.artworkRef(link.thumbhash), i == index,
+                        mediaType = if (link.page is Shelf.Books) "audiobook" else null,
                         caption = link.caption, onClick = { select(i) })
                 }
             }

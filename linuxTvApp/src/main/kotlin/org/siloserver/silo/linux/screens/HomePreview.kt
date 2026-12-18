@@ -11,13 +11,18 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.metadata.DescriptionTranslationController
 import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.catalog.ItemDetail
+import org.siloserver.silo.model.catalog.OverlaySummary
 import org.siloserver.silo.model.metadata.MetadataAiOnView
 import org.siloserver.silo.model.section.SectionItem
 import org.siloserver.silo.network.AuthScopeSnapshot
 import org.siloserver.silo.network.getOrNull
+import org.siloserver.silo.overlays.OverlayDataExtractor
+import org.siloserver.silo.overlays.OverlayId
+import org.siloserver.silo.overlays.OverlayRegistry
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -64,6 +69,13 @@ internal fun homePreviewDetail(
         })
     }
     return detail
+}
+
+internal fun OverlaySummary.formatSummary(): String? {
+    val badge = OverlayRegistry.def(OverlayId.ResolutionHdrAudio) ?: return null
+    val summary = badge.getValue(OverlayDataExtractor.fromSummary(this))?.toDisplayString() ?: return null
+    val channels = audioChannels?.trim()?.takeIf { it.isNotEmpty() && !audio.isNullOrBlank() }
+    return if (channels == null) summary else "$summary $channels"
 }
 
 internal fun ItemDetail.homeCredits(): String {

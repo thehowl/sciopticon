@@ -243,7 +243,7 @@ fun PosterCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(2f / 3f)
+                .aspectRatio(if (isAudiobookItemType(mediaType)) 1f else 2f / 3f)
                 .clip(TvCardShape)
                 .background(TvColors.SurfaceElevated)
                 .border(
