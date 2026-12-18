@@ -64,6 +64,7 @@ import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.apiv2.CatalogContinuationV2
 import org.siloserver.silo.network.map
 import org.siloserver.silo.overlays.CardWatchStatus
+import org.siloserver.silo.overlays.OverlayDataExtractor
 import org.siloserver.silo.repository.searchPeopleResult
 
 internal fun SiloAppState.openCollection(card: SectionCollectionCard) {
@@ -300,6 +301,7 @@ internal fun CatalogGrid(
                 caption = caption(item),
                 progress = item.progressFraction(),
                 status = CardWatchStatus.of(item.userState),
+                overlays = remember(item) { OverlayDataExtractor.fromBrowseItem(item) },
                 onClick = { onSelect(i) },
             )
         }

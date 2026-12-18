@@ -90,6 +90,7 @@ import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.section.SectionItem
 import org.siloserver.silo.model.settings.EpisodeSpoilers
 import org.siloserver.silo.overlays.CardWatchStatus
+import org.siloserver.silo.overlays.OverlayDataExtractor
 import org.siloserver.silo.model.section.cappedForRow
 import org.siloserver.silo.model.section.offersExploreAll
 import org.siloserver.silo.network.ApiResult
@@ -782,6 +783,7 @@ private fun HomeRow(
                         caption = item.caption(),
                         progress = progress,
                         watched = item.type == "episode" && item.userState?.played == true,
+                        overlays = remember(item) { OverlayDataExtractor.fromSectionItem(item) },
                         onClick = {
                             appState.homeRow = rowIndex
                             appState.homeCol = colIndex
@@ -797,6 +799,7 @@ private fun HomeRow(
                         progress = progress,
                         badge = episodeBadge,
                         status = CardWatchStatus.of(item.userState),
+                        overlays = remember(item) { OverlayDataExtractor.fromSectionItem(item) },
                         onClick = {
                             appState.homeRow = rowIndex
                             appState.homeCol = colIndex
@@ -856,6 +859,7 @@ private fun DiscoverRows(
                             LocalContentFocused.current && focused && i == row && j == col,
                             caption = item.caption(), progress = item.progressFraction(), badge = item.episodeBadge(),
                             status = CardWatchStatus.of(item.userState),
+                            overlays = remember(item) { OverlayDataExtractor.fromSectionItem(item) },
                             onClick = { open(section, j) })
                     }
                 }
@@ -1351,6 +1355,7 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                             caption = item.caption(),
                             status = CardWatchStatus.of(item.userState),
                             progress = item.progressFraction(),
+                            overlays = remember(item) { OverlayDataExtractor.fromBrowseItem(item) },
                             onClick = {
                                 appState.searchZone = 1
                                 appState.searchIndex = index

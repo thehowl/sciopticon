@@ -83,6 +83,7 @@ import org.siloserver.silo.model.catalog.isSpecialsForDisplay
 import org.siloserver.silo.model.catalog.personInitials
 import org.siloserver.silo.model.catalog.pendingEpisodeTranslationLanguage
 import org.siloserver.silo.model.catalog.withTranslatedDescription
+import org.siloserver.silo.overlays.OverlayDataExtractor
 import org.siloserver.silo.model.settings.EpisodeSpoilers
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.repository.port.MembershipPort
@@ -890,6 +891,7 @@ private fun DetailHero(
                                         caption = episode.runtime.takeIf { it > 0 }?.let { it.toString() + " min" },
                                         progress = progress,
                                         watched = episode.userData?.played == true,
+                                        overlays = remember(episode) { OverlayDataExtractor.fromEpisode(episode) },
                                         fallbackLabel = "E${episode.episodeNumber}",
                                         width = 246.dp,
                                         onClick = { onSelectEpisode(index) },

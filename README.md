@@ -314,6 +314,11 @@ without starting a timer. When a timer is running it opens on Cancel.
 On posters, a green check means watched. A number in the same corner
 shows how many episodes remain in a series you’ve started.
 
+Under **Settings → Display and startup → Card badges**, change which
+media details, ratings and other labels appear on cards. Choose a style,
+move a badge or turn it off. These choices follow your profile across
+devices. You can restore the server layout and visibility separately.
+
 **Settings → Display and startup → Poster size** fits seven, six or five
 titles across a row with Compact, Standard or Large. The size follows your
 profile across TVs. Turn on **Set size on this device only** before changing

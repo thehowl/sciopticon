@@ -18,6 +18,7 @@ import org.siloserver.silo.domain.player.IntroSkipMode
 import org.siloserver.silo.domain.settings.ProfileSettingsController
 import org.siloserver.silo.domain.settings.TitleArtController
 import org.siloserver.silo.domain.settings.TitleArtPreference
+import org.siloserver.silo.linux.ui.overlays.CardOverlayUiState
 import org.siloserver.silo.model.playback.DefaultResumeRewindSeconds
 import org.siloserver.silo.model.settings.CardPresentation
 import org.siloserver.silo.model.settings.EffectiveSettingValue
@@ -34,6 +35,7 @@ import org.siloserver.silo.model.settings.SettingKeys
 import org.siloserver.silo.model.settings.SubtitleAppearance
 import org.siloserver.silo.model.settings.SubtitleBrightness
 import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.network.api.OverlayConfigResponse
 import org.siloserver.silo.repository.SettingsRepository
 
 internal val LocalSpoilers = compositionLocalOf { EpisodeSpoilerPrefs.NONE }
@@ -54,6 +56,10 @@ internal class ViewingSettings(
         Keys.ThemeMusicEnabled, Keys.ThemeMusicLoop, Keys.PlaybackSpeed, Keys.SleepTimerDefaultMinutes, Keys.SubtitleSyncMs,
     ) + EpisodeSpoilers.KEYS + SeekIntervals.KEYS
     private var values by mutableStateOf(emptyMap<String, EffectiveSettingValue>())
+    private val badgeKeys = listOf(SettingKeys.UI_CARD_OVERLAYS, SettingKeys.UI_CARD_OVERLAYS_ENABLED)
+    private var badgeConfig: OverlayConfigResponse? = null
+    var badges by mutableStateOf<CardOverlayUiState?>(null)
+        private set
     private var operation: Job? = null
     // Buttons repeat faster than a settings round trip. Keep the last choice for
     // each control until the previous write has resolved for this viewer.
@@ -123,6 +129,8 @@ internal class ViewingSettings(
         pendingPlayback.clear()
         operation = null
         values = emptyMap()
+        badgeConfig = null
+        badges = null
         bufferingMode = BufferingQualityMode.Default
         titleArt = TitleArtPreference()
         localAutoplay = false
@@ -262,8 +270,8 @@ internal class ViewingSettings(
                     if (app.searchQuery.isNotBlank()) app.runSearch()
                 } else if (key != null) {
                     val result = when {
-                        key in SeekIntervals.KEYS && value == null -> repo.clearProfileValue(key, owner)
-                        (key in EpisodeSpoilers.KEYS || key in SeekIntervals.KEYS) && value != null ->
+                        (key in SeekIntervals.KEYS || key in badgeKeys) && value == null -> repo.clearProfileValue(key, owner)
+                        (key in EpisodeSpoilers.KEYS || key in SeekIntervals.KEYS || key in badgeKeys) && value != null ->
                             repo.setProfileValue(key, value, owner)
                         tvFamily && value != null -> repo.setProfileClientValue(key, value, owner)
                         tvFamily -> repo.clearProfileClientValue(key, owner)
@@ -280,14 +288,14 @@ internal class ViewingSettings(
                 val mode = Keys.BufferingQualityMode
                 val manifest = if (key == null) app.settingsApi.contractKeys() else null
                 if (!isActive) return@launch
-                val extras = listOf(mode, Keys.SubtitleBrightness).filter { id ->
+                val extras = (badgeKeys + mode + Keys.SubtitleBrightness).filter { id ->
                     if (manifest is ApiResult.Success) id in manifest.data else supports(id)
                 }
                 val available = mode in extras
-                val result = repo.getEffectiveValues(keys + extras, authority = owner)
+                val result = app.settingsApi.effectiveValues(keys + extras, emptyList(), emptyList(), owner)
                 if (!isActive) return@launch
                 if (result is ApiResult.Success) {
-                    values = result.data
+                    values = result.data.settings.associateBy { it.key }
                     if (available || manifest is ApiResult.Success) {
                         bufferingMode = BufferingQualityMode.fromWire(this@ViewingSettings.value(mode)) ?: BufferingQualityMode.Default
                         app.preferences.edit().putString(modeKey, bufferingMode.wireValue.takeIf { available }).apply()
@@ -301,6 +309,15 @@ internal class ViewingSettings(
                         ":resolution=$resolution:bitrate=$bitrate")
                     app.trace("description-language:${this@ViewingSettings.value(SettingKeys.CATALOG_METADATA_LANGUAGE) ?: "library"}")
                     app.trace("cards:${cards.posterSize.raw}:${cardScope ?: "default"}")
+                    if (badgeKeys.any(::supports)) {
+                        if (key == null || badgeConfig == null) {
+                            val config = repo.overlayConfig()
+                            if (!isActive) return@launch
+                            if (config is ApiResult.Success) badgeConfig = config.data
+                        }
+                        badges = badgeConfig?.let { CardOverlayUiState(it, values, result.data.revision) }
+                        badges?.let { app.trace("badges:enabled=${it.enabled}:preset=${it.prefs.preset.raw}:custom=${it.customLayout}") }
+                    } else badges = null
                 } else error = result.displayError("Couldn't load viewing preferences.")
             } finally {
                 if (isActive) {

@@ -35,6 +35,7 @@ import org.koin.core.context.startKoin
 import org.siloserver.silo.di.sharedModules
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.LocalCards
+import org.siloserver.silo.linux.ui.overlays.LocalCardOverlayUiState
 import org.siloserver.silo.linux.app.LocalSpoilers
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.cast.rememberVideoRemote
@@ -176,6 +177,7 @@ fun main() {
                     LocalTvInputRegistry provides inputRegistry,
                     LocalSpoilers provides appState.viewing.spoilers,
                     LocalCards provides appState.viewing.cards,
+                    LocalCardOverlayUiState provides appState.viewing.badges,
                     LocalDensity provides Density(density.density * scale, density.fontScale),
                 ) {
                     SiloLinuxTheme {

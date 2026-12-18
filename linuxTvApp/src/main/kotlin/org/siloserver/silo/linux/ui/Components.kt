@@ -69,6 +69,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.siloserver.silo.linux.app.LocalCards
+import org.siloserver.silo.linux.ui.overlays.CardOverlayVariant
+import org.siloserver.silo.linux.ui.overlays.CardOverlays
+import org.siloserver.silo.overlays.OverlayData
 import org.siloserver.silo.overlays.CardWatchStatus
 import org.siloserver.silo.overlays.EDGE_INSET
 import org.siloserver.silo.overlays.POSTER_REFERENCE_WIDTH
@@ -185,6 +188,7 @@ fun PosterCard(
     progress: Float? = null,
     badge: String? = null,
     status: CardWatchStatus = CardWatchStatus.None,
+    overlays: OverlayData? = null,
     width: Dp = 164.dp * LocalCards.current.posterSize.posterScale,
     onClick: () -> Unit = {},
 ) {
@@ -216,6 +220,8 @@ fun PosterCard(
                 fallbackLabel = title,
                 modifier = Modifier.fillMaxSize(),
             )
+            CardOverlays(overlays, modifier = Modifier.padding(top = if (badge == null) 0.dp else 24.dp),
+                hasProgressBar = progress != null && progress > 0f)
             if (badge != null) {
                 Box(
                     modifier = Modifier
@@ -292,6 +298,7 @@ fun BackdropCard(
     caption: String? = null,
     progress: Float? = null,
     watched: Boolean = false,
+    overlays: OverlayData? = null,
     width: Dp = 276.dp * LocalCards.current.posterSize.posterScale,
     fallbackLabel: String = title,
     onClick: () -> Unit = {},
@@ -320,6 +327,8 @@ fun BackdropCard(
                 ),
         ) {
             RemoteImage(url = imageUrl, modifier = Modifier.fillMaxSize(), fallbackLabel = fallbackLabel)
+            CardOverlays(overlays, variant = CardOverlayVariant.Wide, bottomInset = 10.dp,
+                hasProgressBar = progress != null && progress > 0f)
             if (watched) {
                 Text(
                     "✓  Watched",

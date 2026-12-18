@@ -139,6 +139,11 @@ private fun GeneralOptions(app: SiloAppState, onBack: () -> Unit) {
     val focus = remember { mutableIntStateOf(0) }
     val deviceOnly = settings.overridden(SettingKeys.UI_CARD_PRESENTATION)
     val size = settings.cards.posterSize
+    var badges by remember { mutableStateOf(false) }
+    if (badges && settings.badges != null) {
+        BadgeOptions(app) { badges = false }
+        return
+    }
     var picking by remember { mutableStateOf(false) }
     val startup = app.startup
     var choosingProfile by remember { mutableStateOf(false) }
@@ -197,6 +202,7 @@ private fun GeneralOptions(app: SiloAppState, onBack: () -> Unit) {
                 settings.saveTitleArt(art.copy(appliesToAllDevices = !art.appliesToAllDevices))
             })
         }
+        if (settings.badges != null) add(TvOption("Card badges") { badges = true })
         add(TvOption("Back", onBack))
     }
     TvOptionList("Display and startup", options, onBack,
