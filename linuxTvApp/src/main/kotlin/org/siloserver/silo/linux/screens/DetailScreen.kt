@@ -87,7 +87,6 @@ import org.siloserver.silo.model.catalog.LeafItemUserData
 import org.siloserver.silo.model.catalog.Season
 import org.siloserver.silo.model.catalog.initialSeasonDisplayPlan
 import org.siloserver.silo.model.catalog.isAudiobookItemType
-import org.siloserver.silo.model.catalog.isSpecialsForDisplay
 import org.siloserver.silo.model.catalog.personInitials
 import org.siloserver.silo.model.catalog.pendingEpisodeTranslationLanguage
 import org.siloserver.silo.model.catalog.withTranslatedDescription
@@ -196,7 +195,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             error = result.displayError("Couldn't load details.")
             return@LaunchedEffect
         }
-        val item = result.data
+        val item = result.data.withSeasonDisplayTitle()
         detail = item
         route.returnCast?.let { index ->
             if (index in item.cast.indices) {
@@ -522,7 +521,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     }
 
     if (showGap && gaps != null && card is EpisodeRailEntry.Gap && season != null) {
-        UnavailableOptions(gaps, card.gap, season.contentId, item?.episodeLabels) {
+        UnavailableOptions(gaps, card.gap, season, item?.episodeLabels) {
             gaps.dismissRequestError()
             showGap = false
         }
@@ -1062,7 +1061,7 @@ private fun DetailHero(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             itemsIndexed(seasons, key = { _, season -> season.seasonNumber }) { index, season ->
-                                val label = if (season.isSpecialsForDisplay()) "Specials" else (season.title?.takeIf { it.isNotBlank() } ?: "Season " + season.seasonNumber)
+                                val label = season.label()
                                 TvPillButton(
                                     label = if (season.userData?.played == true) "$label  ·  Watched" else label,
                                     focused = zone == DetailZone.Seasons && seasonIndex == index,

@@ -1098,7 +1098,7 @@ private fun PlayerAttempt(
                         appState.replace(AppRoute.Player(item.contentId, null, titleHint = item.title))
                     },
                     gated = viewing.autoplayLimit > 0 && automaticStarts >= viewing.autoplayLimit,
-                    shuffle = shuffle?.scopeLabel?.text { season -> "Season ${season ?: ""}" },
+                    shuffle = shuffle?.scopeLabel?.text(::seasonLabel),
                     shuffling = shuffling,
                     onPick = { updateShuffle(false) },
                     onStop = { appState.back() },

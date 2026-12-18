@@ -26,8 +26,10 @@ import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.EpisodeRailEntry
 import org.siloserver.silo.model.catalog.EpisodeRange
 import org.siloserver.silo.model.catalog.GapImage
+import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.catalog.MissingRun
 import org.siloserver.silo.model.catalog.Season
+import org.siloserver.silo.model.catalog.isSpecialsForDisplay
 import org.siloserver.silo.viewmodel.EpisodeGapsController
 import org.siloserver.silo.viewmodel.GapRequestState
 import java.time.Duration
@@ -66,6 +68,20 @@ internal fun episodeCards(
         EpisodeGaps.rail(episodes, missing, today.toString(), unfolded)
     }
 }
+
+internal fun seasonLabel(number: Int?): String = when (number) {
+    null -> "Season"
+    0 -> "Specials"
+    else -> "Season $number"
+}
+
+// Provider titles can be in another language or repeated across seasons.
+internal fun Season.label() = seasonLabel(if (isSpecialsForDisplay()) 0 else seasonNumber)
+
+internal fun ItemDetail.withSeasonDisplayTitle(): ItemDetail =
+    if (type.equals("season", ignoreCase = true)) {
+        copy(title = seasonLabel(if (isSpecials == true) 0 else seasonNumber), logoUrl = null)
+    } else this
 
 internal fun EpisodeListItem.label(labels: String?, prefix: String = "S$seasonNumber · "): String =
     EpisodeLabel.englishAirDate(labels, airDate)
@@ -118,16 +134,17 @@ internal fun UnavailableCard(
 
 @Composable
 internal fun UnavailableOptions(
-    controller: EpisodeGapsController, gap: EpisodeGap, seasonId: String, labels: String?, back: () -> Unit,
+    controller: EpisodeGapsController, gap: EpisodeGap, owner: Season, labels: String?, back: () -> Unit,
 ) {
     val state by controller.state.collectAsState()
     val episode = gap.episode
     val season = episode.seasonNumber
+    val name = owner.label()
     val offer = if (gap.kind == EpisodeGapKind.Missing) state.requestState(season) else GapRequestState.None
     val status = when (offer) {
-        GapRequestState.Requested -> "Season $season requested"
+        GapRequestState.Requested -> "$name requested"
         GapRequestState.Pending -> "Checking the season request"
-        GapRequestState.Notifying -> "Notifications on for season $season"
+        GapRequestState.Notifying -> "Notifications on for ${name.lowercase()}"
         else -> if (gap.kind == EpisodeGapKind.Upcoming) "Upcoming" else "Missing from this library"
     }
     val spoilers = LocalSpoilers.current
@@ -135,8 +152,8 @@ internal fun UnavailableOptions(
     val options = buildList {
         add(TvOption("Back", back))
         when (offer) {
-            GapRequestState.Requestable -> if ((state.seasonRequests[season]?.request?.catalogSeasonId ?: seasonId) == seasonId) {
-                add(TvOption("Request season $season") { controller.request(season) })
+            GapRequestState.Requestable -> if ((state.seasonRequests[season]?.request?.catalogSeasonId ?: owner.contentId) == owner.contentId) {
+                add(TvOption("Request ${name.lowercase()}") { controller.request(season) })
             }
             GapRequestState.NotifyMe -> add(TvOption("Notify me when available") { controller.toggleFollow(season) })
             GapRequestState.Notifying -> add(TvOption("Stop notifications") { controller.toggleFollow(season) })

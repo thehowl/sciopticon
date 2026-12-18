@@ -28,7 +28,6 @@ import org.siloserver.silo.model.catalog.FileVersion
 import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.catalog.Season
 import org.siloserver.silo.model.catalog.canResume
-import org.siloserver.silo.model.catalog.isSpecialsForDisplay
 import org.siloserver.silo.model.catalog.normalizedEditionKey
 import org.siloserver.silo.model.catalog.playbackEditions
 import org.siloserver.silo.model.playback.buildPlaybackSubtitleChoices
@@ -133,7 +132,7 @@ internal fun TitleOptions(
         }
         watched(item.contentId, item.type, item.userData?.played)
         if (season != null) {
-            val name = if (season.isSpecialsForDisplay()) "specials" else "season ${season.seasonNumber}"
+            val name = season.label().lowercase()
             watched(season.contentId, name, season.userData?.played)
         }
         if (item.type != "series") add(TvOption("Play a version") { versions = true })
@@ -141,7 +140,7 @@ internal fun TitleOptions(
             add(TvOption("Shuffle series") { shuffle.play(ShuffleScopeKind.SERIES, item.contentId, libraryId) })
         }
         if (season != null && shuffle.supports(ShuffleScopeKind.SEASON) && canShuffleSeason(episodes)) {
-            add(TvOption("Shuffle season ${season.seasonNumber}") { shuffle.play(ShuffleScopeKind.SEASON, season.contentId, libraryId) })
+            add(TvOption("Shuffle ${season.label().lowercase()}") { shuffle.play(ShuffleScopeKind.SEASON, season.contentId, libraryId) })
         }
         if (item.type != "episode") add(TvOption("My collections") { collections = true })
         if (related.isNotEmpty()) add(TvOption("Crew and collections") {
