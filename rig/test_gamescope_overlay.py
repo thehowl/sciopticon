@@ -40,7 +40,7 @@ def exercise(d):
     os.environ["PATH"] = str(rig.DATA) + os.pathsep + os.environ["PATH"]
     os.environ["SCIOPTICON_STEAM_KEYBOARD"] = "1"
     drive.reset_pad()
-    rig.start_app("http://127.0.0.1:80")
+    rig.start_app(rig.SCIOPTICON_URL[:-2])  # Finish the address with the keyboard.
     win, = [w for w in root.query_tree().children if w.get_wm_name() == "Sciopticon"]
     prop(win, "STEAM_GAME", game)
     prop(root, "GAMESCOPECTRL_BASELAYER_APPID", game)
@@ -84,7 +84,7 @@ def exercise(d):
 
     # Mode 2 takes the pad but leaves keyboard input with the game.
     overlay = open_overlay(2)
-    rig.enter_text("91")
+    rig.enter_text(rig.SCIOPTICON_URL[-2:])
     overlay.destroy()
     wait_focus(game)
     check_keyboard("open", "close")
@@ -94,7 +94,7 @@ def exercise(d):
     wait_log("http-approval-required")
     drive.action("Right")
     drive.tap("A", .4)
-    wait_log("server-connected:http://127.0.0.1:8091")
+    wait_log("server-connected:" + rig.SCIOPTICON_URL)
     print("PASS both Gamescope overlay modes blocked pad input and restored focus after keyboard entry")
 
     wait_log("navigate:Login")

@@ -41,7 +41,7 @@ def exercise():
                      "[slot 1]\nVID=0x28de\nPID=0x1205\ntype=standard\nhandle=8\n")
     os.environ["SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD"] = "1"
     os.environ["SteamVirtualGamepadInfo"] = str(slots.resolve())
-    rig.start_app("http://127.0.0.1:80")
+    rig.start_app(rig.SCIOPTICON_URL[:-2])  # Finish the address with the keyboard.
     wait_log("opening gamepad SDL:")
     wait_screen(1.6)
     windows = subprocess.check_output(["xwininfo", "-display", rig.DISPLAY, "-root", "-tree"], text=True)
@@ -104,7 +104,7 @@ def exercise():
     drive.tap("A", .35)
     drive.tap("X")  # opening Steam's keyboard must not erase text
     # M and space are normally app shortcuts. In a field they must type.
-    type_keys(ord("m"), ord(" "), 0xff08, 0xff08, ord("9"), ord("1"))
+    type_keys(ord("m"), ord(" "), 0xff08, 0xff08, *map(ord, rig.SCIOPTICON_URL[-2:]))
     drive.tap("A", .35)  # accept without Enter
     focus(x.XDefaultRootWindow(display))
     wait_log("input-foreground:false")
@@ -140,7 +140,7 @@ def exercise():
     wait_screen(.15)
     drive.axis("rx", 0)
     drive.action("Select")
-    wait_log("server-connected:http://127.0.0.1:8091")
+    wait_log("server-connected:" + rig.SCIOPTICON_URL)
     print("PASS mixed text entry and right-stick navigation on the original pad")
 
     wait_log("sign-in-options:password=true")

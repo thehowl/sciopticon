@@ -52,7 +52,7 @@ python3 rig/test_linux_tv.py
 SCIOPTICON_RIG_CLOSE_PLAYER=1 python3 rig/test_linux_tv.py
 
 # Optional: scan the app's QR code in memory and check both pairing decisions.
-# Requires a JDK 21+ on PATH or SCIOPTICON_JDK and the local server on port 8091.
+# Requires JDK 21+ on PATH or SCIOPTICON_JDK and a local HTTP rig server.
 python3 rig/test_device_login.py
 
 # Local DNS-SD, HTTP identity, connection consent. Requires a JDK as above.

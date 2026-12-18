@@ -11,7 +11,7 @@ from pathlib import Path
 import test_linux_tv as rig
 from test_linux_tv import drive, wait_log, wait_screen
 
-ORIGIN = "http://127.0.0.1:8091"
+ORIGIN = rig.SCIOPTICON_URL
 
 
 def call(path, body=None, token=None):
@@ -44,7 +44,7 @@ def scan(jar):
     wait_screen(.45)
     qr = decode_qr(jar)
     url = urllib.parse.urlsplit(qr)
-    assert (url.scheme, url.netloc, url.path) == ("http", "127.0.0.1:8091", "/activate")
+    assert url._replace(query="").geturl() == ORIGIN + "/activate"
     code = urllib.parse.parse_qs(url.query)["code"][0]
     lookup = call("device?code=" + urllib.parse.quote(code))
     assert lookup["device_name"] == "Sciopticon" and lookup["status"] == "pending"
