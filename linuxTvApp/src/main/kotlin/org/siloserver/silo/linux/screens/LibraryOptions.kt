@@ -31,6 +31,7 @@ import org.siloserver.silo.linux.app.ShellTab
 import org.siloserver.silo.linux.app.ShelfLink
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
+import org.siloserver.silo.linux.app.titleCount
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.ui.OptionPanel
@@ -55,7 +56,7 @@ import org.siloserver.silo.repository.SectionRepository
 
 private fun LibraryCollection.link(library: Int?, mediaScope: String?): ShelfLink {
     val page = AppRoute.Shelf.Collection(id, name, library, kind == "user_collections", mediaScope)
-    val caption = itemCount?.takeIf { mediaScope == null }?.let { if (it == 1) "1 title" else "$it titles" }
+    val caption = itemCount?.takeIf { mediaScope == null }?.titleCount()
     return ShelfLink(page, posterUrl, caption, posterThumbhash)
 }
 

@@ -38,6 +38,8 @@ import org.siloserver.silo.linux.app.LocalCards
 import org.siloserver.silo.linux.app.ShelfLink
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
+import org.siloserver.silo.linux.app.groupedCount
+import org.siloserver.silo.linux.app.titleCount
 import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
@@ -70,6 +72,7 @@ import org.siloserver.silo.model.catalog.isAudiobookItemType
 import org.siloserver.silo.model.catalog.playLabel
 import org.siloserver.silo.model.catalog.personInitials
 import org.siloserver.silo.model.catalog.personMetadataBadges
+import org.siloserver.silo.model.catalog.personWorksCountLabel
 import org.siloserver.silo.model.catalog.personWorksFiltersForTv
 import org.siloserver.silo.model.navigation.MediaMode
 import org.siloserver.silo.model.navigation.isAudiobookLikeLibraryType
@@ -148,6 +151,7 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     var person by remember { mutableStateOf<Person?>(null) }
     var options by remember { mutableStateOf(false) }
     val mediaType = (page as? Shelf.Person)?.mediaType
+    var personTotal by remember(mediaType) { mutableStateOf<Int?>(0) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var cursor by remember { mutableStateOf<CatalogContinuationV2?>(null) }
@@ -218,6 +222,11 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
             val added = result.data.items.filterNot { isEbookLikeLibraryType(it.type) }
             items = (items + added).distinctBy { it.contentId }
             cursor = result.data.continuation
+            if (page is Shelf.Person && personTotal != null) {
+                // A server total that includes books would overstate the visible list.
+                if (added.size != result.data.items.size) personTotal = null
+                else if (result.data.totalExact == true) personTotal = result.data.total
+            }
             if (page is Shelf.Person && mediaType == null && cursor == null) {
                 page.works = items.mapTo(mutableSetOf()) { it.type }
             }
@@ -317,8 +326,11 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
         }
     }
     Column(Modifier.fillMaxSize().padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (page is Shelf.Person) PersonHeader(page, person)
-        else Text(page.title, color = TvColors.OnSurface, modifier = Modifier.padding(horizontal = 54.dp),
+        if (page is Shelf.Person) {
+            val total = personTotal?.takeIf { cursor != null && it > items.size } ?: 0
+            val count = personWorksCountLabel(total, items.size, cursor != null)?.toDisplayString()
+            PersonHeader(page, person, count)
+        } else Text(page.title, color = TvColors.OnSurface, modifier = Modifier.padding(horizontal = 54.dp),
             style = MaterialTheme.typography.displaySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         boxSet?.let { set ->
             Column(Modifier.padding(horizontal = 54.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -362,7 +374,7 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
 }
 
 @Composable
-private fun PersonHeader(page: Shelf.Person, person: Person?) {
+private fun PersonHeader(page: Shelf.Person, person: Person?, count: String?) {
     Row(Modifier.padding(horizontal = 54.dp), horizontalArrangement = Arrangement.spacedBy(26.dp),
         verticalAlignment = Alignment.CenterVertically) {
         RemoteImage(person?.photoUrl, Modifier.size(124.dp).clip(CircleShape), fallbackLabel = personInitials(page.title))
@@ -377,7 +389,7 @@ private fun PersonHeader(page: Shelf.Person, person: Person?) {
             }
             val filter = personWorksFiltersForTv().first { it.serverMediaType == page.mediaType }
             val label = if (person?.bio.isNullOrBlank()) "Filter titles" else "Biography and filters"
-            PromptText("{Options} $label    ·    ${filter.title}", color = TvColors.OnSurface)
+            PromptText(listOfNotNull("{Options} $label", filter.title, count).joinToString("    ·    "), color = TvColors.OnSurface)
         }
     }
 }
@@ -473,7 +485,7 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
             if (loading || error != null) return@LaunchedEffect
             val entries = group?.collections ?: (state.sections.flatMap { it.collections } + state.collections).distinctBy { it.id }
             links = entries.map {
-                val count = it.itemCount?.let { n -> if (n == 1) "1 title" else "$n titles" }
+                val count = it.itemCount?.titleCount()
                 ShelfLink(Shelf.Collection(it.id, it.name, null, true), it.posterUrl, count, it.posterThumbhash)
             }
             val previous = entries.indexOfFirst { it.id == route.returnCollection }
@@ -494,8 +506,8 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
             app.catalogRepository.getAudiobookGroups(books.libraryId, books.field, continuation = cursor).map { response ->
                 next = response.continuation
                 response.groups.map { group ->
-                    val count = if (group.itemCount == 1) "1 book" else "${group.itemCount} books"
-                    val progress = if (group.finishedCount > 0) " · ${group.finishedCount} finished" else ""
+                    val count = if (group.itemCount == 1) "1 book" else "${group.itemCount.groupedCount()} books"
+                    val progress = if (group.finishedCount > 0) " · ${group.finishedCount.groupedCount()} finished" else ""
                     ShelfLink(Shelf.Books(books, group.name), group.posterUrls.firstOrNull(), count + progress)
                 }
             }

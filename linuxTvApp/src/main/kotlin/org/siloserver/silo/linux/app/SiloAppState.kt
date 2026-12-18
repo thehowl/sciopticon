@@ -196,6 +196,10 @@ sealed interface AppRoute {
     data class Requests(val query: String = "", val mediaType: String? = null, val detail: RequestMediaResult? = null) : AppRoute
 }
 
+internal fun Int.groupedCount() = "%,d".format(this)
+
+internal fun Int.titleCount() = if (this == 1) "1 title" else "${groupedCount()} titles"
+
 fun UiText.toDisplayString(): String = when (this) {
     is UiText.Raw -> text
     is UiText.Key -> when (key) {
@@ -293,13 +297,16 @@ fun UiText.toDisplayString(): String = when (this) {
     is UiText.Res -> args.joinToString(" ") { it.toString() }
     is UiText.Plural -> when (key) {
         SharedPlural.PersonYearsOld -> "Age $count"
+        SharedPlural.PersonTitlesOf -> "${(args[1] as UiText).toDisplayString()} of ${count.titleCount()}"
+        SharedPlural.TitleCount -> count.titleCount()
+        SharedPlural.TitleCountMore -> "${count.groupedCount()}+ titles"
         SharedPlural.BoxSetFilms -> if (count == 1) "1 film" else "$count films"
         SharedPlural.BoxSetWatchedCard -> "${(args.first() as UiText).toDisplayString()} / $count watched"
         SharedPlural.BoxSetWatchedFact -> "${(args.first() as UiText).toDisplayString()} of $count watched"
         else -> key.name.replace(Regex("([a-z])([A-Z])"), "$1 $2")
     }
     is UiText.Number -> value.toInt().toString()
-    is UiText.GroupedCount -> value.toString()
+    is UiText.GroupedCount -> value.groupedCount()
     is UiText.CalendarDate -> java.time.LocalDate.of(year, month, day)
         .format(java.time.format.DateTimeFormatter.ofPattern("MMM d, uuuu", java.util.Locale.ENGLISH))
     is UiText.LanguageName -> tag

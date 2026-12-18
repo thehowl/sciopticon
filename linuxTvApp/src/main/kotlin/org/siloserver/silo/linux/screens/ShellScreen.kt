@@ -73,6 +73,8 @@ import org.siloserver.silo.linux.app.SearchKind
 import org.siloserver.silo.linux.app.ShellTab
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
+import org.siloserver.silo.linux.app.groupedCount
+import org.siloserver.silo.linux.app.titleCount
 import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.input.RegisterTimedTvInput
 import org.siloserver.silo.linux.input.TvAction
@@ -745,7 +747,7 @@ private fun SectionPreview(
         }
         item?.genres?.firstOrNull { it.isNotBlank() }?.let(::add)
         if (item?.userState?.played == true) add("Watched")
-        if (collection != null) add(if (collection.itemCount == 1) "1 title" else "${collection.itemCount} titles")
+        if (collection != null) add(collection.itemCount.titleCount())
         item?.overlaySummary?.formatSummary()?.let(::add)
     }.joinToString("    ·    ")
     val spoilers = LocalSpoilers.current
@@ -896,7 +898,7 @@ private fun SectionRow(
                 itemsIndexed(section.collections, key = { _, card -> card.rowKey }) { i, card ->
                     PosterCard(card.title, card.posterUrl.artworkRef(card.posterThumbhash),
                         focusedHere && column == i,
-                        caption = if (card.itemCount == 1) "1 title" else "${card.itemCount} titles", onClick = { open(i) })
+                        caption = card.itemCount.titleCount(), onClick = { open(i) })
                 }
                 return@LazyRow
             }
@@ -1056,6 +1058,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
     // Keep absolute positions across detail pages. The rendered list can
     // start partway through a large library after a letter jump.
     var first by remember(tab, section, filter, prefix) { mutableStateOf(0) }
+    var total by remember(tab, section, filter, prefix) { mutableStateOf(0) }
     var windowCursor by remember(tab, section, filter, prefix) { mutableStateOf<String?>(null) }
     var earlierFailed by remember(tab, section, filter, prefix, reload) { mutableStateOf(false) }
     val groups = remember(filter.facets) { CatalogFilterQueryBuilder.buildGroups(filter.facets) }
@@ -1177,6 +1180,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
         when (result) {
             is ApiResult.Success -> {
                 windowCursor = result.data.windowCursor
+                total = if (result.data.totalExact == true) result.data.total else 0
                 items = result.data.items.filterNot { isEbookLikeLibraryType(it.type) }.distinctBy { it.contentId }
                 continuation = result.data.continuation
                 restoreFocus()
@@ -1357,8 +1361,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                     val initial = alphabet[cursor]
                     val group = initials?.letters?.firstOrNull { it.letter == initial }
                     when {
-                        group != null -> "{Select} Filter   ·   {PlayPause} Jump to $initial   ·   ${group.count} " +
-                            if (group.count == 1) "title" else "titles"
+                        group != null -> "{Select} Filter   ·   {PlayPause} Jump to $initial   ·   ${group.count.titleCount()}"
                         initials != null -> "No titles under $initial"
                         else -> "{Select} Filter by $initial"
                     }
@@ -1366,8 +1369,21 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                 tab in appState.browseJump -> "{Back} Initials    ·    {Options} Filters"
                 else -> "{Options} Filters and sections"
             }
-            PromptText("$label$actions     ·     $info", color = TvColors.SecondaryText,
-                modifier = Modifier.padding(start = 54.dp, bottom = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.fillMaxWidth().padding(start = 54.dp, end = 54.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                PromptText("$label$actions     ·     $info", color = TvColors.SecondaryText,
+                    modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (library != null && !loading && items.isNotEmpty()) {
+                    val loaded = first + items.size
+                    val count = when {
+                        continuation == null -> loaded
+                        alphabetical && prefix == null -> initials?.total
+                        else -> total
+                    }
+                    val caption = count?.takeIf { it >= loaded }?.titleCount() ?: "${loaded.groupedCount()}+ titles"
+                    Text(caption, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
         } else if (personal && recommendation == null) {
             PromptText("$hint    ·    {Options} Next list$actions", color = TvColors.SecondaryText, modifier = Modifier.padding(start = 54.dp, bottom = 8.dp))
         }
@@ -1572,9 +1588,9 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                     appState.searchError != null -> null
                     query.isBlank() -> null
                     results.isEmpty() -> "No matching library titles"
-                    appState.searchTotalExact -> if (count == 1) "1 library title" else "$count library titles"
-                    appState.searchKind == SearchKind.All -> "${results.size}+ library titles"
-                    else -> "About $count library titles"
+                    appState.searchTotalExact -> if (count == 1) "1 library title" else "${count.groupedCount()} library titles"
+                    appState.searchKind == SearchKind.All -> "${results.size.groupedCount()}+ library titles"
+                    else -> "About ${count.groupedCount()} library titles"
                 }
                 if (label != null) Text(label, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
                 if (area == SearchArea.Titles && results.getOrNull(index)?.hasTitleActions() == true) {
