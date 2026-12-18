@@ -124,6 +124,7 @@ import org.siloserver.silo.network.apiv2.HistoryContinuationV2
 import org.siloserver.silo.network.apiv2.HistoryWatchV2
 import org.siloserver.silo.network.map
 import org.siloserver.silo.viewmodel.HomeDismissal
+import org.siloserver.silo.viewmodel.detailSeed
 import org.siloserver.silo.viewmodel.HomeViewModel
 import org.siloserver.silo.viewmodel.RecommendationsViewModel
 import java.time.Instant
@@ -525,8 +526,8 @@ private fun SectionItem.seriesEpisode(): EpisodeLocation? =
 
 private fun SiloAppState.openHomeCard(item: SectionItem, libraryId: Int?) {
     val episode = item.seriesEpisode()
-    if (episode == null) openDetail(item.contentId, libraryId, item.title, item.type)
-    else openSeries(episode, libraryId, item.seriesTitle)
+    if (episode == null) openDetail(item.contentId, libraryId, item.title, item.type, detailSeed(item, item.contentId))
+    else openSeries(episode, libraryId, item.seriesTitle, detailSeed(item, episode.seriesId))
 }
 
 @Composable

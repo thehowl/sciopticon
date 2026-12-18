@@ -27,6 +27,7 @@ import org.siloserver.silo.linux.playback.EpisodeLocation
 import org.siloserver.silo.linux.playback.VersionTracks
 import org.siloserver.silo.model.auth.isPasswordChangeRequired
 import org.siloserver.silo.model.catalog.BrowseItem
+import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.catalog.TrailerRailEntry
 import org.siloserver.silo.model.catalog.toSearchCard
 import org.siloserver.silo.model.feature.RequestsFeatureStore
@@ -154,6 +155,7 @@ sealed interface AppRoute {
         val titleHint: String? = null,
         val typeHint: String? = null,
         val returnEpisode: EpisodeLocation? = null,
+        val preview: ItemDetail? = null,
     ) : AppRoute {
         var returnCast: Int? = null
         var returnBookList: String? = null
@@ -847,7 +849,10 @@ class SiloAppState(
         }
     }
 
-    fun openDetail(contentId: String, libraryId: Int?, titleHint: String? = null, typeHint: String? = null) {
+    fun openDetail(
+        contentId: String, libraryId: Int?, titleHint: String? = null, typeHint: String? = null,
+        preview: ItemDetail? = null,
+    ) {
         profileMenuOpen = false
         if ((route as? AppRoute.Detail)?.contentId == contentId) return
         if (route is AppRoute.Shelf.Similar && (typeHint == "movie" || typeHint == "series")) {
@@ -863,12 +868,12 @@ class SiloAppState(
             }
         }
         trace("open-detail:" + contentId)
-        navigate(AppRoute.Detail(contentId, libraryId, titleHint, typeHint))
+        navigate(AppRoute.Detail(contentId, libraryId, titleHint, typeHint, preview = preview))
     }
 
-    fun openSeries(episode: EpisodeLocation, libraryId: Int?, seriesTitle: String?) {
+    fun openSeries(episode: EpisodeLocation, libraryId: Int?, seriesTitle: String?, preview: ItemDetail? = null) {
         profileMenuOpen = false
-        navigate(AppRoute.Detail(episode.seriesId, libraryId, seriesTitle, "series", returnEpisode = episode))
+        navigate(AppRoute.Detail(episode.seriesId, libraryId, seriesTitle, "series", returnEpisode = episode, preview = preview))
     }
 
     fun openPlayer(

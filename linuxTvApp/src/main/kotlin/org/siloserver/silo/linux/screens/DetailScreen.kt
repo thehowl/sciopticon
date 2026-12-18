@@ -171,12 +171,29 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         }
     }
 
+    suspend fun loadSeasons() {
+        val result = appState.catalogRepository.getSeasons(contentId, libraryId)
+        if (result !is ApiResult.Success) {
+            seasonsError = result.displayError("Couldn't load seasons.")
+            return
+        }
+        val plan = result.data.seasons.initialSeasonDisplayPlan(restoreEpisode?.season ?: selectedSeasonNumber)
+        seasons = plan.seasons
+        if (seasons.isEmpty()) seasonsError = "No seasons available."
+        seasonIndex = seasons.indexOfFirst { it.seasonNumber == plan.selectedSeasonNumber }.coerceAtLeast(0)
+        appState.trace("seasons-loaded:count=${seasons.size}:initial=${plan.selectedSeasonNumber}")
+    }
+
     LaunchedEffect(reload) {
         appState.awaitPlaybackStop()
         error = null
         seasonsError = null
+        // A series card gives us the ID needed to load its seasons and episodes
+        // while the title request is running. Actions still require live detail.
+        val early = if (route.preview?.type == "series") launch { loadSeasons() } else null
         val result = appState.catalogRepository.getItemDetail(contentId, libraryId)
         if (result !is ApiResult.Success) {
+            early?.cancel()
             error = result.displayError("Couldn't load details.")
             return@LaunchedEffect
         }
@@ -190,18 +207,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             route.returnCast = null
         }
         appState.trace("detail-loaded:type=${item.type}:title=${item.title}:content=${item.contentId}")
-        if (item.type == "series") {
-            val seasonResult = appState.catalogRepository.getSeasons(item.contentId, libraryId)
-            if (seasonResult !is ApiResult.Success) {
-                seasonsError = seasonResult.displayError("Couldn't load seasons.")
-                return@LaunchedEffect
-            }
-            val plan = seasonResult.data.seasons.initialSeasonDisplayPlan(restoreEpisode?.season ?: selectedSeasonNumber)
-            seasons = plan.seasons
-            if (seasons.isEmpty()) seasonsError = "No seasons available."
-            seasonIndex = seasons.indexOfFirst { it.seasonNumber == plan.selectedSeasonNumber }.coerceAtLeast(0)
-            appState.trace("seasons-loaded:count=${seasons.size}:initial=${plan.selectedSeasonNumber}")
-        }
+        if (item.type == "series" && early == null) loadSeasons()
     }
 
     // Keep adjacent pages while browsing the rail. A pending neighbour becomes
@@ -229,8 +235,8 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     val episodes = page.orEmpty()
     val episodesError = selectedSeasonNumber?.let { failures[it] }
     val episodesLoading = selectedSeasonNumber != null && page == null && episodesError == null
-    LaunchedEffect(selectedSeasonNumber, page != null, reload) {
-        if (page == null) return@LaunchedEffect
+    LaunchedEffect(selectedSeasonNumber, page != null, detail != null, reload) {
+        if (page == null || detail == null) return@LaunchedEffect
         val restore = restoreEpisode?.takeIf { it.season == selectedSeasonNumber }
         val rowId = EpisodeRange.rowIdFor(episodes, restore?.contentId)
         if (episodes.any { it.contentId == rowId }) {
@@ -243,6 +249,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     }
 
     val item = detail
+    val display = item ?: route.preview
     val focused = LocalWindowInfo.current.isWindowFocused
     val themes = item?.themes?.takeIf { it.items.isNotEmpty() }
     DisposableEffect(music, route, themes, focused) {
@@ -251,7 +258,8 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     }
     val spoilers = LocalSpoilers.current
     val hideOverview = item?.type == "episode" && spoilers.hidesOverview(EpisodeSpoilers.isUnwatched(item.userData))
-    var truncated by remember(item?.overview, hideOverview) { mutableStateOf(false) }
+    // Identical text keeps its layout when full details replace the card.
+    var truncated by remember(display?.overview, hideOverview) { mutableStateOf(false) }
     LaunchedEffect(truncated) {
         if (!truncated && zone == DetailZone.Overview) zone = DetailZone.Actions
     }
@@ -265,7 +273,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             fresh.pendingTranslationLanguage
         } else target
     }
-    val season = seasons.getOrNull(seasonIndex)
+    val season = seasons.getOrNull(seasonIndex).takeIf { item?.type == "series" }
     fun visibleEpisodeLanguage(rows: List<EpisodeListItem> = episodes) = rows.filterNot { spoilers.hidesOverview(EpisodeSpoilers.isUnwatched(it.userData)) }
         .pendingEpisodeTranslationLanguage()
     val episodeTranslation = translationOption(appState, season?.contentId, visibleEpisodeLanguage(),
@@ -614,7 +622,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
 
     Box(Modifier.fillMaxSize().background(TvColors.Background)) {
         when {
-            item == null && error == null -> LoadingView("Loading details…")
+            display == null && error == null -> LoadingView("Loading details…")
             error != null && item == null -> {
                 Column(
                     modifier = Modifier.align(Alignment.Center).padding(55.dp),
@@ -626,8 +634,9 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                     PromptText("{Select} Retry  ·  {Back} Back", color = TvColors.TertiaryText, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            item != null -> DetailHero(
-                item = item,
+            display != null -> DetailHero(
+                item = display,
+                preview = route.preview,
                 showTitleArt = appState.viewing.titleArt.showTitleArt,
                 titleHint = titleHint,
                 isSeries = isSeries,
@@ -638,11 +647,11 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 episodesLoading = episodesLoading,
                 episodesError = episodesError,
                 zone = zone,
-                truncated = truncated,
+                truncated = item != null && truncated,
                 onOverflow = { truncated = it },
                 onRead = { information = true },
                 actionIndex = focusedIndex(),
-                actions = actions,
+                actions = if (item == null) emptyList() else actions,
                 cast = cast,
                 castIndex = castIndex,
                 onSelectCast = ::selectCast,
@@ -778,6 +787,7 @@ private fun EpisodeOptions(
 @Composable
 private fun DetailHero(
     item: ItemDetail,
+    preview: ItemDetail?,
     showTitleArt: Boolean,
     titleHint: String?,
     isSeries: Boolean,
@@ -818,6 +828,7 @@ private fun DetailHero(
         else RemoteImage(
             url = hero?.url,
             thumbhash = hero?.thumbhash,
+            previewUrl = preview?.backdropUrl ?: preview?.posterUrl,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
         )
@@ -845,7 +856,8 @@ private fun DetailHero(
                 )
         )
 
-        if (book) BookCover(item.posterUrl, Modifier.align(Alignment.CenterEnd).padding(end = 60.dp))
+        if (book) BookCover(item.posterUrl, Modifier.align(Alignment.CenterEnd).padding(end = 60.dp),
+            previewUrl = preview?.posterUrl)
         Column(
             modifier = Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 28.dp),
         ) {
@@ -858,6 +870,7 @@ private fun DetailHero(
                 val descriptionHint = if (zone == DetailZone.Actions && truncated) "{Up} Description      " else ""
                 PromptText(
                     descriptionHint + when {
+                        actions.isEmpty() -> "{Back} Back"
                         zone == DetailZone.Overview -> "{Select} Read more      {Down} Actions      {Back} Back"
                         zone == DetailZone.Episodes -> when (cards.getOrNull(episodeIndex)) {
                             null -> "{Up} Seasons      {Back} Back"
@@ -941,6 +954,12 @@ private fun DetailHero(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (actions.isEmpty()) {
+                        item {
+                            Text("Loading…", color = TvColors.SecondaryText,
+                                style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 14.dp))
+                        }
+                    }
                     itemsIndexed(actions) { index, action ->
                         val focused = zone == DetailZone.Actions && actionIndex == index
                         Box {

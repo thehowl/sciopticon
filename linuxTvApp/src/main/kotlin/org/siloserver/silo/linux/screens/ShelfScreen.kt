@@ -82,6 +82,7 @@ import org.siloserver.silo.overlays.OverlayDataExtractor
 import org.siloserver.silo.repository.searchPeopleResult
 import org.siloserver.silo.viewmodel.CollectionsViewModel
 import org.siloserver.silo.viewmodel.HomeDismissal
+import org.siloserver.silo.viewmodel.detailSeed
 import org.siloserver.silo.viewmodel.SectionBrowseArgs
 import org.siloserver.silo.viewmodel.SectionBrowseViewModel
 import org.siloserver.silo.viewmodel.progressDismissalKey
@@ -98,8 +99,8 @@ internal fun SiloAppState.openCard(item: BrowseItem, libraryId: Int?, play: Bool
     when {
         set != null -> navigate(Shelf.BoxSet(set.id, set.title, set.libraryId))
         play -> openPlayer(item.contentId, libraryId, titleHint = item.title, series = item.type == "series")
-        episode != null -> openSeries(episode, libraryId, item.seriesTitle)
-        else -> openDetail(item.contentId, libraryId, item.title, item.type)
+        episode != null -> openSeries(episode, libraryId, item.seriesTitle, detailSeed(item, episode.seriesId))
+        else -> openDetail(item.contentId, libraryId, item.title, item.type, detailSeed(item, item.contentId))
     }
 }
 

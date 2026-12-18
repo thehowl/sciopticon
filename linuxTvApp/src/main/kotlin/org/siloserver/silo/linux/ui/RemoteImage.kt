@@ -110,6 +110,7 @@ fun RemoteImage(
     placeholderTint: Color = TvColors.SurfaceElevated,
     fallbackLabel: String? = null,
     thumbhash: String? = null,
+    previewUrl: String? = null,
     fallback: (@Composable () -> Unit)? = null,
 ) {
     val cleaned = url?.trim()?.takeIf { it.isNotEmpty() }
@@ -128,7 +129,7 @@ fun RemoteImage(
         contentAlignment = Alignment.Center,
     ) {
         val hash = thumbhash?.takeIf { bitmap == null && cleaned != null && it.length in 8..128 }
-        val image = bitmap ?: hash?.let {
+        val image = bitmap ?: previewUrl?.let(ImageCache::cached) ?: hash?.let {
             key(it) {
                 produceState(initialValue = ThumbHash.cached(it)) {
                     if (value == null) value = ThumbHash.load(it)

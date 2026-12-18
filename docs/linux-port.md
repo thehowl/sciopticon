@@ -270,6 +270,11 @@ Added desktop platform actuals/sources:
     partially watched repeats of titles already marked watched. A shaded
     portion of Resume shows how much of the selected episode, movie or
     audiobook has played. Without a known duration the time stands alone.
+  - When opening a title, the detail page can show the selected card’s title,
+    description and artwork while the server responds. An episode opening
+    its series supplies only series information. Artwork can stay visible
+    while the full image loads. Series seasons and episodes start loading
+    alongside the detail request. Actions wait for the full details.
   - Title options cover similar recommendations, watched changes for an
     entire season or series, and manual collection membership. The
     collection picker also opens from a movie or series card. It keeps

@@ -97,9 +97,9 @@ private fun AudioPart.chapterName(ms: Long): String {
 }
 
 @Composable
-internal fun BookCover(url: String?, modifier: Modifier = Modifier, size: Dp = 312.dp) {
+internal fun BookCover(url: String?, modifier: Modifier = Modifier, size: Dp = 312.dp, previewUrl: String? = null) {
     val cover = modifier.size(size).clip(TvCardShape).border(1.dp, Color.White.copy(.14f), TvCardShape)
-    RemoteImage(url, cover, contentScale = ContentScale.Fit) {
+    RemoteImage(url, cover, contentScale = ContentScale.Fit, previewUrl = previewUrl) {
         Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF375F64), Color(0xFF132126)))),
             contentAlignment = Alignment.Center) {
             MediaIcon(MediaGlyph.Headphones, Color(0xFFBCDAD6), Modifier.size(size * .37f), fill = 0f)

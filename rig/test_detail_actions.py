@@ -34,12 +34,20 @@ class Actions(SlowLink):
     def do_GET(self):
         link = self.server
         path = urlsplit(self.path).path
+        if path.endswith("/catalog") and "library_id" in parse_qs(urlsplit(self.path).query):
+            data = api(link.origin, self.path.split("/api/v2/", 1)[1], headers=link.headers)
+            for card in data["items"]:
+                card["overview"] = link.overview
+            return self.reply(data)
         if path.endswith("/watch/" + link.movie) and link.hold_versions:
             link.loading.set()
             assert link.hold_versions.wait(8)
         if path.endswith("/capabilities/trailers"):
             return self.reply(dict(state="available", allowed=link.allowed, supported_types=["movie"]))
         if path.endswith("/catalog/items/" + link.movie):
+            if link.hold_detail:
+                link.loading.set()
+                assert link.hold_detail.wait(8)
             item = dict(link.item, overview=link.overview)
             item.pop("user_state", None)
             existing = dict(site="YouTube", kind="trailer", name="Original trailer", site_key="Abcdef12345")
@@ -83,7 +91,8 @@ def exercise(root, link):
                    if lib["type"] == "movies")
     link.item = api(link.origin, "catalog/items/" + link.movie, headers=headers)
     link.requests, link.polls = [], []
-    link.hold_versions = None
+    link.hold_versions = link.hold_detail = None
+    link.headers = headers
     link.queued = link.allowed = False
     link.overview = "A short film about a cinema."
     login(root / "app", f"http://127.0.0.1:{link.server_port}", password)
@@ -109,9 +118,22 @@ def exercise(root, link):
     actions("Back")
     wait_log("back:Shell", after=mark)
     wait_screen(.65)
+    link.loading, link.hold_detail = threading.Event(), threading.Event()
     mark = len(read_log())
     actions("Select")
+    try:
+        assert link.loading.wait(4)
+        wait_screen(.35)
+        rig.shot("card-preview")
+        drive.tap("Y", .3)
+        drive.tap("X", .3)
+        actions("Select")
+        assert not any(event in read_log()[mark:] for event in ("navigate:Player", "title-options:", "detail-actions:"))
+    finally:
+        link.hold_detail.set()
     wait_log("detail-actions:", after=mark)
+    link.hold_detail = None
+    print("PASS title actions wait for detail, even with a long overview on the card")
     wait_screen(.45)
     actions("Up")
     rig.shot("highlight")
