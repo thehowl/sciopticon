@@ -231,7 +231,7 @@ private fun PlayerAttempt(
     var positionMs by remember { mutableStateOf(0L) }
     // A paused decoder can land on an adjacent keyframe. Keep the requested
     // time for the HUD and the next tap until the decoder starts moving again.
-    var pausedSeek by remember { mutableStateOf(false) }
+    var pausedSeek by remember { mutableStateOf(startPaused && route.party == null) }
     fun subtitleDelayMs() = subtitleDelay.value ?: appState.viewing.subtitleDelayMs
     var subtitleOrigin by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf(0L) }
@@ -375,27 +375,6 @@ private fun PlayerAttempt(
 
     var resumeAfterMenu by remember { mutableStateOf(false) }
 
-    fun seekBy(deltaMs: Long) {
-        val active = activeSession ?: return
-        showControls()
-        if (binding != null) {
-            val origin = binding.relativeSeekOrigin(positionMs / 1000.0)
-            val target = (origin + deltaMs / 1000.0).coerceIn(0.0, durationMs / 1000.0)
-            appState.trace("party-seek:${binding.requestSeek(target)}")
-            return
-        }
-        val audio = active.audio
-        if (audio != null) {
-            val global = (audio.offsetMs + positionMs + deltaMs).coerceIn(0, audio.durationMs)
-            if (audio.timeline.trackIndexAt(global / 1000.0) != audio.track.index) {
-                restart(route.copy(fileId = null, startPosition = global / 1000.0), !isPlaying && !resumeAfterMenu)
-                return
-            }
-        }
-        positionMs = seekSource(positionMs + deltaMs)
-        sendSample()
-    }
-
     var options by remember { mutableStateOf(false) }
     var firstPanel by remember { mutableStateOf(PlaybackPanel.Playback) }
     var changing by remember { mutableStateOf(false) }
@@ -423,10 +402,11 @@ private fun PlayerAttempt(
         refresh: Boolean = false,
         adjustment: BufferingQualityReplan? = null,
         roomOffer: Boolean = false,
+        seekMs: Long? = null,
     ) {
         if (changing || stopped) return
         val pick = session.request.qualityPreference != quality && adjustment == null
-        if (!refresh && failure == null && adjustment == null && !pick && tracks == session.plan.selectedTracks) {
+        if (seekMs == null && !refresh && failure == null && adjustment == null && !pick && tracks == session.plan.selectedTracks) {
             closeOptions()
             return
         }
@@ -434,8 +414,8 @@ private fun PlayerAttempt(
         options = false
         changing = true
         scope.launch {
-            val result = session.replan(appState, positionMs / 1000.0, quality, tracks, failure, adjustment,
-                buffering.throughput(), roomOffer)
+            val result = session.replan(appState, (seekMs ?: positionMs) / 1000.0, quality, tracks, failure, adjustment,
+                buffering.throughput(), roomOffer, reanchor = seekMs != null)
             if (stopped) return@launch
             when (result) {
                 is DesktopPlaybackResult.Ended -> serverEnded(result)
@@ -446,7 +426,10 @@ private fun PlayerAttempt(
                 }
                 is DesktopPlaybackResult.Failed -> {
                     changing = false
-                    if (adjustment != null || roomOffer) {
+                    if (seekMs != null) {
+                        notice = "Couldn't seek there. Keeping the current stream."
+                        closeOptions()
+                    } else if (adjustment != null || roomOffer) {
                         if (roomOffer) appState.trace("party-quality:kept")
                         if (adjustment != null) recovery.onReplanFailed()
                         notice = "Couldn't change quality. Keeping the current stream."
@@ -454,6 +437,37 @@ private fun PlayerAttempt(
                 }
             }
         }
+    }
+
+    fun seekBy(deltaMs: Long) {
+        val active = activeSession ?: return
+        showControls()
+        if (binding != null) {
+            val origin = binding.relativeSeekOrigin(positionMs / 1000.0)
+            val target = (origin + deltaMs / 1000.0).coerceIn(0.0, durationMs / 1000.0)
+            appState.trace("party-seek:${binding.requestSeek(target)}")
+            return
+        }
+        val audio = active.audio
+        if (audio != null) {
+            val global = (audio.offsetMs + positionMs + deltaMs).coerceIn(0, audio.durationMs)
+            if (audio.timeline.trackIndexAt(global / 1000.0) != audio.track.index) {
+                restart(route.copy(fileId = null, startPosition = global / 1000.0), !isPlaying && !resumeAfterMenu)
+                return
+            }
+        }
+        val target = (positionMs + deltaMs).coerceIn(0L, durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE)
+        if (active.needsNewPlaylist(target / 1000.0, engine)) {
+            if (!active.canReanchor) {
+                closeOptions()
+                notice = "This server can't seek outside the current stream."
+                return
+            }
+            replacePlan(active, active.request.qualityPreference, active.plan.selectedTracks, seekMs = target)
+            return
+        }
+        positionMs = seekSource(target)
+        sendSample()
     }
 
     LaunchedEffect(activeSession?.sessionId, loading, stopped) {

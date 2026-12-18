@@ -42,6 +42,8 @@ import org.siloserver.silo.model.navigation.tvMediaModeForLibraryType
 import org.siloserver.silo.model.playback.QUALITY_CHANGE_V3_OPERATION
 import org.siloserver.silo.model.playback.QUALITY_ORIGINAL_V3
 import org.siloserver.silo.model.playback.PlaybackTrackIdentityV3
+import org.siloserver.silo.model.playback.SEEK_REANCHOR_V3_FEATURE
+import org.siloserver.silo.model.playback.SEEK_REANCHOR_V3_OPERATION
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
 import org.siloserver.silo.model.playback.TRACK_CHANGE_V3_OPERATION
 import org.siloserver.silo.model.playback.PlaybackV3Validation
@@ -82,12 +84,49 @@ data class DesktopPlaybackSession(
     val plan: PlaybackPlanV3,
     val request: PlaybackStartRequestV3,
     val attemptedKeys: List<String>,
+    val canReanchor: Boolean,
+    val planAttemptId: String = UUID.randomUUID().toString(),
 ) {
     val timeline get() = plan.timeline
     val durationSeconds get() = plan.source.durationSeconds ?: version.duration.takeIf { it > 0.0 }
     val delivery get() = plan.delivery
     val container get() = plan.stream.container ?: version.container
     val hls get() = plan.stream.protocol == PlaybackStreamProtocol.HLS
+
+    // Bounds are in source time. An open-ended, growing playlist cannot
+    // promise that a segment near the end of the movie exists yet.
+    fun needsNewPlaylist(target: Double, engine: VideoEngine?): Boolean {
+        if (!hls || audio != null) return false
+        val start = timeline.seekWindowStartSeconds
+        val end = timeline.seekWindowEndSeconds
+        if (timeline.seekRestoration != "player_position" && timeline.seekRestoration != "source_position") return true
+        if (target < timeline.timelineOffsetSeconds || (start != null && target < start) || (end != null && target > end)) return true
+        if (timeline.canSeekAnywhere || (start != null && end != null)) return false
+        return engine == null || !engine.seekable() || target >= timeline.timelineOffsetSeconds + engine.lengthMs() / 1000.0
+    }
+
+    // A reanchor can rotate signed URLs and move the time origin. It cannot
+    // silently change the file, the selected streams or the server's recipe.
+    internal fun acceptsSeek(candidate: PlaybackPlanV3): Boolean {
+        val requested = plan.requestedMediaFileId ?: request.fileId
+        val nextRequested = candidate.requestedMediaFileId ?: requested
+        return (candidate.sessionId == null || candidate.sessionId == sessionId) &&
+            candidate.planId == plan.planId && candidate.planAttemptKey == plan.planAttemptKey &&
+            nextRequested == requested &&
+            (candidate.effectiveMediaFileId ?: nextRequested) == (plan.effectiveMediaFileId ?: requested) &&
+            candidate.selectedTracks == plan.selectedTracks && candidate.delivery == plan.delivery &&
+            candidate.stream.protocol == plan.stream.protocol && candidate.stream.mimeType == plan.stream.mimeType &&
+            candidate.stream.headerRefresh == plan.stream.headerRefresh &&
+            candidate.effectiveRecipe == plan.effectiveRecipe && candidate.claims == plan.claims &&
+            candidate.subtitle.mode == plan.subtitle.mode && candidate.subtitle.trackId == plan.subtitle.trackId &&
+            candidate.subtitle.artifact?.mimeType == plan.subtitle.artifact?.mimeType &&
+            candidate.subtitle.artifact?.format == plan.subtitle.artifact?.format &&
+            candidate.subtitle.hlsRendition == plan.subtitle.hlsRendition &&
+            candidate.subtitleFidelityPolicy == plan.subtitleFidelityPolicy &&
+            candidate.transformations.toSet() == plan.transformations.toSet() &&
+            candidate.appliedQuirks.toSet() == plan.appliedQuirks.toSet() &&
+            candidate.runtimeCorrections.toSet() == plan.runtimeCorrections.toSet()
+    }
 }
 
 sealed interface DesktopPlaybackResult {
@@ -388,6 +427,7 @@ suspend fun startDesktopPlayback(
         plan = plan,
         request = request,
         attemptedKeys = emptyList(),
+        canReanchor = SEEK_REANCHOR_V3_FEATURE in decision.serverFeatures,
     )
     val started = session.resolvePlan(appState, validation, resolutionStart)
     if (started !is DesktopPlaybackResult.Ready) {
@@ -483,16 +523,22 @@ suspend fun DesktopPlaybackSession.replan(
     buffering: BufferingQualityReplan? = null,
     throughputKbps: Int? = null,
     roomOffer: Boolean = false,
+    reanchor: Boolean = false,
 ): DesktopPlaybackResult {
     if (failure != null && (attemptedKeys.size >= 2 || plan.planAttemptKey in attemptedKeys)) {
         return DesktopPlaybackResult.Failed("No compatible playback plan was found.")
     }
     val operation = when {
+        reanchor -> SEEK_REANCHOR_V3_OPERATION
         failure != null -> null
         buffering != null || quality != request.qualityPreference -> QUALITY_CHANGE_V3_OPERATION
         else -> TRACK_CHANGE_V3_OPERATION
     }
-    val keys = if (failure == null) emptyList() else attemptedKeys + plan.planAttemptKey
+    val keys = when {
+        reanchor -> attemptedKeys
+        failure != null -> attemptedKeys + plan.planAttemptKey
+        else -> emptyList()
+    }
     // A rung carries its advertised bitrate. Auto restores the device's cap;
     // track changes and retries keep the pair that produced the current plan.
     val cap = when {
@@ -511,7 +557,7 @@ suspend fun DesktopPlaybackSession.replan(
         playbackAttemptId = request.playbackAttemptId,
         replanRequestId = UUID.randomUUID().toString(),
         failedPlanId = plan.planId,
-        planAttemptId = UUID.randomUUID().toString(),
+        planAttemptId = planAttemptId,
         planAttemptKey = plan.planAttemptKey,
         attemptedPlanKeys = keys,
         attemptCount = keys.size.coerceAtLeast(1),
@@ -541,7 +587,11 @@ suspend fun DesktopPlaybackSession.replan(
         is PlaybackV3Validation.ReplanRequired -> validated.plan
         else -> return validated.failure()
     }
+    if (reanchor && (decision.sessionId?.let { it != sessionId } == true || !acceptsSeek(replacement))) {
+        return DesktopPlaybackResult.Failed("The server changed the playback plan while seeking.")
+    }
     val next = copy(plan = replacement, attemptedKeys = keys,
+        planAttemptId = if (reanchor) planAttemptId else UUID.randomUUID().toString(),
         request = request.copy(qualityPreference = quality, bandwidthCapKbps = cap, bandwidthEstimateKbps = estimate))
     return next.resolvePlan(app, validated, position)
 }

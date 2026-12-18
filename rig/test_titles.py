@@ -187,6 +187,27 @@ def exercise(root, base, password, headers, movie, series):
                      "-colorspace", "Gray", "-threshold", "75%", "-format", "%[fx:mean]", "info:"])
     assert float(white.stdout) > .001, "External subtitle wasn't visible after resuming HLS"
     print("PASS external captions visible after resuming on the HLS timeline")
+
+    # This stream starts around 10s. Seek back before the first HLS segment.
+    drive.tap("X", .5)
+    wait_log("video-state:PAUSED", after=mark)
+    at = int(re.findall(r"player-pause:position_ms=(\d+)", read_log()[mark:])[-1])
+    before = len(read_log())
+    drive.tap("LB", .5)
+    wait_log("operation=seek_reanchor", 8, after=before)
+    changed = wait_log("player-started:session=", 22, after=before)[before:]
+    original = re.search("player-started:session=([^:]+)", log)[1]
+    assert "player-started:session=" + original in changed
+    assert "selected-tracks:audio=1:subtitle=0" in changed
+    target = max(0, at - 10000)
+    assert abs(int(re.search(r":start_ms=(\d+)", changed)[1]) - target) < 400, (target, at)
+    paused = wait_log("video-state:PAUSED", 12, after=before)[before:]
+    displayed = int(re.search(r"video-state:PAUSED:position_ms=(\d+)", paused)[1])
+    assert abs(displayed - target) < 400, (target, displayed)
+    wait_screen(.4)
+    assert "video-state:PLAYING" not in read_log()[before:]
+    rig.shot("back-before-window")
+    print("PASS paused seek before the HLS window preserves the file, tracks and session")
     stop_version(mark)
 
     actions("Back")

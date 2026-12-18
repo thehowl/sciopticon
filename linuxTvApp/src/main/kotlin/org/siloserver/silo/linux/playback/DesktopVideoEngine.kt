@@ -43,6 +43,7 @@ interface VideoEngine : AutoCloseable {
     fun state(): State
     fun timeMs(): Long
     fun lengthMs(): Long
+    fun seekable(): Boolean
     fun seekTo(ms: Long)
     fun pause()
     fun resume()
@@ -252,6 +253,7 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
     }
 
     override fun lengthMs(): Long = runCatching { player.status().length() }.getOrDefault(0L).coerceAtLeast(0L)
+    override fun seekable() = player.status().isSeekable
 
     override fun seekTo(ms: Long) {
         initialTimeMs = 0L

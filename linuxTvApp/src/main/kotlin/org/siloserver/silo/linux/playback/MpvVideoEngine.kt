@@ -156,7 +156,7 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
                     socket.connect(UnixDomainSocketAddress.of(endpoint))
                     channel = socket
                     val keys = mutableListOf("hwdec-current", "video-out-params/w", "track-list", "aid", "sid",
-                        "pause", "paused-for-cache", "time-pos", "duration", "audio-delay", "sub-delay")
+                        "pause", "paused-for-cache", "time-pos", "duration", "seekable", "audio-delay", "sub-delay")
                     if (!audioOnly) keys.addAll(listOf("video-out-params/h", "container-fps", "video-format",
                         "audio-codec-name", "frame-drop-count", "decoder-frame-drop-count"))
                     if (trace) keys.addAll(listOf("speed", "volume"))
@@ -226,6 +226,7 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
     override fun seekTo(ms: Long) { command("seek", ms / 1000.0, "absolute+exact") }
     override fun timeMs() = value("time-pos")?.toDoubleOrNull()?.let { (it * 1000).toLong() } ?: -1L
     override fun lengthMs() = value("duration")?.toDoubleOrNull()?.let { (it * 1000).toLong() } ?: 0L
+    override fun seekable() = value("seekable") == "true"
 
     private fun tracks(type: String) = properties["track-list"]?.jsonArray.orEmpty().mapNotNull { item ->
         val track = item.jsonObject
