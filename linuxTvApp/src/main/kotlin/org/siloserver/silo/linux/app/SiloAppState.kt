@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -15,6 +16,7 @@ import kotlinx.serialization.json.Json
 import org.siloserver.silo.catalog.filter.CatalogFacet
 import org.siloserver.silo.catalog.filter.CatalogFilterState
 import org.koin.core.Koin
+import org.siloserver.silo.common.i18n.SharedPlural
 import org.siloserver.silo.common.i18n.SharedString
 import org.siloserver.silo.common.i18n.UiText
 import org.siloserver.silo.domain.MediaActionsCoordinator
@@ -50,6 +52,7 @@ import org.siloserver.silo.watchtogether.WatchPartyPlaybackContext
 import org.siloserver.silo.repository.CONTRACT_PROVEN_BY_V2_RESPONSE
 import org.siloserver.silo.repository.CalendarRepository
 import org.siloserver.silo.repository.CatalogRepository
+import org.siloserver.silo.repository.BOX_SET_SEARCH_GRACE_MILLIS
 import org.siloserver.silo.repository.CollectionRepository
 import org.siloserver.silo.repository.DeviceLoginRepository
 import org.siloserver.silo.repository.PersonalDataRepository
@@ -103,7 +106,9 @@ sealed interface AppRoute {
             val source = if (personal) "user_collection" else "library_collection"
             var filter = LibraryFilter()
         }
-        class BoxSet(val id: String, title: String, val library: String) : Shelf(title, library.toIntOrNull())
+        class BoxSet(val id: String, title: String, val library: String) : Shelf(title, library.toIntOrNull()) {
+            var playFocused by mutableStateOf(true)
+        }
         class Person(val id: Long, name: String) : Shelf(name, null) {
             var mediaType by mutableStateOf<String?>(null)
             var works: Set<String>? = null
@@ -223,14 +228,22 @@ fun UiText.toDisplayString(): String = when (this) {
         SharedString.OverlayCancelled -> "Cancelled"
         SharedString.OverlayUpcoming -> "Upcoming"
         SharedString.OverlayCertifiedFresh -> "Certified fresh"
+        SharedString.BoxSetYears -> args.joinToString("–") { (it as UiText).toDisplayString() }
+        SharedString.BoxSetContinue -> "Continue ${args.first()}"
+        SharedString.BoxSetPlay -> "Play ${args.first()}"
         SharedString.HomeEditorLoadFailed -> "Couldn't load the Home layout."
         SharedString.HomeEditorSaveFailed -> "Couldn't save the Home layout. Check the rows and try again."
         SharedString.RecommendationsLoadFailed -> "Couldn't load recommendations. Check your connection."
         else -> key.name.replace(Regex("([a-z])([A-Z])"), "$1 $2")
     }
     is UiText.Res -> args.joinToString(" ") { it.toString() }
-    is UiText.Plural -> if (key == org.siloserver.silo.common.i18n.SharedPlural.PersonYearsOld) "Age $count"
-        else key.name.replace(Regex("([a-z])([A-Z])"), "$1 $2")
+    is UiText.Plural -> when (key) {
+        SharedPlural.PersonYearsOld -> "Age $count"
+        SharedPlural.BoxSetFilms -> if (count == 1) "1 film" else "$count films"
+        SharedPlural.BoxSetWatchedCard -> "${(args.first() as UiText).toDisplayString()} / $count watched"
+        SharedPlural.BoxSetWatchedFact -> "${(args.first() as UiText).toDisplayString()} of $count watched"
+        else -> key.name.replace(Regex("([a-z])([A-Z])"), "$1 $2")
+    }
     is UiText.Number -> value.toInt().toString()
     is UiText.GroupedCount -> value.toString()
     is UiText.CalendarDate -> java.time.LocalDate.of(year, month, day)
@@ -718,11 +731,15 @@ class SiloAppState(
         searchLoading = true
         searchError = null
         scope.launch {
+            val sets = if (!more && (kind == SearchKind.All || kind == SearchKind.Movies) && libraries.any { it.boxSetsEnabled }) {
+                async { catalogRepository.searchBoxSets(query).map { it.toSearchCard() } }
+            } else null
             val result = catalogRepository.browse(query = query, mediaType = kind.mediaType, limit = 60, continuation = searchCursor)
-            if (generation != searchGeneration) return@launch
-            val boxSets = if (!more && (kind == SearchKind.All || kind == SearchKind.Movies) && libraries.any { it.boxSetsEnabled }) {
-                catalogRepository.searchBoxSets(query).map { it.toSearchCard() }
+            // Give the optional box sets the same grace period as TV after titles arrive.
+            val boxSets = if (sets != null && generation == searchGeneration && result is ApiResult.Success) {
+                withTimeoutOrNull(BOX_SET_SEARCH_GRACE_MILLIS) { sets.await() }.orEmpty()
             } else emptyList()
+            sets?.cancel()
             if (generation != searchGeneration) return@launch
             searchLoading = false
             when (result) {
@@ -731,8 +748,9 @@ class SiloAppState(
                     val visible = result.data.items.filterNot {
                         isEbookLikeLibraryType(it.type) || (!viewing.showAudio && it.type == "audiobook")
                     }
-                    searchItems = (searchItems + visible + boxSets).distinctBy { it.contentId }
-                    searchTotal = if (searchCursor == null) searchItems.size else maxOf(searchItems.size, result.data.total)
+                    searchItems = (searchItems + boxSets + visible).distinctBy { it.contentId }
+                    searchTotal = if (searchCursor == null) searchItems.size else
+                        maxOf(searchItems.size, result.data.total + searchItems.count { it.boxSet != null })
                     searchIndex = searchIndex.coerceAtMost((searchItems.size - 1).coerceAtLeast(0))
                     trace("search-results:" + searchItems.size + ":total=" + searchTotal)
                     if (visible.isEmpty() && searchCursor != null) runSearch(more = true)

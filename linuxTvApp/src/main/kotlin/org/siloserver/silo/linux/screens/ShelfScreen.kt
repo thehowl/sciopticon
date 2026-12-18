@@ -41,18 +41,25 @@ import org.siloserver.silo.linux.playback.EpisodeLocation
 import org.siloserver.silo.linux.ui.EmptyView
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.MediaGlyph
+import org.siloserver.silo.linux.ui.MediaIcon
 import org.siloserver.silo.linux.ui.PosterCard
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.RemoteImage
+import org.siloserver.silo.linux.ui.TvActionButton
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.catalog.BrowseItem
+import org.siloserver.silo.model.catalog.CatalogBoxSet
 import org.siloserver.silo.model.catalog.CatalogQueryGroup
 import org.siloserver.silo.model.catalog.CatalogQueryRule
 import org.siloserver.silo.model.catalog.CatalogResponse
 import org.siloserver.silo.model.catalog.Person
 import org.siloserver.silo.model.catalog.boxSetCard
+import org.siloserver.silo.model.catalog.boxSetNextMovie
+import org.siloserver.silo.model.catalog.boxSetResumePosition
+import org.siloserver.silo.model.catalog.heroFacts
+import org.siloserver.silo.model.catalog.playLabel
 import org.siloserver.silo.model.catalog.personInitials
 import org.siloserver.silo.model.catalog.personMetadataBadges
 import org.siloserver.silo.model.catalog.personWorksFiltersForTv
@@ -95,7 +102,7 @@ internal fun posterColumns() = when (LocalCards.current.posterSize) {
 internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     val columns = posterColumns()
     var items by remember { mutableStateOf(emptyList<BrowseItem>()) }
-    var description by remember { mutableStateOf<String?>(null) }
+    var boxSet by remember { mutableStateOf<CatalogBoxSet?>(null) }
     var person by remember { mutableStateOf<Person?>(null) }
     var options by remember { mutableStateOf(false) }
     val mediaType = (page as? Shelf.Person)?.mediaType
@@ -132,9 +139,12 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                 }
                 app.catalogRepository.getPersonItems(page.id, mediaType, continuation = cursor, limit = 60)
             }
-            is Shelf.BoxSet -> app.catalogRepository.getBoxSet(page.id, page.library).map {
-                description = it.boxSet.overview
-                CatalogResponse(items = it.items, total = it.items.size)
+            is Shelf.BoxSet -> {
+                app.awaitPlaybackStop()
+                app.catalogRepository.getBoxSet(page.id, page.library).map {
+                    boxSet = it.boxSet
+                    CatalogResponse(items = it.items, total = it.items.size)
+                }
             }
         }
         loading = false
@@ -163,8 +173,15 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
         }
         return
     }
+    val next = if (page is Shelf.BoxSet) boxSetNextMovie(items) else null
+    val onPlay = page is Shelf.BoxSet && page.playFocused && next != null
+    fun playNext() {
+        next ?: return
+        app.openPlayer(next.contentId, library, startPosition = next.boxSetResumePosition() ?: 0.0, titleHint = next.title)
+    }
     fun select(i: Int, play: Boolean = false) {
         val item = items.getOrNull(i) ?: return
+        if (page is Shelf.BoxSet) page.playFocused = false
         page.focus = i
         app.openCard(item, library, play)
     }
@@ -181,11 +198,16 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                 attempt++
             }
             action == TvAction.Options && page is Shelf.Person && !loading -> options = true
+            onPlay && page is Shelf.BoxSet -> when (action) {
+                TvAction.Select, TvAction.PlayPause -> playNext()
+                TvAction.Down -> page.playFocused = false
+                else -> Unit
+            }
             items.isNotEmpty() -> when (action) {
                 TvAction.Select, TvAction.PlayPause -> select(index, action == TvAction.PlayPause)
                 TvAction.Left -> if (index % columns > 0) page.focus = index - 1
                 TvAction.Right -> if (index % columns < columns - 1 && index < items.lastIndex) page.focus = index + 1
-                TvAction.Up -> if (index >= columns) page.focus = index - columns
+                TvAction.Up -> if (index >= columns) page.focus = index - columns else if (page is Shelf.BoxSet) page.playFocused = true
                 TvAction.Down -> if (index / columns < items.lastIndex / columns) page.focus = (index + columns).coerceAtMost(items.lastIndex)
                 else -> Unit
             }
@@ -195,9 +217,17 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
         if (page is Shelf.Person) PersonHeader(page, person)
         else Text(page.title, color = TvColors.OnSurface, modifier = Modifier.padding(horizontal = 54.dp),
             style = MaterialTheme.typography.displaySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        description?.takeIf { it.isNotBlank() }?.let {
-            Text(it, color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp),
-                maxLines = 3, overflow = TextOverflow.Ellipsis)
+        boxSet?.let { set ->
+            Column(Modifier.padding(horizontal = 54.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(set.heroFacts().joinToString("    ·    ") { it.toDisplayString() }, color = TvColors.SecondaryText)
+                set.overview?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, color = TvColors.SecondaryText, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+                if (next != null) {
+                    TvActionButton(set.playLabel(next).toDisplayString(), onPlay, primary = true,
+                        icon = { MediaIcon(MediaGlyph.Play, it, Modifier.size(22.dp)) }, onClick = ::playNext)
+                }
+            }
         }
         if (page !is Shelf.Collection || items.isNotEmpty()) error?.let {
             PromptText("$it   ·   {Options} Retry", color = TvColors.Error, modifier = Modifier.padding(horizontal = 54.dp))
@@ -218,7 +248,7 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                 }
                 PromptText(hint, color = TvColors.SecondaryText)
             }
-            else -> CatalogGrid(items, index, true) { select(it) }
+            else -> CatalogGrid(items, index, !onPlay) { select(it) }
         }
     }
 }

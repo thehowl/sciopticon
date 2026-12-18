@@ -87,6 +87,9 @@ import org.siloserver.silo.linux.ui.TvPillButton
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.CatalogResponse
 import org.siloserver.silo.model.catalog.EpisodeLabel
+import org.siloserver.silo.model.catalog.boxSetCard
+import org.siloserver.silo.model.catalog.cardCaption
+import org.siloserver.silo.model.catalog.watchedFraction
 import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.section.SectionItem
@@ -1443,6 +1446,7 @@ internal fun BrowseItem.artwork(): String? {
 }
 
 internal fun BrowseItem.progressFraction(): Float? {
+    boxSetCard?.let { return it.watchedFraction }
     val position = positionSeconds ?: return null
     val duration = durationSeconds ?: return null
     if (duration <= 0.0) return null
@@ -1450,6 +1454,7 @@ internal fun BrowseItem.progressFraction(): Float? {
 }
 
 internal fun BrowseItem.caption(): String? = buildList {
+    boxSetCard?.let { return "Box set · ${it.cardCaption().toDisplayString()}" }
     if (year > 0 && EpisodeLabel.englishAirDate(episodeLabels, airDate) == null) add(year.toString())
     val season = seasonNumber
     val episode = episodeNumber
