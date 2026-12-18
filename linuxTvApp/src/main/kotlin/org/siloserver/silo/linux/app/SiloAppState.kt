@@ -38,6 +38,7 @@ import org.siloserver.silo.model.server.AccountEntry
 import org.siloserver.silo.model.server.ServerEntry
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.api.PersonalDataApi
+import org.siloserver.silo.network.api.ProfileApi
 import org.siloserver.silo.network.apiv2.PlaybackV2Api
 import org.siloserver.silo.repository.NotificationsRepository
 import org.siloserver.silo.network.ServerRegistry
@@ -208,6 +209,8 @@ fun UiText.toDisplayString(): String = when (this) {
         SharedString.WatchPartyErrorLoadSuggestions -> "Couldn't load suggestions."
         SharedString.WatchPartyErrorSearch -> "Search failed."
         SharedString.HomeSignedOut -> "You are signed out."
+        SharedString.PinWrong, SharedString.PinIncorrect -> "Incorrect PIN. Try again."
+        SharedString.PinNetworkError -> "Couldn't verify the PIN. Check your connection."
         SharedString.HomeLoadFailed -> "Couldn't load Home."
         SharedString.ExtraTrailer -> "Trailer"
         SharedString.ExtraTeaser -> "Teaser"
@@ -285,6 +288,7 @@ class SiloAppState(
     val deviceLogin: DeviceLoginRepository = koin.get()
     val collectionRepository: CollectionRepository = koin.get()
     val profileRepository: ProfileRepository = koin.get()
+    internal val profileApi: ProfileApi = koin.get()
     val catalogRepository: CatalogRepository = koin.get()
     val calendarRepository: CalendarRepository = koin.get()
     val personalDataRepository: PersonalDataRepository = koin.get()

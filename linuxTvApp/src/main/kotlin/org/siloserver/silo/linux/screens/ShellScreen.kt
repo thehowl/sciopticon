@@ -49,7 +49,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -299,20 +298,8 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (!activeProfile?.avatarUrl.isNullOrBlank()) {
-                            RemoteImage(
-                                url = activeProfile.avatarUrl,
-                                modifier = Modifier.fillMaxSize().clip(CircleShape),
-                                contentScale = ContentScale.Crop,
-                            )
-                        } else {
-                            Text(
-                                text = activeProfile?.name?.take(1)?.uppercase() ?: "?",
-                                color = TvColors.OnSurface,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 17.sp,
-                            )
-                        }
+                        ProfilePicture(appState, activeProfile?.name.orEmpty(), activeProfile?.avatar,
+                            activeProfile?.avatarUrl, 17.sp, Modifier.fillMaxSize().padding(3.dp))
                     }
                 } else {
                     val focused = topFocused && topIndex == index

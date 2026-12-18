@@ -1,15 +1,20 @@
 package org.siloserver.silo.linux.screens
 
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
@@ -97,12 +102,12 @@ internal fun ManageProfiles(app: SiloAppState) {
             val atLimit = current.maxProfiles?.let { current.profiles.size >= it } == true
             val options = buildList {
                 if (!atLimit) add(TvOption("Add profile") { open(null) })
-                current.profiles.filterNot { it.id == session.manager?.profileId }.forEach { profile ->
-                    add(TvOption("Edit    ${profile.name}") { open(profile) })
+                current.profiles.forEach { profile ->
+                    add(TvOption("Edit ${profile.name}" + if (profile.isPrimary) "    ·    Primary" else "") { open(profile) })
                 }
                 add(TvOption("Done") { app.back() })
             }
-            val hint = if (atLimit) "Profile limit reached. Choose a profile to edit." else "Manage the other profiles in your household."
+            val hint = if (atLimit) "Profile limit reached. Choose a profile to edit." else "Manage the profiles in your household."
             TvOptionList("Manage profiles", options, { app.back() }, hint, error)
         }
     }
@@ -128,6 +133,9 @@ private fun ProfileForm(
     val original = remember { profile?.let(ProfileAccessLimits::of) }
     var limits by remember { mutableStateOf(original ?: ProfileAccessLimits()) }
     var name by remember { mutableStateOf(profile?.name.orEmpty()) }
+    var avatar by remember { mutableStateOf(profile?.avatar) }
+    var picking by remember { mutableStateOf(false) }
+    val focus = remember { mutableIntStateOf(0) }
     var pin by remember { mutableStateOf<String?>(null) }
     var libraries by remember { mutableStateOf<AssignableLibraries>(AssignableLibraries.Loading) }
     var attempt by remember { mutableStateOf(0) }
@@ -154,8 +162,10 @@ private fun ProfileForm(
             val result = when {
                 delete -> repo.deleteProfile(requireNotNull(profile).id)
                 profile == null -> repo.createProfile(
-                    CreateProfileRequest(name.trim(), pin = pin).withAccessLimits(limits, household.requestsAllowedSupported))
-                else -> repo.updateProfile(profile.id, UpdateProfileRequest(name = name.trim(), pin = pin)
+                    CreateProfileRequest(name.trim(), avatar = avatar?.ifEmpty { null }, pin = pin)
+                        .withAccessLimits(limits, household.requestsAllowedSupported))
+                else -> repo.updateProfile(profile.id, UpdateProfileRequest(name = name.trim(), pin = pin,
+                    avatar = avatar.takeUnless { it == profile.avatar })
                     .withAccessLimits(limits, requireNotNull(original), libraries.ids, household.requestsAllowedSupported))
             }
             busy = false
@@ -170,6 +180,13 @@ private fun ProfileForm(
             }
         }
     }
+    if (picking) {
+        PicturePicker(app, avatar, { picking = false }) {
+            avatar = it
+            picking = false
+        }
+        return
+    }
     if (confirmDelete) {
         TvOptionList("Delete ${profile?.name}?", listOf(
             TvOption("Keep profile") { confirmDelete = false },
@@ -178,7 +195,11 @@ private fun ProfileForm(
         return
     }
     val options = buildList {
-        add(TvOption("Name    ${name.ifBlank { "Enter a name" }}") { editingPin = false })
+        add(TvOption("Name    ·    ${name.ifBlank { "Enter a name" }}") { editingPin = false })
+        if (household.farmAvatarsSupported) {
+            add(TvOption("Choose picture") { picking = true })
+            if (!avatar.isNullOrBlank()) add(TvOption("Use initials") { avatar = ""; focus.intValue = 1 })
+        }
         val hasPin = pin?.isNotEmpty() ?: (profile?.hasPin == true)
         add(TvOption(if (hasPin) "Change PIN" else "Set PIN") { editingPin = true })
         if (hasPin) add(TvOption("Remove PIN") { pin = if (profile?.hasPin == true) "" else null })
@@ -210,9 +231,12 @@ private fun ProfileForm(
             }
         }
         add(TvOption("Save") { save() })
-        if (profile != null) add(TvOption("Delete profile…") { confirmDelete = true })
+        if (profile != null && !profile.isPrimary) add(TvOption("Delete profile…") { confirmDelete = true })
     }
-    TvOptionList(if (profile == null) "Add profile" else "Edit profile", options, onBack, error = error, busy = busy)
+    TvOptionList(if (profile == null) "Add profile" else "Edit profile", options, onBack, error = error,
+        busy = busy, focus = focus, preview = {
+            ProfilePicture(app, name, avatar, profile?.avatarUrl.takeIf { avatar == profile?.avatar }, 64.sp, Modifier.size(192.dp))
+        })
     editingPin?.let { isPin ->
         TvTextEntry(if (isPin) "Enter a four-digit PIN" else "Profile name",
             initial = if (isPin) "" else name, masked = isPin, onCancel = { editingPin = null },

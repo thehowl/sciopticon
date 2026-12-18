@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Invite signup and temporary-password sign-in on an isolated local server."""
+"""Invitations, temporary passwords and profile pictures on an isolated Silo."""
 import os
 import secrets
 import tempfile
@@ -28,6 +28,39 @@ def fill(*values):
         rig.enter_text(value)
 
 
+def pictures(base, headers):
+    def primary():
+        return next(p for p in api(base, "profiles", headers=headers)["items"] if p["is_primary"])
+
+    actions("Down Select")
+    wait_log("manage-profiles:count=1")
+    actions("Down Select Down Select")
+    wait_log("profile-pictures:groups=")
+    wait_screen(.45)
+    rig.shot("profile-pictures")
+    drive.tap("RB", .45)
+    actions("Right Select")
+    rig.shot("profile-preview")
+    # Save is the last action. The primary profile can never be deleted.
+    actions("Down " * 10 + "Select")
+    wait_log("profile-change:updated")
+    assert primary()["avatar"].startswith("preset:farm-")
+    actions("Back")
+    wait_screen(.5)
+    rig.shot("profile-picture-saved")
+    mark = len(read_log())
+    actions("Down Select")
+    wait_log("manage-profiles:count=1", after=mark)
+    actions("Down Select Down Select")
+    wait_log("profile-pictures:groups=", after=mark)
+    actions("Back Down Select")
+    actions("Down " * 10 + "Select")
+    wait_log("profile-change:updated", after=mark)
+    assert not primary().get("avatar")
+    actions("Back")
+    print("PASS category selection, primary profile picture, return focus and explicit removal")
+
+
 def exercise(root, base):
     owner = api(base, "auth/setup", dict(username="owner", email="owner@example.test", password=secrets.token_hex(8)))
     headers = {"Authorization": "Bearer " + owner["access_token"]}
@@ -54,10 +87,14 @@ def exercise(root, base):
     actions("Select")
     wait_log("authenticated")
     wait_screen(.55)
+    session = api(base, "auth/login", dict(username="sam", password=password))
+    assert not session["user"].get("password_change_required")
+    viewer = {"Authorization": "Bearer " + session["access_token"]}
+    if api(base, "profiles", headers=viewer).get("farm_avatars_supported"):
+        pictures(base, viewer)
     actions("Select")
     wait_log("profile-selected:Sam")
     assert password not in read_log() and temp not in read_log()
-    assert not api(base, "auth/login", dict(username="sam", password=password))["user"].get("password_change_required")
     print("PASS password confirmation, token refresh, profile access and new login")
     rig.stop_app()
 

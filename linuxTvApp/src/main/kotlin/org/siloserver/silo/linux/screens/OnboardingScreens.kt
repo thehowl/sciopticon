@@ -30,8 +30,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,7 +42,6 @@ import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.ui.LoadingView
-import org.siloserver.silo.linux.ui.RemoteImage
 import org.siloserver.silo.linux.ui.SciopticonLogo
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
@@ -746,20 +743,8 @@ fun ProfilesScreen(appState: SiloAppState) {
                                         ),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    if (!profile.avatarUrl.isNullOrBlank()) {
-                                        RemoteImage(
-                                            url = profile.avatarUrl,
-                                            modifier = Modifier.fillMaxSize().clip(CircleShape),
-                                            contentScale = ContentScale.Crop,
-                                        )
-                                    } else {
-                                        Text(
-                                            profile.name.take(1).uppercase(),
-                                            color = TvColors.OnSurface,
-                                            fontSize = 42.sp,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    }
+                                    ProfilePicture(appState, profile.name, profile.avatar, profile.avatarUrl, 42.sp,
+                                        Modifier.fillMaxSize().padding(5.dp))
                                 }
                                 Spacer(Modifier.height(12.dp))
                                 Text(

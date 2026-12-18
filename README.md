@@ -159,8 +159,11 @@ stops unexpectedly, a timed setting asks on the next launch. Opening the
 Steam overlay or keyboard keeps the current session active.
 
 From **Switch profile** or the profile picker, choose **Manage profiles**
-to add, edit or remove other household profiles. Enter the primary PIN if
-asked. Child profiles start with a PG limit and require a library selection.
+to add or edit household profiles. Enter the primary PIN if asked. On
+compatible servers, **Choose picture** lets you browse presets, and **Use
+initials** clears the current picture. Choose **Save** to apply your changes.
+The primary profile can't be deleted. Child profiles start with a PG limit
+and require a library selection.
 Changing or removing your current profile sends you back to the picker.
 
 Choose **Use a code** at sign-in to scan a QR code or type the eight-character
