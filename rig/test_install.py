@@ -98,9 +98,9 @@ cp "$HOME/fixture.vdf" "$HOME/.local/share/Steam/userdata/456/config/shortcuts.v
         return result.stdout.strip()
 
     assert run("--check") == VERSION
-    previous = root / "versions/0.2.7"
+    previous = root / "versions/0.3.5"
     previous.mkdir(parents=True)
-    current.symlink_to("versions/0.2.7")
+    current.symlink_to(previous.relative_to(root))
     manifest = json.loads((home / "latest.json").read_text())
     (home / "latest.json").write_text(json.dumps(dict(manifest, sha256="0" * 64)))
     run("--update", VERSION, fail=True)
@@ -108,10 +108,11 @@ cp "$HOME/fixture.vdf" "$HOME/.local/share/Steam/userdata/456/config/shortcuts.v
     (home / "latest.json").write_text(json.dumps(manifest))
     run("--update", VERSION)
     assert os.readlink(current) == f"versions/{VERSION}" and previous.is_dir()
-    assert os.access(current / "sciopticon", os.X_OK) and (current / "resources").is_dir()
+    assert os.access(current / "run-sciopticon.sh", os.X_OK)
+    assert os.access(current / "resources/install-sciopticon.sh", os.X_OK)
     assert os.access(current / "bin/sciopticon", os.X_OK)
     assert os.access(current / "resources/player/mpv", os.X_OK)
-    print("PASS checksum rollback, atomic upgrade and v0.2.7 archive layout")
+    print("PASS checksum rollback, atomic native upgrade, bundled player and updater")
     assert not (home / "added").exists() and not (home / "notifications").exists()
     run()
     assert (home / "added").read_text().splitlines() == ["added"]

@@ -227,7 +227,6 @@ for path, appid, name, _ in matches:
 PY
 }
 
-# Check saved shortcuts first, including those created by the Electron installer.
 # Only status 3 means we know the shortcut is missing.
 message="Sciopticon v$VERSION installed. Launch it from the applications menu."
 if [[ "$MODE" != --no-steam ]]; then

@@ -1,5 +1,4 @@
 #!/bin/sh
-# The v0.2.x updater also requires this executable and a resources directory.
 set -eu
 dir=$(dirname "$(readlink -f "$0")")
 export SILO_FULLSCREEN="${SILO_FULLSCREEN:-1}"
