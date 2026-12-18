@@ -1201,6 +1201,7 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
     val people = peopleMatches(appState)
     val requests = requestMatches(appState, requestsEnabled)
     val area = appState.searchArea
+    val loading = appState.searchLoading
     val results = appState.searchItems
     val rows = buildList {
         add(SearchArea.Field)
@@ -1208,13 +1209,15 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
         if (!people.isNullOrEmpty()) add(SearchArea.People)
         if (!requests.isNullOrEmpty()) add(SearchArea.Requests)
     }
-    val matches = if (area == SearchArea.People) people.orEmpty() else requests.orEmpty()
-    val matchIndex = matches.indexOfFirst { it.key == appState.searchMatchKey }.coerceAtLeast(0)
-    val index = appState.searchIndex.coerceIn(0, results.lastIndex.coerceAtLeast(0))
+    fun matches(row: SearchArea) = if (row == SearchArea.People) people.orEmpty() else requests.orEmpty()
+    fun matchIndex(row: SearchArea) = matches(row).indexOfFirst { it.key == appState.searchMatchKey }.coerceAtLeast(0)
+    fun titleIndex() = appState.searchIndex.coerceIn(0, results.lastIndex.coerceAtLeast(0))
+    val index = titleIndex()
 
-    // Late matches never take focus from an existing result or from the editor.
-    LaunchedEffect(area, rows, appState.searchLoading, people == null, requests == null) {
-        if (area in rows || appState.searchLoading) return@LaunchedEffect
+    // Read loading and rows from the same frame. A fast response can finish
+    // between composing empty rows and running this effect.
+    LaunchedEffect(area, rows, loading, people == null, requests == null) {
+        if (area in rows || loading || area != appState.searchArea) return@LaunchedEffect
         if (area == SearchArea.People && people == null || area == SearchArea.Requests && requests == null) return@LaunchedEffect
         if (rows.size > 1 || people != null && requests != null) {
             appState.searchArea = rows.getOrNull(1) ?: SearchArea.Field
@@ -1232,15 +1235,18 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
         appState.navigate(match.route)
     }
     fun moveRow(delta: Int) {
+        val area = appState.searchArea
         val next = rows.getOrNull(rows.indexOf(area) + delta) ?: return
         appState.searchArea = next
-        if (next == SearchArea.Titles && area != SearchArea.Field && index / columns != results.lastIndex / columns) {
+        if (next == SearchArea.Titles && area != SearchArea.Field && titleIndex() / columns != results.lastIndex / columns) {
             appState.searchIndex = results.lastIndex / columns * columns
         }
     }
     SideEffect {
         shellInput.handler = handler@{ action ->
             if (editing) return@handler false
+            val area = appState.searchArea
+            val index = titleIndex()
             when {
                 action == TvAction.PlayPause && appState.searchError != null ->
                     appState.runSearch(more = results.isNotEmpty())
@@ -1274,9 +1280,9 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                     TvAction.Down -> moveRow(1)
                     TvAction.Left, TvAction.Right -> {
                         val delta = if (action == TvAction.Left) -1 else 1
-                        matches.getOrNull(matchIndex + delta)?.let { appState.searchMatchKey = it.key }
+                        matches(area).getOrNull(matchIndex(area) + delta)?.let { appState.searchMatchKey = it.key }
                     }
-                    TvAction.Select -> matches.getOrNull(matchIndex)?.let(::openMatch)
+                    TvAction.Select -> matches(area).getOrNull(matchIndex(area))?.let(::openMatch)
                     else -> return@handler false
                 }
             }
@@ -1368,8 +1374,8 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                     }
                 }
             }
-            SearchMatchRow(SearchArea.People, people.orEmpty(), if (area == SearchArea.People) matchIndex else -1, ::openMatch)
-            SearchMatchRow(SearchArea.Requests, requests.orEmpty(), if (area == SearchArea.Requests) matchIndex else -1, ::openMatch)
+            SearchMatchRow(SearchArea.People, people.orEmpty(), if (area == SearchArea.People) matchIndex(area) else -1, ::openMatch)
+            SearchMatchRow(SearchArea.Requests, requests.orEmpty(), if (area == SearchArea.Requests) matchIndex(area) else -1, ::openMatch)
         }
     }
 

@@ -263,7 +263,12 @@ def exercise(root, password, headers, movie, series):
     print("PASS person and request details reopen by identity after both rows reorder")
 
     mark = len(read_log())
-    actions("Back Right")
+    # Leaving a row and changing the filter can land in the same frame.
+    drive.raw_press("B", 1)
+    try:
+        drive.action("Right")
+    finally:
+        drive.raw_press("B", 0)
     wait_log("search-kind:Movies", after=mark)
     wait_log("search-people:2", after=mark)
     wait_log("search-requests:1:ok=true", after=mark)
