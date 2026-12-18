@@ -302,6 +302,8 @@ internal class GamepadReader(
         val removed = heldBySource.remove(source) ?: return
         if (removed !in heldBySource.values && presses.remove(removed) != null) {
             SwingUtilities.invokeLater {
+                // A release can still be queued when stop() closes the Gamescope X11 display.
+                if (!running.get()) return@invokeLater
                 registry.release(removed, cancelled || !enabled || gamescope?.overlayHasInput() == true)
             }
         }
