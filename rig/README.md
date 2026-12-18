@@ -186,7 +186,9 @@ both result rows on return from detail, checks the active media filter and
 verifies that one-character searches never reach Requests. It also moves
 the selected film to a different position in both Home and Discover,
 then verifies that selecting it still opens that film. A mixed library
-checks the Movies and Shows views of a two-page section and a collection.
+checks the Movies and Shows views of a two-page section, a profile override,
+collection posters with overlapping personal and library IDs, and a named
+collection group sorted after the ungrouped collections.
 
 The buffering suite creates its own server. A loopback proxy throttles a
 generated video after startup. The test checks the measured throughput, the

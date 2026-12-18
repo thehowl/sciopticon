@@ -107,7 +107,7 @@ internal fun posterColumns() = when (LocalCards.current.posterSize) {
 @Composable
 internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     val columns = posterColumns()
-    val section = if (page is Shelf.Section) remember(page) {
+    val section = if (page is Shelf.Section && page.profileItems == null) remember(page) {
         val args = SectionBrowseArgs(page.id, page.title, page.libraryId, page.mediaScope)
         SectionBrowseViewModel(app.sectionRepository, args) { !isEbookLikeLibraryType(it.type) }
     } else null
@@ -150,7 +150,7 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                 libraryId = page.libraryId, sort = "title", order = "asc", continuation = cursor, limit = 60,
                 queryGroups = listOf(CatalogQueryGroup("all", listOf(CatalogQueryRule(page.index.field, "is", page.title)))),
             )
-            is Shelf.Section -> return@LaunchedEffect
+            is Shelf.Section -> ApiResult.Success(CatalogResponse(items = requireNotNull(page.profileItems)))
             is Shelf.Collection -> app.sectionRepository.getLibraryCollectionItems(
                 page.id, cursor, libraryId = page.libraryId, mediaType = page.mediaScope,
                 source = page.source, sort = page.filter.sort.field, order = page.filter.sort.order,
@@ -384,7 +384,11 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
     var cursor by remember { mutableStateOf<CatalogContinuationV2?>(null) }
     val needsPage = books != null && route.focus >= links.size - 12
     LaunchedEffect(route, retry, needsPage, cursor) {
-        if (route.cards.isNotEmpty() || (books != null && (!needsPage || (!loading && cursor == null)))) return@LaunchedEffect
+        if (route.cards.isNotEmpty()) {
+            app.trace("links-loaded:${route.title}:count=${links.size}")
+            return@LaunchedEffect
+        }
+        if (books != null && (!needsPage || (!loading && cursor == null))) return@LaunchedEffect
         loading = cursor == null
         error = null
         var next: CatalogContinuationV2? = null
@@ -475,7 +479,8 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
                 horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 itemsIndexed(links) { i, link ->
-                    PosterCard(link.page.title, link.poster.artworkRef(), i == index, caption = link.caption, onClick = { select(i) })
+                    PosterCard(link.page.title, link.poster.artworkRef(link.thumbhash), i == index,
+                        caption = link.caption, onClick = { select(i) })
                 }
             }
         }

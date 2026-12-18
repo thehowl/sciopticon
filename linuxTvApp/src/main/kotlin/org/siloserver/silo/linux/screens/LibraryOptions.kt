@@ -8,6 +8,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 import org.siloserver.silo.catalog.matchesLibraryMediaScope
 import org.siloserver.silo.catalog.scopeLibrarySection
 import org.siloserver.silo.catalog.filter.BrowseFacetMediaType
@@ -21,6 +28,7 @@ import org.siloserver.silo.linux.app.BookIndex
 import org.siloserver.silo.linux.app.LibraryFilter
 import org.siloserver.silo.linux.app.LibrarySort
 import org.siloserver.silo.linux.app.ShellTab
+import org.siloserver.silo.linux.app.ShelfLink
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.input.RegisterTvInput
@@ -29,14 +37,84 @@ import org.siloserver.silo.linux.ui.OptionPanel
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.linux.ui.TvTextEntry
+import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.CatalogFiltersResponse
 import org.siloserver.silo.model.navigation.isAudiobookLikeLibraryType
+import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.section.LibraryCollection
+import org.siloserver.silo.model.section.LibraryCollectionsResponse
 import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.shuffle.ShuffleScopeKind
 import org.siloserver.silo.model.shuffle.isShuffleLibraryType
 import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.network.AuthScopeSnapshot
+import org.siloserver.silo.network.SiloJson
 import org.siloserver.silo.network.apiv2.CatalogFacetMatchesV2
+import org.siloserver.silo.repository.SectionRepository
+
+private fun LibraryCollection.link(library: Int?, mediaScope: String?): ShelfLink {
+    val page = AppRoute.Shelf.Collection(id, name, library, kind == "user_collections", mediaScope)
+    val caption = itemCount?.takeIf { mediaScope == null }?.let { if (it == 1) "1 title" else "$it titles" }
+    return ShelfLink(page, posterUrl, caption, posterThumbhash)
+}
+
+private fun LibraryCollectionsResponse.menus(library: Int, mediaScope: String?): List<AppRoute.Links> {
+    fun cards(title: String, entries: List<LibraryCollection>) =
+        AppRoute.Links(title, entries.map { it.link(library, mediaScope) })
+
+    if (groups.isEmpty() && ungrouped == null) {
+        return if (collections.isEmpty()) emptyList() else listOf(cards("Collections", collections))
+    }
+    val ordered = groups.filter { it.collections.isNotEmpty() }.map {
+        it.sortOrder to cards(it.name.ifBlank { "Collections" }, it.collections)
+    }.toMutableList()
+    ungrouped?.takeIf { it.collections.isNotEmpty() }?.let {
+        ordered += it.sortOrder to cards(if (ordered.isEmpty()) "Collections" else "Other collections", it.collections)
+    }
+    return ordered.sortedBy { it.first }.map { it.second }
+}
+
+private suspend fun SectionRepository.visibleRows(
+    rows: List<ResolvedSection>, library: Int, mediaScope: String?, owner: AuthScopeSnapshot, onError: (String) -> Unit,
+): List<ResolvedSection> = coroutineScope {
+    val permits = Semaphore(3)
+    rows.map { original ->
+        async {
+            permits.withPermit {
+                var row = original
+                if (!row.isCollectionRow && row.items.isEmpty() && row.totalCount > 0) {
+                    val loaded = getLibrarySectionItems(library, row.id, owner)
+                    if (loaded is ApiResult.Success) row = loaded.data.section ?: row
+                    else onError(loaded.displayError())
+                }
+                if (row.isCollectionRow) return@withPermit row.takeIf { it.hasCards }
+                if (row.items.isEmpty()) return@withPermit null
+                val visible = row.items.filter { matchesLibraryMediaScope(it.type, mediaScope) && !isEbookLikeLibraryType(it.type) }
+                if (visible.isNotEmpty()) return@withPermit row.copy(items = visible)
+                if (mediaScope == null || row.customized || row.isCustom) return@withPermit null
+                // A section source rejects type overlays. A matching title
+                // may first appear after the inline slice, several pages in.
+                val refill = scopeLibrarySection(row, mediaScope) { cursor ->
+                    getLibrarySectionCatalogItems(library, row.id, owner, cursor)
+                }
+                row.takeIf { refill.section.hasCards || refill.incomplete }
+            }
+        }
+    }.awaitAll().filterNotNull()
+}
+
+private fun ResolvedSection.destination(library: Int, mediaScope: String?): AppRoute {
+    if (isCollectionRow) {
+        return AppRoute.Links(title, collections.map {
+            it.toLibraryCollection().link(library, mediaScope)
+        })
+    }
+    // Paging a customized row would silently switch to the admin definition.
+    val profileItems = if (customized || isCustom) {
+        items.map { SiloJson.decodeFromJsonElement<BrowseItem>(SiloJson.encodeToJsonElement(it)) }
+    } else null
+    return AppRoute.Shelf.Section(id, title, library, mediaScope = mediaScope, profileItems = profileItems)
+}
 
 @Composable
 internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
@@ -52,7 +130,7 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     var filter by remember { mutableStateOf(collection?.filter ?: app.libraryFilter(route.filterId)) }
     var facets by remember { mutableStateOf(CatalogFiltersResponse()) }
     var sections by remember { mutableStateOf(emptyList<ResolvedSection>()) }
-    var collections by remember { mutableStateOf(emptyList<LibraryCollection>()) }
+    var collections by remember { mutableStateOf(emptyList<AppRoute.Links>()) }
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf(0) }
     LaunchedEffect(route, retry) {
@@ -71,19 +149,12 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         val owner = app.sectionRepository.captureLibrarySectionAuthority() ?: return@LaunchedEffect
         val rows = app.sectionRepository.getLibrarySections(library.id, owner)
         if (rows is ApiResult.Success) {
-            sections = rows.data.sections.filterNot { it.isCollectionRow }.mapNotNull { row ->
-                if (row.items.isEmpty()) return@mapNotNull row.takeIf { it.totalCount > 0 }
-                if (row.items.any { matchesLibraryMediaScope(it.type, mediaScope) }) return@mapNotNull row
-                // The first visible match may be beyond the inline slice.
-                val scoped = scopeLibrarySection(row, mediaScope) { cursor ->
-                    app.sectionRepository.getLibrarySectionCatalogItems(library.id, row.id, owner, cursor)
-                }
-                row.takeIf { scoped.section.hasCards || scoped.incomplete }
-            }
+            sections = app.sectionRepository.visibleRows(rows.data.sections, library.id, mediaScope, owner) { error = it }
         } else error = rows.displayError()
-        val groups = app.sectionRepository.getLibraryCollections(library.id)
-        if (groups is ApiResult.Success) collections = groups.data else error = groups.displayError()
-        app.trace("library-options:sections=${sections.size}:collections=${collections.size}:filters=${filter.facets.activeFacetCount}")
+        val groups = app.sectionRepository.getLibraryCollectionsGrouped(library.id)
+        if (groups is ApiResult.Success) collections = groups.data.menus(library.id, mediaScope) else error = groups.displayError()
+        val count = collections.sumOf { it.cards.size }
+        app.trace("library-options:sections=${sections.size}:collections=$count:filters=${filter.facets.activeFacetCount}")
     }
     var editing by remember { mutableStateOf(false) }
     val relevance = if (library == null) CatalogSortRelevance.Any else CatalogSortRelevance.forLibrary(library.type, scope)
@@ -145,7 +216,10 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         bookIndexes.forEach { add(it.first) }
         if (canShuffle) add(if (collection != null) "Shuffle entire collection" else "Shuffle entire library")
         sections.forEach { add("Section    ·    ${it.title}") }
-        collections.forEach { add("Collection    ·    ${it.name}") }
+        collections.forEach {
+            val label = it.cards.singleOrNull()?.page?.title ?: "${it.cards.size} collections"
+            add("${it.title}    ·    $label")
+        }
         if (error != null) add("Retry")
     }
     val selected = route.focus.coerceIn(0, labels.lastIndex)
@@ -203,14 +277,11 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
                 }
                 val offset = shuffleIndex + if (canShuffle) 1 else 0
                 val section = sections.getOrNull(i - offset)
-                val collection = collections.getOrNull(i - offset - sections.size)
-                if (section != null || collection != null) app.saveLibraryFilter(route.filterId, filter)
-                when {
-                    section != null -> app.navigate(AppRoute.Shelf.Section(section.id, section.title, library.id,
-                        mediaScope = mediaScope))
-                    collection != null -> app.navigate(AppRoute.Shelf.Collection(
-                        collection.id, collection.name, library.id, collection.kind == "user_collections", mediaScope))
-                    else -> retry++
+                val menu = collections.getOrNull(i - offset - sections.size)
+                val destination = section?.destination(library.id, mediaScope) ?: menu?.cards?.singleOrNull()?.page ?: menu
+                if (destination == null) retry++ else {
+                    save(filter)
+                    app.navigate(destination)
                 }
             }
         }

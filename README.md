@@ -244,7 +244,9 @@ profiles. Turn it back on to save the current choices immediately.
 
 In a mixed library, Movies and Shows have independent settings. Sections
 and collections follow the active tab. Shuffle is hidden here because
-the server would pick titles from both tabs.
+the server would pick titles from both tabs. The library menu also lists
+your custom sections and collection groups in server order. A group
+with several collections opens a grid of covers.
 
 In an audiobook library, open **Authors**, **Book series** or **Narrators**
 to browse all the books in a group. Your filters stay in place when you

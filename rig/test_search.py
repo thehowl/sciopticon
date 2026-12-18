@@ -38,25 +38,38 @@ class Catalog(http.server.BaseHTTPRequestHandler):
         if path.endswith("/user/libraries"):
             return dict(items=[dict(id=front.library, name="Video", type="mixed", sort_order=0)])
         if path.endswith(f"/library/{front.library}/sections"):
-            return dict(sections=[dict(id="77", section_type="recently_added", title="New video",
-                                       items=[series], item_limit=1, total_count=2)])
+            new = dict(id="77", section_type="recently_added", title="New video",
+                       items=[series], item_limit=1, total_count=2)
+            custom = dict(id="78", section_type="custom_filter", title="My choices",
+                          items=[], total_count=2, customized=True)
+            posters = dict(id="79", section_type="collection_posters", title="Spotlight", items=[], collections=[
+                dict(id="31", source="library", title="Highlights", library_id=front.library),
+                dict(id="31", source="unknown", title="Invalid"),
+                dict(id="31", source="user", title="Weekend"),
+            ])
+            return dict(sections=[new, custom, posters])
+        if path.endswith(f"/library/{front.library}/sections/78/items"):
+            return dict(id="78", section_type="custom_filter", title="My choices",
+                        items=[series, film], customized=True, total_count=2)
         if path.endswith(f"/library/{front.library}/collections"):
             card = dict(id="31", title="Highlights", poster_url="", item_count=2)
-            group = dict(kind="admin", id="1", name="Our picks", sort_mode="manual", sort_order=0, collections=[card])
-            return dict(library_id=front.library, collections=[], groups=[group])
+            group = dict(kind="admin", id="1", name="Our picks", sort_mode="manual", sort_order=2,
+                         collections=[card, dict(card, id="32", title="Award winners")])
+            other = dict(sort_order=1, collections=[dict(card, id="33", title="Staff picks")])
+            return dict(library_id=front.library, collections=[], groups=[group], ungrouped=other)
         if path.endswith("/catalog") and query.get("library_id") == [front.library]:
             page = dict(window_cursor="start", page=dict(has_more=False), total=1, total_exact=True)
             if query["source"] == ["section"]:
                 # Section sources reject media filters. The first movie is on page two.
+                assert query["section_id"] == ["77"]  # Customized rows have a different definition here.
                 assert "type" not in query and query["scope"] == ["library"]
                 if "cursor" not in query:
                     return dict(page, items=[series], total=2, page=dict(has_more=True, next_cursor="next"))
                 assert query["cursor"] == ["next"]
                 return dict(page, items=[film], total=2)
             kind = query["type"][0]
-            if query["source"] == ["library_collection"]:
-                assert query["collection_id"] == ["31"]
-                front.collection_types.append(kind)
+            if query["source"][0] in ("library_collection", "user_collection"):
+                front.collection_reads.append((kind, query["source"][0], query["collection_id"][0]))
             return dict(page, items=[film if kind == "movie" else series])
         if path.endswith("/recommendations/discover"):
             top = dict(kind="for-you-main", type="for-you", title="For You", items=[series])
@@ -148,7 +161,7 @@ def exercise(root, password, headers, movie, series):
     front.series = series
     front.library = next(item["id"] for item in api(front.origin, "user/libraries", headers=headers)["items"]
                          if item["type"] == "movies")
-    front.collection_types = []
+    front.collection_reads = []
     front.reverse = False
     front.allow_people = threading.Event()
     front.scopes, front.searches = [], []
@@ -241,24 +254,39 @@ def exercise(root, password, headers, movie, series):
         wait_log("discover:rows=3:", after=mark)
     print("PASS Discover reopens the same film after both rows and titles reorder")
 
-    for tab in ("Shows", "Movies"):
+    def choose(keys, expected):
+        offset = len(read_log())
+        actions(keys)
+        wait_log(expected, after=offset)
+        wait_screen(.35)
+
+    loaded = "library-options:sections=3:collections=3"
+    for tab, kind in (("Shows", "series"), ("Movies", "movie")):
         mark = len(read_log())
         drive.tap("LB", .5)
         wait_log(f"library-loaded:{tab}:count=1:", after=mark)
         drive.tap("Y", .45)
-        wait_log("library-options:sections=1:collections=1", after=mark)
-        actions("Down " * 6 + "Select")
-        wait_log("shelf-loaded:New video:count=1", after=mark)
-        wait_screen(.5)
+        wait_log(loaded, after=mark)
+        choose("Down " * 6 + "Select", "shelf-loaded:New video:count=1")
         rig.shot("section-" + tab)
-        mark = len(read_log())
-        actions("Back")
-        wait_log("library-options:sections=1:collections=1", after=mark)
-        actions("Down Select")
-        wait_log("shelf-loaded:Highlights:count=1", after=mark)
-        actions("Back Back")
-    assert front.collection_types == ["series", "movie"]
+        choose("Back", loaded)
+        choose("Down Select", "shelf-loaded:My choices:count=1")
+        choose("Back", loaded)
+        choose("Down Select", "links-loaded:Spotlight:count=2")
+        choose("Right Select", "shelf-loaded:Weekend:count=1")
+        assert front.collection_reads[-1] == (kind, "user_collection", "31")
+        choose("Back Back", loaded)
+        choose("Down Select", "shelf-loaded:Staff picks:count=1")
+        assert front.collection_reads[-1] == (kind, "library_collection", "33")
+        choose("Back", loaded)
+        rig.shot("groups-" + tab)
+        choose("Down Select", "links-loaded:Our picks:count=2")
+        rig.shot("posters-" + tab)
+        choose("Select", "shelf-loaded:Highlights:count=1")
+        assert front.collection_reads[-1] == (kind, "library_collection", "31")
+        actions("Back Back Back")
     print("PASS mixed sections skip unrelated pages and collections request the right media type")
+    print("PASS profile sections, collection posters and sorted groups keep their sources and order")
 
 
 if __name__ == "__main__":
