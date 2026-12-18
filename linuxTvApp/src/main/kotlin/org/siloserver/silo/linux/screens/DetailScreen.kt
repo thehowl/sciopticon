@@ -323,13 +323,13 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             appState.trace("similar-loaded:count=${similar.orEmpty().size}")
         }
     }
-    var groups by remember(contentId) { mutableStateOf(emptyList<ShelfLink>()) }
-    LaunchedEffect(item?.contentId, reload) {
+    var groups by remember(contentId, appState.libraries) { mutableStateOf(emptyList<ShelfLink>()) }
+    LaunchedEffect(item?.contentId, reload, appState.libraries) {
         if (item?.type !in listOf("movie", "series")) return@LaunchedEffect
         val cards = mutableListOf<ShelfLink>()
         val collections = appState.catalogRepository.getItemCollections(contentId, libraryId)
         if (collections is ApiResult.Success) {
-            collections.data.cards.filter { it.isOpenable }.forEach { card ->
+            collections.data.cards.filter(appState::showsCollection).forEach { card ->
                 cards.add(ShelfLink(Shelf.Collection(card.id, card.title, card.libraryIdInt, card.isUserCollection),
                     card.posterUrl, "Collection"))
             }

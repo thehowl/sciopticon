@@ -136,8 +136,11 @@ Added desktop platform actuals/sources:
     Settings, Sign out and Exit Sciopticon are always available. Requests
     and Watch Party appear when available.
   - Home rows from `HomeViewModel`, with poster rows and 16:9 backdrop/progress
-    rows, a preview of the focused item and per-card actions. The desktop
-    artwork loader bounds its request concurrency and Skia pixel cache.
+    rows, a preview of the focused item and per-card actions. Home and title
+    pages show personal collections and server collections from the profile’s
+    visible video and audio libraries. A library page keeps server collections
+    within that library. The desktop artwork loader bounds request concurrency
+    and the Skia pixel cache.
     It decodes ThumbHash previews off the UI thread after spoiler filtering
     and prefers series backdrops for episode previews. Missing artwork keeps
     titles and episode codes readable. Once focus settles on a card, the

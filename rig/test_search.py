@@ -56,6 +56,7 @@ class Catalog(http.server.BaseHTTPRequestHandler):
             posters = dict(id="79", section_type="collection_posters", title="Spotlight", items=[], collections=[
                 dict(id="31", source="library", title="Highlights", library_id=front.library),
                 dict(id="31", source="unknown", title="Invalid"),
+                dict(id="33", source="library", title="Another library", library_id="9001"),
                 dict(id="31", source="user", title="Weekend"),
             ])
             return dict(sections=[new, custom, posters])

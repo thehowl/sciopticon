@@ -39,6 +39,7 @@ import org.siloserver.silo.model.profile.Profile
 import org.siloserver.silo.model.profile.ProfilesResponse
 import org.siloserver.silo.model.profile.authorizedProfileToken
 import org.siloserver.silo.model.request.RequestMediaResult
+import org.siloserver.silo.model.section.SectionCollectionCard
 import org.siloserver.silo.model.server.AccountEntry
 import org.siloserver.silo.model.server.ServerEntry
 import org.siloserver.silo.network.ApiResult
@@ -797,6 +798,10 @@ class SiloAppState(
             else -> false
         }
     }
+
+    // Until the profile's libraries arrive, only personal collections are known to be visible.
+    fun showsCollection(card: SectionCollectionCard) = card.isOpenable && (card.isUserCollection ||
+        libraries.any { it.id == card.libraryIdInt && tvMediaModeForLibraryType(it.type) != null })
 
     fun hasMovieLibrary() = librariesFor(ShellTab.Movies).isNotEmpty()
     fun hasShowLibrary() = librariesFor(ShellTab.Shows).isNotEmpty()

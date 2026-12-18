@@ -567,9 +567,9 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
         viewModel.onShown()
         onDispose { viewModel.onHidden() }
     }
-    val sections = remember(state.sections) {
+    val sections = remember(state.sections, appState.libraries) {
         state.sections.map { section ->
-            if (section.isCollectionRow) section.copy(collections = section.collections.filter { it.isOpenable })
+            if (section.isCollectionRow) section.copy(collections = section.collections.filter(appState::showsCollection))
             else section.copy(items = section.items.filterNot { isEbookLikeLibraryType(it.type) }).cappedForRow()
         }.filter { it.hasCards }
     }

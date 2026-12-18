@@ -88,7 +88,11 @@ private suspend fun SectionRepository.visibleRows(
                     if (loaded is ApiResult.Success) row = loaded.data.section ?: row
                     else onError(loaded.displayError())
                 }
-                if (row.isCollectionRow) return@withPermit row.takeIf { it.hasCards }
+                if (row.isCollectionRow) {
+                    // This page opens server collections in the selected library's scope.
+                    val cards = row.collections.filter { it.isUserCollection || it.libraryIdInt == library }
+                    return@withPermit row.copy(collections = cards).takeIf { it.hasCards }
+                }
                 if (row.items.isEmpty()) return@withPermit null
                 val visible = row.items.filter { matchesLibraryMediaScope(it.type, mediaScope) && !isEbookLikeLibraryType(it.type) }
                 if (visible.isNotEmpty()) return@withPermit row.copy(items = visible)
