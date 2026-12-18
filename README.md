@@ -58,15 +58,16 @@ solo video until you close them. With the menu open, use the shoulder
 prompts below the timeline to switch between **Audio**, **Subtitles** and
 **Playback**. With the menu closed, those controls seek again.
 Move down to open **Up Next** and down again to browse **On deck**.
-The contextual shortcut skips a marked
-segment when one is available.
+The contextual shortcut skips a marked segment when one is available.
 
 Taps jump 10 seconds by default. In **Settings → Playback and spoilers**,
 set separate back and forward intervals for video and audiobooks. These
 choices follow your profile. Hold to move the timeline continuously, then
 release to seek once. The longer you hold, the faster the preview moves.
 It scales with the title length so you can cross a whole film in under
-9 seconds. A video that was paused stays paused.
+9 seconds. A video that was paused stays paused. If you rewind past the
+start of a resumed HLS stream, Sciopticon asks Silo for earlier segments
+and keeps your selected version, audio and subtitles.
 
 During playback Sciopticon asks Steam or the desktop to keep the screen
 awake, even with no controller input. Pausing, stopping or finishing playback
@@ -84,7 +85,13 @@ Changes from a paired phone last until you leave the player. Watch Party
 keeps room timing. **Media info** shows delivery, decoder, source video, audio
 and subtitles. It also shows the playing resolution, frame rate, dropped
 frames and measured throughput when available. Changing a setting preserves
-a pause you made yourself.
+a pause you made yourself. With mpv, bottom captions move above the
+timeline while the controls are visible.
+
+Silo administrators can pause, resume, send a message or stop a video
+session. If an administrator ends playback or a long pause expires,
+Sciopticon returns to the previous screen and explains why. These server
+controls work independently of the optional phone remote.
 
 **Series track preferences** or **Movie track preferences** saves audio
 and subtitles for future plays on this profile. Choose **Automatic** to

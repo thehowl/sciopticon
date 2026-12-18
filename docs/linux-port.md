@@ -76,8 +76,7 @@ Added desktop platform actuals/sources:
   - SDL3 supplies controller mappings, Steam Input metadata and hotplug events.
     ControllerImage resolves the active device's prompts using its bundled
     Kenney and standard artwork. Physical keyboard shortcuts use Kenney keys.
-    Xbox-style
-    `/dev/input/js*` remains available for an explicit device or as a
+    Xbox-style `/dev/input/js*` remains available for an explicit device or as a
     fallback. Either stick and the D-pad move focus. Losing window focus
     suspends gamepad actions and clears repeat timers. In Steam mode,
     Gamescope can report separate focused apps for input and graphics;
@@ -137,10 +136,13 @@ Added desktop platform actuals/sources:
     and prefers series backdrops for episode previews. Missing artwork keeps
     titles and episode codes readable. Once focus settles on a card, the
     preview can add a title logo, air date, cast names and a sharper backdrop.
+    It shows the source resolution, dynamic range, audio codec and channel
+    layout when supplied. Audiobook covers stay square in previews, grids
+    and audiobook group links.
     Discover uses the same preview. Both surfaces match the selected row
     and card by ID after a refresh, falling back to the nearest position if
-    either disappears. Automatic description translation requires a featured row, a full second
-    of focus and a live check of the profile's target language. Hidden
+    either disappears. Automatic description translation requires a featured
+    row, a full second of focus and a live check of the profile's target language. Hidden
     episode descriptions never trigger translation here.
   - Movies/Shows grids switch between libraries and fetch additional pages
     with catalog continuation tokens. Library options use shared catalog
@@ -150,7 +152,10 @@ Added desktop platform actuals/sources:
     Mixed libraries keep Movies and Shows separate in sections and collections.
     Section pages use the shared `SectionBrowseViewModel` to follow the original
     order and skip pages with no matching titles. Collection filters leave
-    the owner's saved order intact.
+    the owner's saved order intact. Library menus respect the server's
+    collection groups and profile-specific sections. In For You,
+    `CollectionsViewModel` supplies named and ungrouped sections. Focus
+    follows a collection by ID when the list is reordered.
     For You opens the active profile's Watchlist, Favorites, paged viewing
     history and Discover rows. Watchlist and Favorites remember media type,
     sort and filter choices separately. Detail actions and episode favorites
@@ -235,6 +240,10 @@ Added desktop platform actuals/sources:
     collections can be created, renamed or deleted in For You. Renames
     and deletes use the server's edit token. The version picker groups
     files by edition and pins the chosen file through playback replans.
+    A viewer can choose audio and subtitles for one play. The client
+    checks the file's track list again before starting. Subtitle selection
+    uses the server's combined index, with external tracks first. Explicit
+    Off omits the track from the start request and bypasses auto-selection.
   - Shuffle is gated by the server's advertised scopes. The player keeps
     the same shuffle across picks and playback changes and releases it on
     exit. The server chooses the next title and handles Pick another.
@@ -260,20 +269,43 @@ Added desktop platform actuals/sources:
     session.
   - Windowed playback, non-composited displays and `SILO_VIDEO_BACKEND=vlc`
     use **libvlc via VLCJ**. VLC copies RV32 frames into a reusable byte
-    array. Only the UI thread updates the Skia bitmap. Both players hide
+    array. Only the UI thread updates the Skia bitmap. The client stops
+    VLC before releasing the player and keeps the video surface and its
+    callbacks reachable until native shutdown. Both players hide
     the controls after 4.2 seconds.
   - `StreamProxy` is a loopback HTTP relay that attaches Silo headers
     (`Authorization`, `X-Profile-Id`, `X-Profile-Token`), handles Range/HEAD, and
     rewrites HLS playlists so segments also traverse the relay. Both players get
     opaque loopback paths. Headers stay on the original stream origin even
     when delivery redirects or a playlist points elsewhere.
+  - For remote Direct Play video, the relay streams the first 4 MiB and
+    reads ahead over up to four HTTP/1.1 connections. Each range must
+    match the strong ETag, size and byte offsets. On failure it retries
+    once at the first unread byte. A changed file ends the read. The
+    decoder sees one response, with at most 20 MiB of range data buffered.
+    Local addresses, HLS, audio, subtitles and bounded reads keep the
+    ordinary relay. Parallel reads never raise Auto's speed estimate.
   - The player samples position through `PlaybackRepository.updateProgress`
     and stops the session when leaving, changing titles or reaching the end
     of the stream. Replay starts a fresh session.
+  - Each video session opens its own playback control socket with a
+    single-use ticket. On disconnect, playback continues while the client
+    reconnects. Commands must match the session and its current owner.
+    Watch Party transport still requires room permission. Live markers and
+    subtitle events apply to the active file. If progress or a replan
+    reports an ended session or expired pause, the player leaves with a
+    notice and settles the stop journal.
   - Holding a direction previews a continuous, accelerating seek and sends
-    one decoder seek on release. Taps default to ten seconds each way.
-    Video options show the decoder and source information. Chapter jumps
-    and timeline marks follow the file's metadata. The solo playback rate
+    one seek on release. Taps default to ten seconds each way. For solo
+    HLS playback, a target outside the current seek window uses Silo's
+    negotiated `seek_reanchor` operation. The replacement must retain the
+    same session, plan, file, tracks and delivery route. A paused timeline
+    keeps the requested time even if the decoder lands on a nearby frame.
+    With video options open, the same shoulder controls switch between
+    Audio, Subtitles and Playback above the timeline. Video options
+    show the decoder and source information. Chapter images come from
+    the file's metadata or the same thumbnail sheets used during seeks.
+    Browsing chapters leaves the playhead in place. The solo playback rate
     follows the viewer across plans and episodes. An approved phone sees it too.
     Local changes set the device default. The phone's speed and both
     controllers' video sizing changes are temporary.
@@ -303,7 +335,11 @@ Added desktop platform actuals/sources:
     selected profile and device. The shared automatic subtitle resolver
     considers the server's full inventory, including external subtitles.
     Both players apply text styles and SDR brightness. The bundled mpv
-    also supports position changes and editing during playback.
+    also supports position changes and editing during playback. It lifts
+    bottom captions above the timeline while the controls are visible.
+    On resumed HLS, VLC reads WebVTT cues relative to the playlist using
+    Silo's `timestamp_offset`. It restores the packet time origin when
+    displaying them. User timing adjustments stay separate.
     The viewer can save separate audio and subtitle choices for one
     movie, series or library.
   - Held seeks use the shared trickplay cache and signed thumbnail sheets.
@@ -323,64 +359,81 @@ executable JAR (`:linuxTvApp:packageUberJarForCurrentOS`), a Debian package
 (`:linuxTvApp:packageDeb`) and an unpackable application image
 (`:linuxTvApp:packageLinuxTar`). The last two bundle a Java runtime. The archive includes mpv and its codecs. The desktop keyring and graphics drivers come from the host. See the [build and Steam setup instructions](../README.md#build).
 
-## Linux port validation before the Sciopticon migration
+## Linux validation
 
-The [rig](../rig/README.md) runs the app against Silo on `127.0.0.1:8091`.
-A virtual Xbox pad drives the app through `/dev/uinput`. The rig sends
-text directly to the focused Sciopticon window on the test display. Playback uses
-muted sinks, and display servers run separately from the desktop. Each test
-starts with fresh client data and an isolated Secret Service. The Gamescope
-run and four Xvfb runs passed all **378 controller checks**. The other
-suites below ran separately.
+The [rig](../rig/README.md) runs Sciopticon on an isolated display with
+muted audio. A virtual Xbox controller sends input through `/dev/uinput`.
+Text goes directly to the focused test window. The main suite connects to
+a local Silo on `127.0.0.1:8091`. Tests that change server settings, media
+or accounts start a disposable Silo instead.
 
-- **Gamescope 3.16.20, headless, 1280×800:** 76/76 controller checks with
-  the unpacked Linux archive. All eight playback starts used VA-API on a
-  Radeon 780M. `gamescopectl screenshot` captures the final composition of
-  the game and controls. This caught a black-video bug that a decoder-only
-  assertion and Xvfb both missed.
-- **Gamescope Steam mode:** a synthetic overlay takes controller focus
-  while leaving the keyboard on the game, then takes keyboard focus too.
-  The compositor publishes the input and graphics IDs. Sciopticon accepts the
-  simulated keystrokes exactly once, ignores buttons intended for the
-  overlay and responds to the same pad afterward. A playback check also
-  verified that the overlay's pause and Back buttons left the movie alone.
-- **Xvfb at 1280×800 and 1920×1080:** 76/76 with mpv and 75/75 with VLC
-  at each resolution. The extra mpv check requires hardware decoding. All 16
-  mpv starts used Vulkan copy-back. The 1080p VLC run used `/dev/input/js0`
-  directly; the other three used SDL2.
-- **Controller and keyboard (6/6):** mixed controller and text entry, background
-  input suppression, simulated Steam overlay focus changes, both sticks,
-  connecting and disconnecting a second SDL pad twice and continued use of
-  the original controller.
-- **Device authorization (9/9):** a QR code decoded in memory, cancellation on
-  Back, sign-in approval, declining and approving another device and
-  restoring the paired session on restart.
-- **Disposable Redis-enabled Silo:** first administrator and profile,
-  adding a second account, switching households, Watch Party opt-in, hosting,
-  joining as a guest, host-only and shared controls, scheduled pause, seek
-  and resume, returning to the lobby, room closure, external subtitles,
-  local timing and a two-part MP3 audiobook with chapters, bookmarks,
-  narration speed and whole-book resume. Both players passed all 13 checks.
-  The rig samples frames after a paused track change and after subtitles
-  appear without the playback controls.
+### Packaged checks during 0.3.4 development
 
-The controller suite covers HTTP consent, sign-in, Home and card actions,
-libraries, Search, For You, Watchlist, Favorites, Calendar, Settings and
-exit. It checks direct HTTP, an HLS quality change on the same session,
-pause, seek, resume, replay, Up Next within and across seasons and focus
-restoration. It samples color bars from frames and matches each stop to a
-server acknowledgement and the playback journal. A separate window-close
-test sent `WM_DELETE_WINDOW` while paused, verified the acknowledgement
-and terminal journal entry, and restarted the app. Both mpv and VLC
-resumed within one second of the paused frame. On a slow connection
-Sciopticon waits up to two seconds for the final update.
+The local checks used clean Git archives, JDK 21, the bundled player and
+the installer. The table shows representative runs during development.
+The shared suite passed **2,643 tests** and the installer passed **seven
+checks**. Both controller runs used the unpacked
+Linux bundle at 1280×800 with `SILO_RIG_REMOTE=1`.
 
-Separate local checks exercised a dual-audio clip with embedded and external
-subtitles on both players, HLS redirects and credential isolation, encrypted
-state migration, tamper detection and the session-only fallback. Enabled
-Requests, external provider discovery, subtitle provider download and AI
-job controls used HTTP fixtures. The base server has those services disabled
-or unconfigured. No external transcription or translation service was used.
+| Player | Controller checks | Disposable server checks | Two-hour seek |
+|---|---:|---:|---:|
+| mpv | 94/94 | 25/25 | 8.53 s |
+| VLC | 94/94 | 25/25 | 8.52 s |
+
+The mpv controller run uses headless Gamescope and requires a hardware
+decoder. It samples composited frames to catch black video behind working
+controls. VLC and both disposable server runs use Xvfb. The two controller
+runs check HTTP consent, sign-in, session restore, navigation, personal
+lists, episode actions, ratings, Calendar and controller exit. Playback
+coverage includes direct HTTP, HLS quality changes, pause, replay, Up Next
+across seasons and a simulated SiloCast phone. The rig checks stop
+acknowledgements against the playback journal.
+
+The server checks use a two-hour movie, an external subtitle and a
+two-part audiobook. They cover Watch Party hosting and guest transport,
+invitation privacy, returning to the lobby, subtitle rendering, chapters,
+narration speed and whole-book resume. During a held seek the rig checks
+acceleration, one decoder seek on release, the next tap and preservation
+of a manual pause.
+
+### Additional checks
+
+- The input suite uses virtual Xbox, PlayStation, Switch Pro and Steam Deck
+  devices, SDL3 hotplug, Steam slot metadata and physical keyboard events.
+  A separate Gamescope test gives a simulated Steam overlay controller and
+  keyboard focus, then returns control to the game.
+- A separate VLC process forces garbage collection during 12 early exits,
+  both while starting and after decoding a frame. It checks for crashes
+  and lost native video callbacks.
+- Discovery and device authorization cover anonymous identity checks,
+  consent, QR approval, cancellation, pairing and restart. Additional
+  suites check account and profile changes, the inbox, Calendar focus,
+  movie versions, one-time track choices, shuffle, preferences, badges
+  and profile isolation.
+- Search and browsing combine disposable server data with loopback
+  responses for translations, Requests and mixed libraries. They check
+  reordered rows, server and personal groups, profile overrides, and
+  media filters. The large-poster layout was checked at 1280×720 and
+  1280×800.
+- The buffering suite throttles playback and checks a lower HLS plan
+  and restoration of the original stream. Connection tests verify the
+  parallel Direct Play reads, recovery at the first unread byte, stopping
+  when the file changes, the single-stream measurement, four-reader
+  comparison and isolation of credentials on redirects. Subtitle tests
+  sample the rendered text with mpv and VLC after a restart.
+- Resumed HLS checks sample short subtitle cues and seek back before the
+  first segment during a manual pause. Session control tests cover server
+  messages, pause, resume, stop, updated markers, and expiry while paused.
+  Separate checks dropped the socket, sent a stale command on reconnect
+  and tested guest transport restrictions in a host-only room.
+- An unattended headless Gamescope check kept the screensaver inhibited
+  through ten minutes of playback and released the request on pause,
+  stop and exit.
+
+The local server lacks `party_upgrades`. A separate loopback fixture
+checked host permissions and automatic advancement. Provider-dependent
+subtitle, translation and request flows also used controlled responses.
+No external transcription or translation service was used.
 
 ## Remaining platform limits
 

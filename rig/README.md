@@ -66,6 +66,7 @@ python3 rig/test_server_features.py
 # display and muted playback setup as above. Run them one at a time.
 python3 rig/test_accounts.py  # invitations, temporary passwords and profile pictures
 python3 rig/test_alerts.py    # realtime inbox, calendar, exact episode and return focus
+python3 rig/test_playback_control.py  # live session commands, markers and pause expiry
 python3 rig/test_search.py    # featured translation, scoped people and request results
 python3 rig/test_titles.py    # watched status, grouped encodes, collections, shuffle
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
@@ -170,10 +171,11 @@ closure and external subtitles. It decodes the host’s QR code in memory,
 joins with a separate profile, checks that guests get no invitation token
 and verifies that host leave and end actions default to Cancel. Servers
 with party upgrades also exercise automatic advancement controls.
-The suite checks paused position and video
-after a track change, samples subtitle pixels after the playback controls
-hide and opens server timing data when available. On a paused movie, the
-suite measures preview acceleration, one seek per release and the next tap.
+The suite switches menus above the timeline during a manual pause, checks
+paused position and video after a track change, samples subtitle pixels
+after the playback controls hide and opens server timing data when available.
+On a paused movie, the suite measures preview acceleration, one seek per
+release and the next tap.
 It times a two-hour seek from beginning to end. It also checks author,
 narrator and series prefix filters, audiobook completion, chapter
 navigation, bookmarks, speed and whole-book resume. The test server
@@ -192,9 +194,20 @@ collection group sorted after the ungrouped collections. Personal collections
 are reordered between visits to check focus, empty groups and the ungrouped
 list.
 
-The title suite plays two versions of a film and checks watched state,
-collection edits and shuffle. With VLC it also starts a second JVM using
-the app's classes (JDK 21+ on PATH or `SILO_JDK`). It forces garbage
+The playback control suite adds an intro while a video is playing and
+sends pause, message, resume and stop commands from a disposable admin
+account. A second run blocks the control socket and simulates terminal
+HTTP 410 responses on progress and track changes. Both paths check that
+the app returns to the library and Silo acknowledges the final stop.
+
+The title suite selects a specific version of a film, plays it with
+French audio and external subtitles, then verifies that a normal start
+uses the original settings. It then seeks, resumes with a different audio
+track over HLS and samples short captions after the controls hide.
+Rewinding before the first segment must preserve the session, track
+choices, pause and requested time on the timeline. The suite also checks
+watched state, collection edits and shuffle. With VLC it starts a second
+JVM using the app's classes (JDK 21+ on PATH or `SILO_JDK`). It forces garbage
 collection during 12 early exits and fails if a native callback is lost.
 
 The buffering suite creates its own server. A loopback proxy throttles a
@@ -205,6 +218,10 @@ file. Any learned limit stays on that disposable server.
 The connection suite gives a disposable server a separate loopback download
 origin. It checks the quick test’s cutoff, the manual test’s measurement
 window, and that every redirected download omits Silo identity headers.
+It also runs `CheckDirect.java` in a JVM with a private hosts file. A
+loopback server checks concurrent range reads, ordered delivery, recovery
+after a short read, an error or an incorrect offset, stopping when
+the file changes and cancelling outstanding requests when playback closes.
 
 The viewing suite covers a profile switch, saved and temporary library
 filters, clearing a device override, saved rewind time, skip and undo,
