@@ -248,8 +248,9 @@ the file changes and cancelling outstanding requests when playback closes.
 The viewing suite covers a profile switch, saved and temporary library
 filters, clearing a device override, saved rewind time, skip and undo,
 early Up Next and resetting playback without clearing profile spoiler settings.
-The subtitle style suite checks the color of a rendered
-sidecar after restarting.
+The subtitle style suite checks whether editing a profile also changes
+another display, then switches to this device only, checks that the other
+display keeps its style and samples rendered text after a restart.
 Set `SILO_RIG_REMOTE=1` to also switch the audio from an approved loopback
 phone and check that changing subtitles keeps the new audio and pause state.
 

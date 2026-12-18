@@ -413,9 +413,9 @@ Available services depend on the server and profile. Download a matching
 subtitle to the server, sync external subtitles, or request transcription or
 translation. AI work requires confirmation. You can check or cancel jobs
 under **AI jobs**. Use **Reload tracks** to see completed subtitles. Earlier
-and Later adjust subtitle timing on this device in 100 ms steps, up to 10 seconds
-either way. Choose **Use profile subtitle timing** under **Languages and
-subtitles** to remove this override. Server sync and resets affect everyone
+and Later adjust subtitle timing in 100 ms steps, up to 10 seconds either way.
+On supported servers **Use profile subtitle timing** under **Languages and
+subtitles** removes a device override. Server sync and resets affect everyone
 using that file.
 
 Select an episode in **Continue Watching** to open the full series with
@@ -519,7 +519,12 @@ player applies it when you leave the editor. VLC applies it on the next start.
 Choose **Original language** to follow each title's audio language. If the
 language is unknown or unavailable, playback uses the file's default track.
 **Brightness** dims the text, outline and background together, independently
-of opacity. It changes SDR brightness on this device.
+of opacity. It changes SDR brightness and preserves HDR and Dolby Vision values.
+By default, edits to subtitle style, brightness and timing stay on this
+device. Under **Languages and subtitles → Save subtitle changes**, choose
+**Use profile** to clear these device overrides and apply future changes
+across devices. On older servers, timing always stays on the device.
+**This device only** copies the current style and brightness here.
 Subtitle position requires mpv. Image subtitles, burned-in captions and
 tracks with their own styling may keep their original appearance.
 **Description language** sets the catalog language for this profile across

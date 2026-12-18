@@ -69,6 +69,18 @@ internal class ViewingSettings(
     private val pendingPlayback = mutableMapOf<String, JsonPrimitive>()
     var titleArt by mutableStateOf(TitleArtPreference())
         private set
+    // Never start writing to other displays until this viewer opts in.
+    private var subtitleScopeKey = ""
+    private var allowProfileSubtitles by mutableStateOf(false)
+    private var contractRevision by mutableStateOf(0)
+    val profileTimingSupported get() = contractRevision >= Keys.SubtitleSyncProfileMinRevision && supports(Keys.SubtitleSyncMs)
+    private val subtitleKeys get() = buildList {
+        add(Keys.SubtitleAppearance)
+        if (supports(Keys.SubtitleBrightness)) add(Keys.SubtitleBrightness)
+        if (profileTimingSupported) add(Keys.SubtitleSyncMs)
+    }
+    val profileSubtitles get() = allowProfileSubtitles && supports(Keys.SubtitleAppearance) && subtitleKeys.none(::overridden)
+
     private var rewindKey = ""
     private var audioTabKey = ""
     private var audioDelayKey = ""
@@ -145,6 +157,8 @@ internal class ViewingSettings(
     fun clear() {
         operation?.cancel()
         pendingPlayback.clear()
+        allowProfileSubtitles = false
+        contractRevision = 0
         operation = null
         values = emptyMap()
         badgeConfig = null
@@ -161,6 +175,8 @@ internal class ViewingSettings(
         clear()
         val entry = app.serverRegistry.activeEntry.value ?: return
         val profile = app.activeProfile ?: return
+        subtitleScopeKey = "profile-subtitles:${entry.id}:${entry.accountId}:${profile.id}"
+        allowProfileSubtitles = app.preferences.getBoolean(subtitleScopeKey)
         rewindKey = "rewind:${entry.id}:${entry.accountId}:${profile.id}"
         audioTabKey = "audio-tab:${entry.id}:${entry.accountId}:${profile.id}"
         modeKey = "buffering:${entry.id}:${entry.accountId}:${profile.id}"
@@ -223,7 +239,27 @@ internal class ViewingSettings(
     fun save(key: String, value: JsonElement?) = resolve(key, value)
 
     val playbackOverrides get() = Keys.PlaybackResetDeviceSettings.filter(::overridden)
-    fun resetPlayback() = resolve(null, null, reset = playbackOverrides)
+    fun resetPlayback() = resolve(null, null, deviceChanges = playbackOverrides.associateWith { null })
+
+    fun changeSubtitleScope(share: Boolean) {
+        if (busy) return
+        val changes = buildMap<String, JsonElement?> {
+            if (share) {
+                for (id in subtitleKeys) if (overridden(id)) put(id, null)
+            } else {
+                put(Keys.SubtitleAppearance, appearanceValue(appearance))
+                if (supports(Keys.SubtitleBrightness)) {
+                    put(Keys.SubtitleBrightness, Json.parseToJsonElement(brightness.toJsonString()))
+                }
+            }
+        }
+        resolve(null, null, deviceChanges = changes, shareSubtitles = share)
+    }
+
+    private fun saveSubtitleScope(share: Boolean) {
+        allowProfileSubtitles = share
+        app.preferences.edit().putBoolean(subtitleScopeKey, share).apply()
+    }
 
     fun rememberSpeed(speed: Double) {
         rememberPlayback(Keys.PlaybackSpeed, JsonPrimitive(speed))
@@ -243,9 +279,11 @@ internal class ViewingSettings(
     // Both Linux video paths render to SDR. Keep the profile's other ranges intact.
     fun saveBrightness(sdr: Int) = save(Keys.SubtitleBrightness, Json.parseToJsonElement(brightness.copy(sdr = sdr).toJsonString()))
 
-    fun saveAppearance(style: SubtitleAppearance) {
+    fun saveAppearance(style: SubtitleAppearance) = save(Keys.SubtitleAppearance, appearanceValue(style))
+
+    private fun appearanceValue(style: SubtitleAppearance): JsonObject {
         val wire = Json.parseToJsonElement(style.toJsonString()).jsonObject
-        save(Keys.SubtitleAppearance, if (supportsOpacity) wire else JsonObject(wire - SubtitleAppearance.TEXT_OPACITY_FIELD))
+        return if (supportsOpacity) wire else JsonObject(wire - SubtitleAppearance.TEXT_OPACITY_FIELD)
     }
 
     fun saveCards(cards: CardPresentation?, deviceOnly: Boolean) =
@@ -277,7 +315,10 @@ internal class ViewingSettings(
         }
     }
 
-    private fun resolve(key: String?, value: JsonElement?, tvFamily: Boolean = false, reset: List<String> = emptyList()) {
+    private fun resolve(
+        key: String?, value: JsonElement?, tvFamily: Boolean = false,
+        deviceChanges: Map<String, JsonElement?> = emptyMap(), shareSubtitles: Boolean? = null,
+    ) {
         if (busy) return
         busy = true
         error = null
@@ -288,11 +329,14 @@ internal class ViewingSettings(
                     error = "Choose a profile to change viewing preferences."
                     return@launch
                 }
-                // Deletes are independent. Re-read even after a lost response so a
-                // retry only clears the overrides that are still on this device.
-                for (id in reset) {
-                    if (repo.clearProfileDeviceValue(id, owner) !is ApiResult.Success) break
+                // Opt out of profile writes immediately, even if saving this device's copy fails.
+                if (shareSubtitles == false) saveSubtitleScope(false)
+                // Re-read even after a lost response. Retry only the overrides still on this device.
+                for ((id, setting) in deviceChanges) {
+                    val result = if (setting == null) repo.clearProfileDeviceValue(id, owner)
+                    else repo.setProfileDeviceValue(id, setting, owner)
                     if (!isActive) return@launch
+                    if (result !is ApiResult.Success) break
                 }
                 if (key == SettingKeys.CATALOG_METADATA_LANGUAGE) {
                     // This write also invalidates cached descriptions in the old language.
@@ -308,7 +352,8 @@ internal class ViewingSettings(
                     val result = when {
                         (key in SeekIntervals.KEYS || key in badgeKeys) && value == null -> repo.clearProfileValue(key, owner)
                         (key in EpisodeSpoilers.KEYS || key in SeekIntervals.KEYS || key in badgeKeys ||
-                            key == SettingKeys.CATALOG_SHOW_ADVISORY_AGE) && value != null ->
+                            key == SettingKeys.CATALOG_SHOW_ADVISORY_AGE ||
+                            profileSubtitles && key in subtitleKeys) && value != null ->
                             repo.setProfileValue(key, value, owner)
                         tvFamily && value != null -> repo.setProfileClientValue(key, value, owner)
                         tvFamily -> repo.clearProfileClientValue(key, owner)
@@ -323,7 +368,7 @@ internal class ViewingSettings(
                 }
                 // Older servers reject the entire batch if they don't know a key.
                 val mode = Keys.BufferingQualityMode
-                val refresh = key == null && reset.isEmpty()
+                val refresh = key == null && deviceChanges.isEmpty() && shareSubtitles == null
                 val manifest = if (refresh) app.settingsApi.contractKeys() else null
                 if (!isActive) return@launch
                 val extras = (badgeKeys + mode + Keys.SubtitleBrightness + SettingKeys.CATALOG_SHOW_ADVISORY_AGE +
@@ -335,9 +380,20 @@ internal class ViewingSettings(
                 if (!isActive) return@launch
                 if (result is ApiResult.Success) {
                     values = result.data.settings.associateBy { it.key }
-                    if (reset.isNotEmpty()) {
-                        val confirmed = reset.all { supports(it) && !overridden(it) }
-                        app.trace("playback-reset:requested=${reset.size}:confirmed=$confirmed")
+                    contractRevision = result.data.revision
+                    if (shareSubtitles != null) {
+                        val confirmed = if (shareSubtitles) {
+                            supports(Keys.SubtitleAppearance) && deviceChanges.keys.all(::supports) && subtitleKeys.none(::overridden)
+                        } else deviceChanges.keys.all(::overridden)
+                        if (confirmed && shareSubtitles) saveSubtitleScope(true)
+                        if (!confirmed) {
+                            error = if (shareSubtitles) "Some subtitle settings couldn’t be reset. Try again."
+                            else "Future edits will stay here, but the current style couldn’t be copied in full."
+                        }
+                        app.trace("subtitle-scope:profile=$profileSubtitles:confirmed=$confirmed")
+                    } else if (deviceChanges.isNotEmpty()) {
+                        val confirmed = deviceChanges.keys.all { supports(it) && !overridden(it) }
+                        app.trace("playback-reset:requested=${deviceChanges.size}:confirmed=$confirmed")
                         if (!confirmed) error = "Some playback settings couldn’t be reset. Try again."
                     }
                     if (available || manifest is ApiResult.Success) {

@@ -56,6 +56,26 @@ internal fun LanguageOptions(app: SiloAppState, onBack: () -> Unit) {
         LibraryLanguages(app) { picker = null }
         return
     }
+    if (key == "subtitle-scope") {
+        val share = !settings.profileSubtitles
+        val cancel = { picker = null }
+        val fields = buildList {
+            add("appearance")
+            if (settings.supports(Keys.SubtitleBrightness)) add("brightness")
+            if (settings.profileTimingSupported) add("timing")
+        }.joinToString(", ")
+        val prompt = if (share) {
+            "Remove overrides on this device and use your profile’s settings. Future changes will apply across devices."
+        } else {
+            "Copy the current style to this device. Future changes will stay here."
+        }
+        TvOptionList(if (share) "Use profile subtitles?" else "Keep changes on this device?",
+            listOf(TvOption("Cancel", cancel), TvOption(if (share) "Use profile" else "This device only") {
+                settings.changeSubtitleScope(share)
+                picker = null
+            }), cancel, "$prompt\n\nApplies to: $fields.")
+        return
+    }
     if (key == Keys.SubtitleAppearance) {
         SubtitleOptions(settings) { picker = null }
         return
@@ -105,15 +125,21 @@ internal fun LanguageOptions(app: SiloAppState, onBack: () -> Unit) {
         if (app.librariesFor(ShellTab.Movies).isNotEmpty() || app.librariesFor(ShellTab.Shows).isNotEmpty()) {
             add(TvOption("Library preferences") { picker = "libraries" })
         }
+        if (settings.supports(Keys.SubtitleAppearance)) {
+            val scope = if (settings.profileSubtitles) "Profile" else "This device"
+            add(TvOption("Save subtitle changes    ·    $scope") { picker = "subtitle-scope" })
+        }
         if (settings.overridden(forced)) add(TvOption("Use profile setting for forced subtitles") { settings.save(forced, null) })
-        if (settings.overridden(Keys.SubtitleSyncMs)) add(TvOption("Use profile subtitle timing    ·    ${settings.subtitleDelayMs} ms on this device") {
-            settings.save(Keys.SubtitleSyncMs, null)
-        })
+        if (settings.overridden(Keys.SubtitleSyncMs) && settings.profileTimingSupported) {
+            add(TvOption("Use profile subtitle timing    ·    ${settings.subtitleDelayMs} ms on this device") {
+                settings.save(Keys.SubtitleSyncMs, null)
+            })
+        }
         add(TvOption("Refresh from server", settings::refresh))
         add(TvOption("Back", onBack))
     }
     TvOptionList("Languages and subtitles", options, onBack,
-        "Playback changes apply to this device. Description language and library preferences follow your profile.",
+        "Audio and subtitle language choices apply to this device. Description language and library preferences follow your profile.",
         error = settings.error, busy = settings.busy, focus = focus)
 }
 
@@ -296,8 +322,9 @@ internal fun SubtitleOptions(
         add(TvOption("Back", onBack))
     }
     TvOptionList("Subtitle appearance", options, onBack,
-        if (deferred) "VLC applies these changes the next time a video starts. Position requires mpv."
-        else "Changes apply to text subtitles on this device. Styled and image subtitles may keep their own layout.",
+        (if (settings.profileSubtitles) "Changes apply across devices for this profile. " else "Changes stay on this device. ") +
+            if (deferred) "VLC updates on the next play. Position requires mpv."
+            else "Styled and image subtitles may keep their own layout.",
         error = settings.error, busy = settings.busy, focus = focus,
         preview = { SubtitleSample(shown, settings.brightness.sdr) })
 }

@@ -12,7 +12,7 @@ from test_server_features import api, server
 from test_titles import alternate_audio, media, setup
 
 
-def exercise(root, base, password):
+def exercise(root, base, password, headers):
     connect(base, root / "app")
     fill("owner", password)
     actions("Select")
@@ -34,6 +34,25 @@ def exercise(root, base, password):
         actions(sequence)
         wait_log("viewing-settings:", 5, after=mark)
 
+    # Sharing is opt-in. A second device lets us observe the profile's values.
+    def profile_style():
+        values = api(base, "settings/values/effective?keys=playback.subtitle_appearance",
+                     headers={**headers, "X-Silo-Device-Id": "other-display"})
+        return values["items"][0]
+
+    mark = len(read_log())
+    actions("Down " * 7 + "Select Select")
+    assert "subtitle-scope:" not in read_log()[mark:]
+    change("Select Down Select")
+    wait_log("subtitle-scope:profile=true:confirmed=true", after=mark)
+    change("Up Up Up Select Select Down Select")
+    shared = profile_style()
+    assert shared["scope"] == "profile" and shared["value"]["fontSize"] == "medium"
+    mark = len(read_log())
+    change("Back Down Down Down Select Down Select")
+    wait_log("subtitle-scope:profile=false:confirmed=true", after=mark)
+    print("PASS subtitle sharing defaults to Cancel, then saves to the profile on confirmation")
+    actions("Up " * 7)
     change("Down Down Select Down Select")
     actions("Down Down Select")
     rig.shot("appearance")
@@ -42,6 +61,8 @@ def exercise(root, base, password):
     rig.shot("appearance-yellow")
     change("Down " * 8 + "Select " + "Down " * 6 + "Select")
     rig.shot("brightness-40")
+    assert profile_style()["value"] == shared["value"]
+    print("PASS changing subtitle size and color on this device preserves the other display’s style")
     actions("Back")
     change("Down Select Down Select")
     wait_log("description-language:ar")
@@ -145,6 +166,6 @@ if __name__ == "__main__":
                 movies = next(lib["id"] for lib in api(base, "user/libraries", headers=headers)["items"]
                               if lib["type"] == "movies")
                 api(base, f"library-playback-prefs/{movies}", dict(audio_language="eng"), headers, method="PATCH")
-                exercise(root, base, password)
+                exercise(root, base, password, headers)
             finally:
                 rig.stop_app()
