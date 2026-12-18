@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +47,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.siloserver.silo.audiobook.AudiobookDetailFormatting
 import org.siloserver.silo.linux.app.AppRoute
@@ -1052,8 +1054,21 @@ private fun DetailHero(
                     }
                     if (seasons.isNotEmpty()) {
                         val seasonRowState = rememberLazyListState()
-                        LaunchedEffect(seasonIndex) {
-                            seasonRowState.animateScrollToItem((seasonIndex - 1).coerceAtLeast(0))
+                        var positioned by remember { mutableStateOf(false) }
+                        LaunchedEffect(seasonIndex, seasons) {
+                            // Wait for measurement before deciding to scroll past Specials and early seasons.
+                            val layout = snapshotFlow { seasonRowState.layoutInfo }
+                                .first { it.visibleItemsInfo.isNotEmpty() }
+                            val visible = layout.visibleItemsInfo.any {
+                                it.index == seasonIndex && it.offset >= layout.viewportStartOffset &&
+                                    it.offset + it.size <= layout.viewportEndOffset
+                            }
+                            if (!visible) {
+                                val start = (seasonIndex - 1).coerceAtLeast(0)
+                                if (positioned) seasonRowState.animateScrollToItem(start)
+                                else seasonRowState.scrollToItem(start)
+                            }
+                            positioned = true
                         }
                         LazyRow(
                             state = seasonRowState,
