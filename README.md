@@ -303,6 +303,11 @@ restores the other devices’ own settings.
 
 **Settings → Languages and subtitles** sets the preferred languages, when to
 show subtitles and how text subtitles look. Changes apply when playback
+Turn on **Settings → Playback and spoilers → Theme music on detail pages**
+to hear a title’s local theme when Silo provides one. **Repeat theme music**
+keeps it playing while you browse that title. Leaving the page fades it
+out. Starting playback stops it immediately.
+
 starts. A preference saved for a specific series or library takes priority.
 Choose **Original language** to follow each title's audio language. If the
 language is unknown or unavailable, playback uses the file's default track.

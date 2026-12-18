@@ -199,6 +199,7 @@ class SiloAppState(
 ) {
     val preferences: org.siloserver.silo.network.DesktopPreferences = koin.get()
     internal val startup = ProfileStartup(preferences)
+    internal val themeApi: org.siloserver.silo.network.apiv2.ThemeMusicV2Api = koin.get()
     internal val settings: SettingsRepository = koin.get()
     internal val trackPreferences: org.siloserver.silo.network.apiv2.SettingsV2Api = koin.get()
     internal val libraryPlayback: org.siloserver.silo.repository.LibraryPlaybackPrefsRepository = koin.get()

@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -53,6 +55,7 @@ import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.playback.playTarget
 import org.siloserver.silo.linux.playback.resumeSeconds
+import org.siloserver.silo.playback.theme.ThemeMusicCoordinator
 import org.siloserver.silo.linux.ui.BackdropCard
 import org.siloserver.silo.linux.ui.ImageCache
 import org.siloserver.silo.linux.ui.LoadingView
@@ -96,7 +99,7 @@ private class DetailAction(
 )
 
 @Composable
-fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
+fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMusicCoordinator) {
     val (contentId, libraryId, titleHint) = route
     var detail by remember { mutableStateOf<ItemDetail?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -212,6 +215,12 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
     }
 
     val item = detail
+    val focused = LocalWindowInfo.current.isWindowFocused
+    val themes = item?.themes?.takeIf { it.items.isNotEmpty() }
+    DisposableEffect(music, route, themes, focused) {
+        if (focused && themes != null) music.show(route, themes)
+        onDispose { music.hide(route) }
+    }
     val spoilers = LocalSpoilers.current
     val hideOverview = item?.type == "episode" && spoilers.hidesOverview(EpisodeSpoilers.isUnwatched(item.userData))
     val translation = translationOption(appState, item?.contentId, item?.pendingTranslationLanguage?.takeUnless { hideOverview },

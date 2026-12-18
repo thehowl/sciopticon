@@ -149,6 +149,14 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         }
         if (settings.overridden(Keys.AutoPlayNext)) add(TvOption("Use profile autoplay") { settings.save(Keys.AutoPlayNext, null) })
         if (settings.overridden(Keys.AutoSkipCredits)) add(TvOption("Use profile credits setting") { settings.save(Keys.AutoSkipCredits, null) })
+        toggle(Keys.ThemeMusicEnabled, "Theme music on detail pages", settings.themeMusic)
+        if (settings.themeMusic) toggle(Keys.ThemeMusicLoop, "Repeat theme music", settings.loopThemes)
+        if (settings.overridden(Keys.ThemeMusicEnabled)) add(TvOption("Use profile theme music setting") {
+            settings.save(Keys.ThemeMusicEnabled, null)
+        })
+        if (settings.overridden(Keys.ThemeMusicLoop)) add(TvOption("Use profile repeat setting") {
+            settings.save(Keys.ThemeMusicLoop, null)
+        })
         add(TvOption("Refresh from server", settings::refresh))
         add(TvOption("Back", onBack))
     }

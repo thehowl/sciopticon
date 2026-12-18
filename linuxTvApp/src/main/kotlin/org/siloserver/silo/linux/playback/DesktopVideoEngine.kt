@@ -21,6 +21,7 @@ interface VideoEngine : AutoCloseable {
     fun play(url: String, startSeconds: Double, audioOnly: Boolean = false, startPaused: Boolean = false): Boolean
     fun setRate(rate: Float)
     fun setVolume(volume: Double)
+    fun setLooping(loop: Boolean)
     fun setAudioDelay(ms: Int)
     fun audioDelayMs(): Int?
     fun state(): State
@@ -131,7 +132,7 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
 
     init {
         player.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
-            override fun finished(mediaPlayer: MediaPlayer) { terminalState = State.ENDED }
+            override fun finished(mediaPlayer: MediaPlayer) { if (!looping) terminalState = State.ENDED }
             override fun error(mediaPlayer: MediaPlayer) { terminalState = State.ERROR }
         })
         val surface = factory.videoSurfaces().newVideoSurface(formatCallback, renderCallback, false)
@@ -140,6 +141,11 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
 
     override fun setRate(rate: Float) { player.controls().setRate(rate) }
     override fun setVolume(volume: Double) { player.audio().setVolume((volume * 100).toInt()) }
+    @Volatile private var looping = false
+    override fun setLooping(loop: Boolean) {
+        looping = loop
+        player.controls().setRepeat(loop)
+    }
     override fun setAudioDelay(ms: Int) { player.audio().setDelay(ms * 1000L) }
     override fun audioDelayMs() = (player.audio().delay() / 1000L).toInt()
 

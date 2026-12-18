@@ -101,6 +101,7 @@ class MpvVideoEngine(window: Window, private val style: SubtitleAppearance) : Vi
     // The command-line "set" verb rejects numeric IPC arguments. Use typed properties.
     override fun setRate(rate: Float) { command("set_property", "speed", rate) }
     override fun setVolume(volume: Double) { command("set_property", "volume", volume * 100) }
+    override fun setLooping(loop: Boolean) { command("set", "loop-file", if (loop) "inf" else "no") }
     override fun setAudioDelay(ms: Int) { command("set_property", "audio-delay", ms / 1000.0) }
     override fun audioDelayMs() = value("audio-delay")?.toDoubleOrNull()?.let { (it * 1000).roundToInt() }
 

@@ -48,6 +48,7 @@ internal class ViewingSettings(
         SettingKeys.PLAYBACK_SHOW_FORCED_SUBTITLES, Keys.SubtitleAppearance,
         Keys.PreferredQuality, Keys.MaxBitrateKbps, SettingKeys.CATALOG_METADATA_LANGUAGE,
         SettingKeys.UI_CARD_PRESENTATION, TitleArtController.KEY,
+        Keys.ThemeMusicEnabled, Keys.ThemeMusicLoop,
     ) + EpisodeSpoilers.KEYS + SeekIntervals.KEYS
     private var values by mutableStateOf(emptyMap<String, EffectiveSettingValue>())
     private var operation: Job? = null
@@ -92,6 +93,8 @@ internal class ViewingSettings(
     )
     val intro get() = IntroSkipMode.fromWire(value(Keys.IntroSkipMode)) ?: IntroSkipMode.Default
     val skipCredits get() = value(Keys.AutoSkipCredits).toBoolean()
+    val themeMusic get() = value(Keys.ThemeMusicEnabled).toBoolean()
+    val loopThemes get() = value(Keys.ThemeMusicLoop).toBoolean()
     val nextPrompt get() = value(Keys.NextUpPromptSeconds)?.toIntOrNull()?.coerceIn(0, 120) ?: 30
     // Keep an untouched Sciopticon installation opt-in. Honor an explicit server preference.
     val autoplay get() = if (values[Keys.AutoPlayNext]?.scope == null) localAutoplay

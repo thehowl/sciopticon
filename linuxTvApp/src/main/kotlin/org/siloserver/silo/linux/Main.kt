@@ -44,6 +44,7 @@ import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.input.TvInputRegistry
 import org.siloserver.silo.linux.playback.nativePlaybackAvailable
+import org.siloserver.silo.linux.playback.rememberThemeMusic
 import org.siloserver.silo.linux.platform.DesktopPaths
 import org.siloserver.silo.linux.platform.packageRoot
 import com.sun.jna.NativeLibrary
@@ -210,6 +211,7 @@ internal fun handleKeyboard(event: KeyEvent, registry: TvInputRegistry): Boolean
 
 @Composable
 private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?, onExit: () -> Unit) {
+    val music = rememberThemeMusic(appState, playerWindow)
     Box(Modifier.fillMaxSize().background(TvColors.Background)) {
         when (val route = appState.route) {
             AppRoute.Starting -> LoadingView("Starting Sciopticon…")
@@ -220,7 +222,7 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
             AppRoute.Profiles -> ProfilesScreen(appState)
             AppRoute.ManageProfiles -> ManageProfiles(appState)
             AppRoute.Shell -> ShellScreen(appState, onExit)
-            is AppRoute.Detail -> DetailScreen(appState, route)
+            is AppRoute.Detail -> DetailScreen(appState, route, music)
             is AppRoute.Extras -> ExtrasScreen(appState, route)
             is AppRoute.Player -> {
                 val remote = if (route.party == null) rememberVideoRemote(appState) else null
