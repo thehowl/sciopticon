@@ -51,6 +51,22 @@ private fun bitrate(kbps: Int?) = when {
 }
 
 @Composable
+internal fun TapIntervalPicker(app: SiloAppState, key: String, onBack: () -> Unit) {
+    val settings = app.viewing
+    val selected = settings.tapSeconds(key)
+    val times = SeekIntervals.CHOICES
+    val choices = times.map { time ->
+        TvOption("$time seconds" + if (selected == time) "    ·    Selected" else "") {
+            settings.save(key, JsonPrimitive(time))
+            onBack()
+        }
+    } + TvOption("Clear profile setting") { settings.save(key, null); onBack() }
+    TvOptionList(intervals.getValue(key), choices, onBack,
+        "Changes taps for this profile across devices. Holding still moves smoothly.",
+        focus = remember(key) { mutableIntStateOf(times.indexOf(selected)) })
+}
+
+@Composable
 internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
     val settings = app.viewing
     val focus = remember { mutableIntStateOf(0) }
@@ -73,17 +89,7 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         return
     }
     if (key != null && key in intervals) {
-        val selected = settings.tapSeconds(key)
-        val times = SeekIntervals.CHOICES
-        val choices = times.map { time ->
-            TvOption("$time seconds" + if (selected == time) "    ·    Selected" else "") {
-                settings.save(key, JsonPrimitive(time))
-                picker = null
-            }
-        } + TvOption("Clear profile setting") { settings.save(key, null); picker = null }
-        TvOptionList(intervals.getValue(key), choices, { picker = null },
-            "Changes taps for this profile across devices. Holding still moves smoothly.",
-            focus = remember(key) { mutableIntStateOf(times.indexOf(selected)) })
+        TapIntervalPicker(app, key) { picker = null }
         return
     }
     if (key == Keys.PreferredQuality || key == Keys.MaxBitrateKbps) {

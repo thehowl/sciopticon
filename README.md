@@ -180,8 +180,10 @@ and return to the lobby, or end the party from there.
 
 When a profile has an audio library, **Audio** appears beside the video
 tabs. Audiobooks use one timeline across all parts. Press Up to choose
-a chapter, set narration speed or a sleep timer, or add, revisit and remove
-bookmarks. Bookmarks stay on this device for the current server and profile.
+a chapter, set skip intervals or a sleep timer, or manage bookmarks.
+**Speed** offers 0.5× to 3× in 0.05× steps. Save a default to use the same
+speed for other audiobooks. Bookmarks and narration speed stay on this
+device for the current server and profile.
 
 On Home, a preview follows the focused card. Press Y to change watchlist,
 favorite or watched status, or remove a card from Continue Watching or Next Up.

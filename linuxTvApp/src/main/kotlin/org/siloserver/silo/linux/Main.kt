@@ -232,7 +232,7 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
                 DisposableEffect(route.shuffle) {
                     onDispose { route.shuffle?.stopInBackground() }
                 }
-                val listening = remember { ListeningState() }
+                val listening = remember { ListeningState(appState) }
                 key(route) { PlayerScreen(appState, route, playerWindow, remote, listening) }
             }
             AppRoute.Settings -> SettingsScreen(appState)

@@ -32,13 +32,28 @@ import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.audiobook.AudiobookBookmark
+import org.siloserver.silo.model.settings.SettingKeys
 import java.util.UUID
+import kotlin.math.roundToInt
 
 internal fun sleepMinutes(saved: Int) = sortedSetOf(0, 15, 30, 45, 60, 90, saved).toList()
 
 /** One deadline across playback plans, audiobook parts and consecutive episodes. */
-internal class ListeningState {
-    var rate by mutableStateOf(1f)
+internal class ListeningState(private val app: SiloAppState) {
+    private val rateKey = app.serverRegistry.activeEntry.value?.let {
+        "narration:${it.id}:${it.accountId}:${app.activeProfile?.id}"
+    }
+    // Integer steps keep repeated 0.05× adjustments exact.
+    private var steps by mutableIntStateOf(rateKey?.let { app.preferences.getInt(it, 20).coerceIn(10, 60) } ?: 20)
+    val rate get() = steps / 20f
+
+    fun adjustRate(delta: Int) { steps = (steps + delta).coerceIn(10, 60) }
+    fun setRate(rate: Float) { steps = (rate * 20).roundToInt().coerceIn(10, 60) }
+    fun saveRate() {
+        rateKey?.let { app.preferences.edit().putInt(it, steps).apply() }
+        app.trace("narration-default:$rate")
+    }
+
     var sleepAt by mutableStateOf<Long?>(null)
         private set
 
@@ -95,6 +110,8 @@ internal fun AudioOptions(
         app.trace("bookmarks:count=${marks.size}")
     }
     var page by remember { mutableStateOf("Listening") }
+    val menuFocus = remember { mutableIntStateOf(0) }
+    var interval by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<AudiobookBookmark?>(null) }
     fun back() {
         when {
@@ -119,8 +136,15 @@ internal fun AudioOptions(
                 val name = chapter.title?.takeIf { it.isNotBlank() } ?: "Chapter ${index + 1}"
                 add(TvOption("$time    $name") { jump(chapter.startSeconds) })
             }
-            page == "Speed" -> listOf(.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed ->
-                add(TvOption("$speed×") { listening.rate = speed; dismiss() })
+            page == "Speed" -> {
+                add(TvOption("Use ${listening.rate}×", dismiss))
+                add(TvOption("Set ${listening.rate}× as audiobook default") { listening.saveRate(); dismiss() })
+                listOf(.5f, .75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f).forEach { speed ->
+                    add(TvOption("$speed×" + if (speed == listening.rate) "    ·    Selected" else "") {
+                        listening.setRate(speed)
+                        dismiss()
+                    })
+                }
             }
             page == "Sleep timer" -> sleepMinutes(app.viewing.timerMinutes).forEach { minutes ->
                 add(TvOption(if (minutes == 0) "Off" else "$minutes minutes") {
@@ -144,17 +168,33 @@ internal fun AudioOptions(
                 add(TvOption("Speed    ${listening.rate}×") { page = "Speed" })
                 add(TvOption("Bookmarks    ${marks.size}") { page = "Bookmarks" })
                 add(TvOption("Sleep timer    ·    ${listening.remaining() ?: "Off"}") { page = "Sleep timer" })
+                fun skip(key: String, label: String) {
+                    if (app.viewing.supports(key)) add(TvOption("$label    ·    ${app.viewing.tapSeconds(key)} seconds") {
+                        interval = key
+                    })
+                }
+                skip(SettingKeys.PLAYER_AUDIOBOOK_SKIP_BACK_SECONDS, "Skip back")
+                skip(SettingKeys.PLAYER_AUDIOBOOK_SKIP_FORWARD_SECONDS, "Skip forward")
                 add(TvOption("Return to player", dismiss))
             }
         }
     }
     Box(Modifier.fillMaxSize().background(TvColors.Background)) {
+        interval?.let { key ->
+            TapIntervalPicker(app, key) { interval = null }
+            return@Box
+        }
         androidx.compose.runtime.key(page, selected) {
-            val focus = remember {
+            val focus = if (page == "Listening") menuFocus else remember {
                 val saved = app.viewing.timerMinutes
                 mutableIntStateOf(if (page == "Sleep timer" && listening.sleepAt == null) sleepMinutes(saved).indexOf(saved) else 0)
             }
-            TvOptionList(page, options, ::back, session.title, focus = focus)
+            val speed = page == "Speed"
+            val hint = if (speed) "{Left} Slower    {Right} Faster    ·    0.05× steps\nThe default applies to audiobooks on this device."
+                else session.title
+            TvOptionList(page, options, ::back, hint, focus = focus,
+                error = app.viewing.error.takeIf { page == "Listening" }, busy = page == "Listening" && app.viewing.busy,
+                adjust = if (speed) { delta -> listening.adjustRate(delta); focus.intValue = 0 } else null)
         }
     }
 }

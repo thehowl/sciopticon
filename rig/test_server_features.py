@@ -401,8 +401,9 @@ def audiobook():
     print("PASS author, series and narrator lists open matching books and restore focus")
     drive.tap("X", .5)
     wait_log("audio-ready:part=1:chapters=2:offset_ms=0")
-    actions("Up Down Select Down Down Select")
+    actions("Up Down Select Right Right Right Right Right Down Select")
     wait_log("audio-rate:1.25")
+    wait_log("narration-default:1.25")
     actions("Up Down Down Select Select")
     wait_log("bookmarks:count=1")
     actions("Back Back Up Select Down Select")
@@ -417,6 +418,7 @@ def audiobook():
     mark = len(read_log())
     drive.tap("X", .45)
     wait_log("audio-ready:part=2", after=mark)
+    wait_log("audio-rate:1.25", after=mark)
     log = wait_log("player-started:", after=mark)
     assert 500 < int(re.search(r"start_ms=(\d+)", log[mark:])[1]) < 10000
     print("PASS audiobook chapters, narration speed, bookmark and whole-book resume")

@@ -127,7 +127,7 @@ internal fun PlayerScreen(
     route: AppRoute.Player,
     playerWindow: Window?,
     remote: VideoRemote? = null,
-    listening: ListeningState = remember { ListeningState() },
+    listening: ListeningState = remember { ListeningState(appState) },
 ) {
     var request by remember { mutableStateOf(route) }
     var attempt by remember { mutableStateOf(0) }
