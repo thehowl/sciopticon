@@ -105,11 +105,10 @@ private class DetailAction(
     val filled: Boolean = true,
     val tooltip: String? = null,
     val progress: Float? = null,
+    // Start Over can move other actions, and the book completion toggle changes both icon and label.
+    val key: String = icon?.name ?: label,
     val select: () -> Unit,
-) {
-    // Start Over can appear or disappear when the selected episode changes.
-    val key = icon?.name ?: label
-}
+)
 
 @Composable
 fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMusicCoordinator) {
@@ -443,7 +442,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             val done = item?.userData?.played == true
             val change = WatchedChange(contentId, "audiobook", !done)
             add(DetailAction(if (done) "Finished" else change.label, MediaGlyph.Check.takeIf { done },
-                tooltip = change.label.takeIf { done }) { finish = change })
+                tooltip = change.label.takeIf { done }, key = "book-completion") { finish = change })
             add(DetailAction("About") { information = true })
         }
         if (hasOptions || related.isNotEmpty()) add(DetailAction(if (isBook) "Explore book" else "More") {
