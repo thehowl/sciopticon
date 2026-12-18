@@ -107,8 +107,15 @@ controls work independently of the optional phone remote.
 
 **Series track preferences** or **Movie track preferences** saves audio
 and subtitles for future plays on this profile. Choose **Automatic** to
-clear either preference. The regular **Audio** and **Subtitles** menus
-change the current session only.
+clear either preference.
+
+The regular **Audio** and **Subtitles** menus keep your choices while
+you continue a series through **Play next**, autoplay or shuffle. The
+next episode matches the language and track details even when the order
+changes. **Off** keeps captions off. If a choice is missing or ambiguous,
+Sciopticon uses your normal settings for that episode and tries your
+choice again on the next one. Leaving the player clears these temporary
+choices.
 
 For Steam Input, use the standard **Gamepad** template. SDL3 handles mapped
 controllers, including disconnects and reconnects. ControllerImage matches
@@ -328,7 +335,8 @@ Vision labels describe the source file. Both Linux players output SDR.
 Encodes of the same cut can share a resume point. Each part of a split
 movie has its own playback time.
 Highlight a version and follow the **Audio and subtitles** prompt to
-choose tracks before starting. The choices apply to this playback only.
+choose tracks before starting. For a series, Sciopticon also looks for
+a matching version and tracks as you continue to the next episode.
 **Automatic** follows your saved settings. **Off** disables subtitles
 even when your settings normally turn them on.
 **Trailers and extras** plays bonus videos stored on your server. For

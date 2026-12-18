@@ -71,7 +71,7 @@ python3 rig/test_search.py    # featured translation, scoped people and request 
 python3 rig/test_titles.py    # watched status, grouped encodes, collections, shuffle
 python3 rig/test_detail_actions.py  # description focus, trailer permissions and delayed results
 python3 rig/test_remux.py     # start a growing HLS playlist with alternate audio
-python3 rig/test_remote_episode.py  # approved phone while the next video opens (Python 3.13+)
+python3 rig/test_remote_episode.py  # approved phone and reordered episode tracks (Python 3.13+)
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
 python3 rig/test_badges.py    # profile isolation and badge placement at 1280×800
 python3 rig/test_buffering.py # throttle video, verify a lower plan and restore
@@ -162,6 +162,12 @@ duplicate deployments collapse into one result, mismatched and oversized
 identities and redirects are rejected, and anonymous probes carry no session
 or device headers. It also checks cancellation, protocol and port editing,
 preservation of the base path and HTTP approval before setup.
+
+The remote episode test uses an approved SiloCast phone to change both
+audio and subtitles, then start the next episode. Both tracks move from
+second to first in the new file. During a delayed start the phone sees
+the new clock without stale track IDs. Once ready, the test checks the
+selected languages, pauses playback and stops the new session.
 
 The server features suite creates a loopback-only container from a locally
 available `ghcr.io/silo-server/silo-server:latest` image (`SILO_RIG_IMAGE`

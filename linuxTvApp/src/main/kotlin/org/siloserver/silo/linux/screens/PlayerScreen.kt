@@ -505,7 +505,8 @@ private fun PlayerAttempt(
                 }
                 is PlaybackAction.SetAudioTrack, is PlaybackAction.SetSubtitleTrack -> {
                     val session = activeSession ?: return false
-                    val choices = VideoChoices(session, engine)
+                    // A server command changes only the active stream.
+                    val choices = VideoChoices(session, engine, episodeChoices = null)
                     val selection = if (action is PlaybackAction.SetAudioTrack) {
                         choices.selectAudio(choices.audio.getOrNull(action.index) ?: return false)
                     } else {
@@ -948,7 +949,7 @@ private fun PlayerAttempt(
                     val pick = result.data.current
                     appState.trace("shuffle-advanced")
                     appState.replace(AppRoute.Player(pick.contentId, route.libraryId, startPosition = 0.0,
-                        titleHint = pick.title, shuffle = shuffle, automaticStarts = starts))
+                        titleHint = pick.title, shuffle = shuffle, automaticStarts = starts, episodeChoices = session.episodeChoices))
                 }
                 else -> {
                     next = shuffle.upcoming(session.contentId)
@@ -962,7 +963,7 @@ private fun PlayerAttempt(
         val starts = if (automatic) automaticStarts + 1 else 0
         if (shuffle != null) updateShuffle(true, starts)
         else appState.replace(AppRoute.Player(pick.contentId, route.libraryId, startPosition = 0.0,
-            titleHint = session?.title, automaticStarts = starts))
+            titleHint = session?.title, automaticStarts = starts, episodeChoices = session?.episodeChoices))
     }
     fun setDelay(delta: Long) {
         if (session == null || engine == null) return
@@ -1067,7 +1068,8 @@ private fun PlayerAttempt(
                     onPick = { updateShuffle(false) },
                     onStop = { appState.back() },
                     onReplay = {
-                        restart(AppRoute.Player(session.contentId, route.libraryId, route.fileId, 0.0, session.title, shuffle = shuffle), false)
+                        restart(AppRoute.Player(session.contentId, route.libraryId, route.fileId, 0.0, session.title,
+                            shuffle = shuffle, episodeChoices = session.episodeChoices), false)
                     },
                     onDismiss = {
                         if (ended) appState.back() else {

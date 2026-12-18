@@ -40,6 +40,8 @@ import org.siloserver.silo.model.playback.LEARNED_LIMIT_IGNORE
 import org.siloserver.silo.model.playback.PlaybackPlanV3
 import org.siloserver.silo.model.playback.PlaybackReplanRequestV3
 import org.siloserver.silo.model.catalog.isAudiobookItemType
+import org.siloserver.silo.model.catalog.playbackEditions
+import org.siloserver.silo.model.playback.buildPlaybackSubtitleChoices
 import org.siloserver.silo.model.navigation.MediaMode
 import org.siloserver.silo.model.navigation.tvMediaModeForLibraryType
 import org.siloserver.silo.model.playback.QUALITY_CHANGE_V3_OPERATION
@@ -63,7 +65,14 @@ import org.siloserver.silo.network.AuthScopeSnapshot
 import org.siloserver.silo.network.getOrNull
 import org.siloserver.silo.network.isSameHttpOrigin
 import org.siloserver.silo.playback.ADMIN_ENDED_PLAYBACK_NOTICE
+import org.siloserver.silo.playback.EpisodeSubtitleMode
+import org.siloserver.silo.playback.captureEpisodeSourceIntent
+import org.siloserver.silo.playback.captureEpisodeSubtitleIntent
+import org.siloserver.silo.playback.episodeAudioIntent
 import org.siloserver.silo.playback.nextEpisodeAfter
+import org.siloserver.silo.playback.resolveEpisodeSourceIntent
+import org.siloserver.silo.playback.resolveEpisodeSubtitleIntent
+import org.siloserver.silo.playback.resolveOn
 import org.siloserver.silo.playback.resolvePreferredAudioTrackOrdinal
 import org.siloserver.silo.playback.selectPlaybackVersion
 import org.siloserver.silo.repository.CatalogRepository
@@ -75,6 +84,7 @@ data class DesktopPlaybackSession(
     val seriesId: String?,
     val contentId: String,
     val episode: EpisodeLocation?,
+    val episodeChoices: EpisodeChoices?,
     val episodeLabels: String?,
     val audio: AudioPart?,
     val streamUrl: String,
@@ -283,6 +293,24 @@ private suspend fun CatalogRepository.seriesTarget(seriesId: String, libraryId: 
 // -1 means subtitles were explicitly switched off and stays off the wire.
 data class VersionTracks(val version: FileVersion, val audioIndex: Int?, val subtitleIndex: Int?)
 
+// Shared only by consecutive solo episodes and their replacement plans. A
+// fallback on one file must not overwrite what the viewer originally chose.
+class EpisodeChoices internal constructor(
+    private val owner: AuthScopeSnapshot,
+    private val seriesId: String,
+    version: FileVersion?,
+    picks: VersionTracks?,
+) {
+    internal val source = version?.let(::captureEpisodeSourceIntent)
+    internal var audio = picks?.audioIndex?.let { picks.version.audioTracks?.getOrNull(it)?.episodeAudioIntent() }
+    internal var subtitle = captureEpisodeSubtitleIntent(picks?.subtitleIndex, picks?.version?.episodeSubtitles().orEmpty())
+
+    internal fun appliesTo(current: AuthScopeSnapshot, episode: EpisodeLocation) =
+        episode.seriesId == seriesId && owner.profileId == current.profileId && owner.isSameIdentityAs(current)
+}
+
+private fun FileVersion.episodeSubtitles() = buildPlaybackSubtitleChoices(subtitleTracks.orEmpty(), emptyList())
+
 suspend fun startDesktopPlayback(
     appState: SiloAppState,
     route: AppRoute.Player,
@@ -315,9 +343,17 @@ suspend fun startDesktopPlayback(
         AudioPart(book, book.tracks[book.trackIndexAt(position)], watchDetail.posterUrl, owner)
     } else null
     val settings = appState.viewing
+    val episode = EpisodeLocation.from(watchDetail.seriesId, watchDetail.seasonNumber, watchDetail.episodeNumber, playableId)
+    val carried = if (episode != null && route.party == null && audio == null) {
+        route.episodeChoices?.takeIf { it.appliesTo(owner, episode) }
+    } else null
+    val preferredSource = carried?.source?.let { source ->
+        val versions = playbackEditions(watchDetail.versions, watchDetail.playbackVariants).flatMap { it.versions }
+        resolveEpisodeSourceIntent(source, versions)
+    }
     val selected = audio?.track?.fileId ?: route.fileId
     val version = if (selected == null) {
-        selectPlaybackVersion(watchDetail.versions, preferred, settings.resolution, watchDetail.playbackVariants)
+        selectPlaybackVersion(watchDetail.versions, preferredSource ?: preferred, settings.resolution, watchDetail.playbackVariants)
     } else watchDetail.versions.firstOrNull { it.fileId == selected }
         ?: return DesktopPlaybackResult.Failed("This version is no longer available. Choose another version.")
     if (route.party != null && (version.fileId != route.party.fileId || audio != null)) {
@@ -336,8 +372,14 @@ suspend fun startDesktopPlayback(
             (picks.subtitleIndex ?: -1) >= 0 && picks.version.subtitleTracks != version.subtitleTracks)) {
         return DesktopPlaybackResult.Failed("The tracks for this version changed. Choose them again.")
     }
-    val subtitleIndex = picks?.subtitleIndex?.takeIf { it >= 0 }
-    val selectedAudio = version.effectiveAudioTrackIndex?.takeIf { it in audioTracks.indices }
+    val episodeChoices = if (episode != null && route.party == null && audio == null) {
+        carried ?: EpisodeChoices(owner, episode.seriesId, version.takeIf { route.fileId != null }, picks)
+    } else null
+    val subtitleChoice = picks?.subtitleIndex ?: carried?.subtitle?.takeUnless { it.mode == EpisodeSubtitleMode.AUTO }
+        ?.let { resolveEpisodeSubtitleIntent(it, version.episodeSubtitles()).trackIndex }
+    val subtitleIndex = subtitleChoice?.takeIf { it >= 0 }
+    val selectedAudio = carried?.audio?.resolveOn(audioTracks)
+        ?: version.effectiveAudioTrackIndex?.takeIf { it in audioTracks.indices }
     val audioIndex = when {
         audio != null || route.party != null || audioTracks.size < 2 -> null
         picks?.audioIndex != null -> picks.audioIndex
@@ -398,7 +440,6 @@ suspend fun startDesktopPlayback(
         is ApiResult.Error -> return DesktopPlaybackResult.Failed(result.message.ifBlank { result.error })
         is ApiResult.NetworkError -> return DesktopPlaybackResult.Failed("Couldn't reach the server to start playback.")
     }
-    val episode = EpisodeLocation.from(watchDetail.seriesId, watchDetail.seasonNumber, watchDetail.episodeNumber, playableId)
     val title = watchDetail.title.ifBlank { route.titleHint ?: "Playback" }
     val markers = MarkerTimeline.resolve(
         version.markerSegments, version.intro ?: watchDetail.intro, version.credits ?: watchDetail.credits,
@@ -419,6 +460,7 @@ suspend fun startDesktopPlayback(
         seriesId = watchDetail.seriesId?.takeIf { it.isNotBlank() },
         contentId = playableId,
         episode = episode,
+        episodeChoices = episodeChoices,
         audio = audio,
         streamUrl = "",
         headers = emptyMap(),
@@ -441,7 +483,7 @@ suspend fun startDesktopPlayback(
         appState.stopPlayback(session.sessionId, null)
         return started
     }
-    if (audio != null || route.party != null || picks?.subtitleIndex != null) return started
+    if (audio != null || route.party != null || subtitleChoice != null) return started
 
     // The server inventory includes external tracks the decoder cannot see until mounted.
     // Resolve only at launch: an explicit switch or later quality change must keep its choice.

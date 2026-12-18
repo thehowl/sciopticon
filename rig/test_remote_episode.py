@@ -3,6 +3,7 @@
 import http.server
 import os
 import re
+import subprocess
 import tempfile
 import threading
 from pathlib import Path
@@ -14,7 +15,7 @@ from test_buffering import SlowLink
 from test_device_login import actions
 from test_linux_tv import drive, read_log, wait_log, wait_screen
 from test_playback_control import login
-from test_server_features import server
+from test_server_features import api, server
 from test_titles import media, setup
 
 
@@ -26,8 +27,27 @@ class DelayedVideo(SlowLink):
         super().dispatch()
 
 
+def episode_tracks(folder):
+    # The same choices move from the second stream to the first in the next episode.
+    cue = folder.parent / "cue.srt"
+    cue.write_text("1\n00:00:00,000 --> 00:01:28,000\nTest captions\n")
+    for path, languages in zip(sorted(folder.rglob("*.mp4")), [("eng", "ita"), ("ita", "eng")], strict=True):
+        args = ["ffmpeg", "-v", "error", "-i", path, "-i", cue, "-map", "0:v",
+                "-map", "0:a", "-map", "0:a", "-map", "1:s", "-map", "1:s", "-c", "copy"]
+        for index, language in enumerate(languages):
+            args.extend([f"-metadata:s:a:{index}", "language=" + language,
+                         f"-metadata:s:s:{index}", "language=" + language])
+        subprocess.run([*args, path.with_suffix(".mkv")], check=True)
+        path.unlink()
+    cue.unlink()
+
+
 def exercise(root, link):
-    password, _, _, _ = setup(link.origin)
+    password, headers, _, _ = setup(link.origin)
+    shows = next(lib["id"] for lib in api(link.origin, "user/libraries", headers=headers)["items"]
+                 if lib["type"] == "series")
+    api(link.origin, f"library-playback-prefs/{shows}",
+        dict(audio_language="eng", subtitle_language="eng", subtitle_mode="always"), headers, method="PATCH")
     login(root / "app", f"http://127.0.0.1:{link.server_port}", password)
     drive.tap("RB", .5)
     wait_log("library-loaded:Shows:")
@@ -49,6 +69,15 @@ def exercise(root, link):
         wait_screen(.35)
         actions("Right Select")
         first = receive(matches=lambda s: s["hasNextEpisode"] and not s["isLoading"])
+        assert "selected-tracks:audio=0:subtitle=0" in read_log()
+        send("control", name="pause")
+        receive(matches=lambda s: not s["isPlaying"])
+        for kind in ("audio", "subtitle"):
+            track, = [t for t in first[kind + "Tracks"] if "Italian" in t["title"]]
+            send("control", name="select_" + kind + "_track", trackId=track["trackId"])
+            receive(matches=lambda s: not s["isLoading"] and s.get("selected" + kind.title() + "TrackId") == track["trackId"])
+        assert "selected-tracks:audio=1:subtitle=1" in read_log()
+        print("PASS approved phone changes English audio and captions to Italian before advancing")
         mark = len(read_log())
         link.delay = True
         send("control", name="play_next")
@@ -65,6 +94,12 @@ def exercise(root, link):
             link.release.set()
         state = receive(matches=lambda s: not s["isLoading"] and s["isPlaying"])
         assert state["sessionId"] == preparing["sessionId"] and state["audioTracks"]
+        for kind in ("audio", "subtitle"):
+            selected = state.get("selected" + kind.title() + "TrackId")
+            track, = [t for t in state[kind + "Tracks"] if t["trackId"] == selected]
+            assert "Italian" in track["title"], (kind, track["title"])
+        assert "selected-tracks:audio=0:subtitle=0" in read_log()[mark:]
+        print("PASS next episode keeps Italian audio and captions when both track orders change")
         send("control", name="pause")
         receive(matches=lambda s: not s["isPlaying"] and not s["isLoading"])
         send("control", name="stop")
@@ -80,6 +115,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=rig.STATE) as folder:
         root = Path(folder).resolve()
         media(root / "media")
+        episode_tracks(root / "media/shows")
         with server(root / "media") as base, http.server.ThreadingHTTPServer(("127.0.0.1", 0), DelayedVideo) as link:
             link.origin, link.media, link.changes = base, None, ["unthrottled"]
             link.delay = False

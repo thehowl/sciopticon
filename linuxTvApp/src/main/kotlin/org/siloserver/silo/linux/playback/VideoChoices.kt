@@ -12,6 +12,8 @@ import org.siloserver.silo.model.playback.activePlaybackQualityId
 import org.siloserver.silo.model.playback.isUnplayableSubtitle
 import org.siloserver.silo.model.playback.playbackQualityMenu
 import org.siloserver.silo.model.playback.reportedQuality
+import org.siloserver.silo.playback.captureEpisodeSubtitleIntent
+import org.siloserver.silo.playback.episodeAudioIntent
 
 private fun subtitleCodecLabel(codec: String?): String? = when (codec) {
     "mov_text" -> "MP4 text"
@@ -76,7 +78,11 @@ internal fun PlaybackSubtitleInventoryItemV3.subtitleInfo() = PlayerSubtitleInfo
 
 // The local menu and phone must offer the same tracks. An engine ID only
 // selects a decoded stream; a source identity requires a new server plan.
-internal class VideoChoices(val session: DesktopPlaybackSession, private val engine: VideoEngine) {
+internal class VideoChoices(
+    val session: DesktopPlaybackSession,
+    private val engine: VideoEngine,
+    private val episodeChoices: EpisodeChoices? = session.episodeChoices,
+) {
     val tracks = session.plan.selectedTracks
     val quality = session.request.qualityPreference
     val qualities = playbackQualityMenu(session.plan.availableQualities)
@@ -110,12 +116,19 @@ internal class VideoChoices(val session: DesktopPlaybackSession, private val eng
 
     /** Returns the new selection only when the server must change the plan. */
     fun selectAudio(option: TrackOption?): SelectedPlaybackTracksV3? {
+        // Decoder IDs are local to the player. Only Direct Play exposes the
+        // original order, and only a complete inventory can be mapped safely.
+        val ordinal = option?.source?.index ?: if (session.delivery == PlaybackDelivery.ORIGINAL_HTTP &&
+            decodedAudio.size == sourceAudio.size) decodedAudio.indexOfFirst { it.id == option?.id } else -1
+        episodeChoices?.audio = sourceAudio.getOrNull(ordinal)?.episodeAudioIntent()
         if (option?.source != null) return tracks.copy(audio = option.source)
         engine.selectAudio(option?.id ?: -1)
         return null
     }
 
     fun selectSubtitle(option: TrackOption?): SelectedPlaybackTracksV3? {
+        val index = if (option == null) -1 else option.source?.index
+        episodeChoices?.subtitle = captureEpisodeSubtitleIntent(index, inventory)
         if (option?.source != null || option == null && tracks.subtitle != null) return tracks.copy(subtitle = option?.source)
         engine.selectSubtitle(option?.id ?: -1)
         return null
