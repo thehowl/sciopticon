@@ -77,6 +77,7 @@ import org.siloserver.silo.network.map
 import org.siloserver.silo.overlays.CardWatchStatus
 import org.siloserver.silo.overlays.OverlayDataExtractor
 import org.siloserver.silo.repository.searchPeopleResult
+import org.siloserver.silo.viewmodel.CollectionsViewModel
 import org.siloserver.silo.viewmodel.SectionBrowseArgs
 import org.siloserver.silo.viewmodel.SectionBrowseViewModel
 
@@ -381,9 +382,32 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
     var retry by remember { mutableStateOf(0) }
     val scroll = rememberLazyGridState()
     val books = route.books
+    val personal = route.cards.isEmpty() && route.peopleQuery == null && books == null
+    val collections = if (personal) remember(route, retry) { CollectionsViewModel(app.collectionRepository) } else null
+    DisposableEffect(collections) { onDispose { collections?.viewModelScope?.cancel() } }
+    val state = collections?.uiState?.collectAsState()?.value
+    val groups = state?.sections?.takeIf { state.groups.isNotEmpty() }.orEmpty()
+    // Null selects the whole list. The unnamed section has no server ID.
+    val groupIndex = groups.indexOfFirst { it.groupId.orEmpty() == route.collectionGroup }
+    val group = groups.getOrNull(groupIndex)
     var cursor by remember { mutableStateOf<CatalogContinuationV2?>(null) }
     val needsPage = books != null && route.focus >= links.size - 12
-    LaunchedEffect(route, retry, needsPage, cursor) {
+    LaunchedEffect(route, retry, needsPage, cursor, state, group) {
+        if (state != null) {
+            loading = state.isLoading
+            error = state.error?.toDisplayString()
+            if (loading || error != null) return@LaunchedEffect
+            val entries = group?.collections ?: (state.sections.flatMap { it.collections } + state.collections).distinctBy { it.id }
+            links = entries.map {
+                val count = it.itemCount?.let { n -> if (n == 1) "1 title" else "$n titles" }
+                ShelfLink(Shelf.Collection(it.id, it.name, null, true), it.posterUrl, count, it.posterThumbhash)
+            }
+            val previous = entries.indexOfFirst { it.id == route.returnCollection }
+            route.focus = if (previous >= 0) previous else route.focus.coerceAtMost(links.lastIndex.coerceAtLeast(0))
+            route.returnCollection = null
+            app.trace("links-loaded:${route.title}:count=${links.size}:group=${groupIndex + 1}")
+            return@LaunchedEffect
+        }
         if (route.cards.isNotEmpty()) {
             app.trace("links-loaded:${route.title}:count=${links.size}")
             return@LaunchedEffect
@@ -401,13 +425,9 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
                     ShelfLink(Shelf.Books(books, group.name), group.posterUrls.firstOrNull(), count + progress)
                 }
             }
-        } else if (route.peopleQuery != null) {
-            app.catalogRepository.searchPeopleResult(route.peopleQuery, app.peopleMediaScopes()).map { people ->
+        } else {
+            app.catalogRepository.searchPeopleResult(requireNotNull(route.peopleQuery), app.peopleMediaScopes()).map { people ->
                 people.map { person -> ShelfLink(Shelf.Person(person.id, person.name), person.photoUrl, person.birthplace) }
-            }
-        } else app.collectionRepository.listCollections().map { groups ->
-            groups.collections.map {
-                ShelfLink(Shelf.Collection(it.id, it.name, null, true), it.posterUrl, it.itemCount?.let { n -> "$n titles" })
             }
         }
         loading = false
@@ -420,22 +440,31 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
     }
     val index = route.focus.coerceIn(0, links.lastIndex.coerceAtLeast(0))
     LaunchedEffect(index, links.size, columns) { if (links.isNotEmpty()) scroll.animateScrollToItem(index / columns * columns) }
-    val personal = route.cards.isEmpty() && route.peopleQuery == null && books == null
     var editing by remember { mutableStateOf(false) }
     if (editing) {
         EditCollections(app, (links.getOrNull(index)?.page as? Shelf.Collection)?.id, onDone = {
             editing = false
+            route.collectionGroup = null
+            route.returnCollection = (links.getOrNull(index)?.page as? Shelf.Collection)?.id
             retry++
         }, onBack = { editing = false })
         return
     }
     fun select(i: Int) {
         route.focus = i
+        if (personal) route.returnCollection = (links[i].page as Shelf.Collection).id
         app.navigate(links[i].page)
     }
     RegisterTvInput { action ->
         when {
             action == TvAction.Back -> app.back()
+            personal && loading -> Unit
+            groups.isNotEmpty() && (action == TvAction.SeekForward || action == TvAction.SeekBack) -> {
+                val delta = if (action == TvAction.SeekForward) 1 else -1
+                val next = (groupIndex + 1 + delta).mod(groups.size + 1) - 1
+                route.collectionGroup = groups.getOrNull(next)?.let { it.groupId.orEmpty() }
+                route.focus = 0
+            }
             error != null && (action == TvAction.Options || action == TvAction.Select && links.isEmpty()) -> {
                 loading = links.isEmpty()
                 retry++
@@ -456,6 +485,15 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
         Text(route.title, modifier = Modifier.padding(horizontal = 54.dp), color = TvColors.OnSurface,
             style = MaterialTheme.typography.displaySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (personal && error == null && !loading) {
+            if (groups.isNotEmpty()) {
+                Row(Modifier.padding(horizontal = 54.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PromptText("{SeekBack}  ")
+                    Text(group?.title?.toDisplayString() ?: "All collections", color = TvColors.OnSurface,
+                        style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false))
+                    PromptText("  {SeekForward}")
+                }
+            }
             PromptText(if (links.isEmpty()) "{Select} Create a collection    ·    {Back} Back"
                 else "{Select} Open    ·    {Options} Manage collections    ·    {Back} Back",
                 color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp))
@@ -467,6 +505,8 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
             loading -> LoadingView()
             links.isEmpty() && books != null && error == null -> EmptyView(MediaGlyph.Stack, "No ${route.title.lowercase()} found",
                 "Check the audiobook metadata or choose another library.")
+            links.isEmpty() && error == null && group != null -> EmptyView(MediaGlyph.Stack, "This group is empty",
+                "{SeekBack}{SeekForward} Choose another group")
             links.isEmpty() && error == null && personal -> EmptyView(MediaGlyph.Stack, "Create your first collection",
                 "Add movies and series from My collections in title options.")
             links.isEmpty() && error == null && route.peopleQuery != null -> EmptyView(MediaGlyph.Compass, "No matching people",

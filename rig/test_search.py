@@ -37,6 +37,14 @@ class Catalog(http.server.BaseHTTPRequestHandler):
         series = dict(content_id=front.series, type="series", title="Series")
         if path.endswith("/user/libraries"):
             return dict(items=[dict(id=front.library, name="Video", type="mixed", sort_order=0)])
+        if path == "/api/v2/collections":
+            groups = [dict(id="2", name="Later", sort_order=2), dict(id="1", name="Weekend", sort_order=1)]
+            picks = [dict(id="41", name="Saturday", group_id="1", sort_order=int(front.swap)),
+                     dict(id="42", name="Sunday", group_id="1", sort_order=int(not front.swap))]
+            return dict(items=[dict(id="43", name="Someday"), *picks], groups=groups)
+        if path.endswith("/catalog") and query.get("source") == ["user_collection"] and "library_id" not in query:
+            assert query["collection_id"] == ["42"]
+            return dict(items=[film], window_cursor="start", page=dict(has_more=False), total=1, total_exact=True)
         if path.endswith(f"/library/{front.library}/sections"):
             new = dict(id="77", section_type="recently_added", title="New video",
                        items=[series], item_limit=1, total_count=2)
@@ -162,6 +170,7 @@ def exercise(root, password, headers, movie, series):
     front.library = next(item["id"] for item in api(front.origin, "user/libraries", headers=headers)["items"]
                          if item["type"] == "movies")
     front.collection_reads = []
+    front.swap = False
     front.reverse = False
     front.allow_people = threading.Event()
     front.scopes, front.searches = [], []
@@ -240,6 +249,30 @@ def exercise(root, password, headers, movie, series):
     drive.tap("LB", .35)
     drive.tap("LB", .5)
     wait_log("library-loaded:Watchlist:")
+    drive.tap("X", .5)
+    wait_log("links-loaded:Collections:count=3:group=0")
+    drive.tap("RB", .5)
+    wait_log("links-loaded:Collections:count=2:group=1")
+    actions("Right")
+    for swap in (True, False):
+        wait_screen(.4)
+        rig.shot("sunday" if swap else "sunday-reordered")
+        mark = len(read_log())
+        actions("Select")
+        wait_log("shelf-loaded:Sunday:count=1", after=mark)
+        front.swap = swap
+        actions("Back")
+        wait_log("links-loaded:Collections:count=2:group=1", after=mark)
+    drive.tap("RB", .4)
+    wait_log("links-loaded:Collections:count=0:group=2")
+    drive.tap("RB", .4)
+    wait_log("links-loaded:Collections:count=1:group=3")
+    mark = len(read_log())
+    drive.tap("RB", .4)
+    wait_log("links-loaded:Collections:count=3:group=0", after=mark)
+    actions("Back")
+    wait_log("library-loaded:Watchlist:", after=mark)
+    print("PASS personal groups keep collection focus through reordering and include empty and ungrouped sections")
     actions("Right Right Right")
     wait_log("discover:rows=3:")
     actions("Down Down Right")

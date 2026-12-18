@@ -188,7 +188,9 @@ the selected film to a different position in both Home and Discover,
 then verifies that selecting it still opens that film. A mixed library
 checks the Movies and Shows views of a two-page section, a profile override,
 collection posters with overlapping personal and library IDs, and a named
-collection group sorted after the ungrouped collections.
+collection group sorted after the ungrouped collections. Personal collections
+are reordered between visits to check focus, empty groups and the ungrouped
+list.
 
 The buffering suite creates its own server. A loopback proxy throttles a
 generated video after startup. The test checks the measured throughput, the
@@ -201,8 +203,8 @@ window, and that every redirected download omits Silo identity headers.
 
 The viewing suite covers a profile switch, saved and temporary library
 filters, clearing a device override, saved rewind time, skip and undo,
-and early Up Next. The
-subtitle style suite checks the color of a rendered sidecar after restarting.
+and early Up Next. The subtitle style suite checks the color of a rendered
+sidecar after restarting.
 Set `SILO_RIG_REMOTE=1` to also switch subtitles off and on from an approved
 loopback phone while paused.
 

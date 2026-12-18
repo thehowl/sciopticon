@@ -98,6 +98,8 @@ sealed interface AppRoute {
         val books: BookIndex? = null,
     ) : AppRoute {
         var focus by mutableStateOf(0)
+        var collectionGroup by mutableStateOf<String?>(null)
+        var returnCollection: String? = null
     }
     class LibraryOptions(val title: String, val library: UserLibrary?, val collection: Shelf.Collection? = null) : AppRoute {
         val source = collection?.source ?: if (library == null) title.lowercase() else null
@@ -182,6 +184,8 @@ fun UiText.toDisplayString(): String = when (this) {
         SharedString.RequestTimeout -> "The server took too long to respond."
         SharedString.RowLoadFailed -> "Couldn’t load the section."
         SharedString.RowSignedOut -> "Please sign in again."
+        SharedString.CollectionsLoadFailed -> "Couldn’t load collections."
+        SharedString.CollectionsUngrouped -> "Ungrouped"
         SharedString.RequestUnconfirmedSubmit -> "Couldn't confirm the request. Check its status before trying again."
         SharedString.RequestSubmitFailed -> "Couldn't send the request."
         SharedString.RequestSearchEmpty -> "Enter a title to search for."

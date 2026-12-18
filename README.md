@@ -291,9 +291,12 @@ Use **Play a version** on a movie or episode to choose an edition and file.
 YouTube trailers, scan the QR code to watch on another device.
 
 Use **My collections** in title options to create a collection, add a title
-or remove it. In **For You**, open collections from the list header. The
-options shortcut lets you rename or delete your own manual collections.
-Deleting a collection keeps the titles in your library.
+or remove it. In **For You**, open collections from the list header.
+If you have groups, use the prompts beside **All collections** to switch
+between them. Sciopticon keeps the same collection selected when the
+server changes its position. The options shortcut lets you rename or
+delete your own manual collections. Deleting a collection keeps the titles
+in your library.
 
 On servers that offer **Shuffle**, start a series or season from title
 options. Library options can shuffle the entire library, including titles
