@@ -288,14 +288,18 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     val isBook = item != null && isAudiobookItemType(item.type)
     val hasOptions = isSeries || isBook || item?.type == "movie" || item?.type == "episode"
     var titleOptions by remember { mutableStateOf(route.returnBookList != null) }
-    var similar by remember(contentId) { mutableStateOf(emptyList<BrowseItem>()) }
+    var similar by remember(contentId) { mutableStateOf<List<BrowseItem>?>(null) }
     LaunchedEffect(hasOptions) {
         if (!hasOptions) return@LaunchedEffect
-        val owner = appState.recommendations.captureSimilarAuthority() ?: return@LaunchedEffect
+        val owner = appState.recommendations.captureSimilarAuthority()
+        if (owner == null) {
+            similar = emptyList()
+            return@LaunchedEffect
+        }
         appState.recommendations.loadSimilarCards(contentId, owner, { appState.route == route }) { cards ->
             similar = cards.filter { it.contentId != contentId &&
                 (if (isBook) isAudiobookItemType(it.type) else it.type in listOf("movie", "series")) }
-            appState.trace("similar-loaded:count=${similar.size}")
+            appState.trace("similar-loaded:count=${similar.orEmpty().size}")
         }
     }
     var groups by remember(contentId) { mutableStateOf(emptyList<ShelfLink>()) }
@@ -493,7 +497,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         return
     }
     if (titleOptions && item != null) {
-        TitleOptions(appState, item, libraryId, season, episodes, related, similar, translation,
+        TitleOptions(appState, item, libraryId, season, episodes, related, similar.orEmpty(), translation,
             onChanged = { titleOptions = false; reload++ }, onBack = { titleOptions = false })
         return
     }
@@ -803,11 +807,7 @@ private fun DetailHero(
                 )
         )
 
-        val cover = item.posterUrl?.takeIf { book && it.isNotBlank() }
-        if (cover != null) {
-            RemoteImage(cover, Modifier.align(Alignment.CenterEnd).padding(end = 60.dp).size(312.dp).clip(TvCardShape),
-                contentScale = ContentScale.Fit, fallbackLabel = item.title)
-        }
+        if (book) BookCover(item.posterUrl, Modifier.align(Alignment.CenterEnd).padding(end = 60.dp))
         Column(
             modifier = Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 28.dp),
         ) {
@@ -840,7 +840,7 @@ private fun DetailHero(
                 scroll.animateScrollTo(if (zone == DetailZone.Episodes || zone == DetailZone.Seasons) scroll.maxValue else 0)
             }
             Column(
-                Modifier.fillMaxWidth().weight(1f).padding(end = if (cover == null) 0.dp else 368.dp).verticalScroll(scroll),
+                Modifier.fillMaxWidth().weight(1f).padding(end = if (book) 368.dp else 0.dp).verticalScroll(scroll),
                 verticalArrangement = Arrangement.Center,
             ) {
                 Spacer(Modifier.height(16.dp))

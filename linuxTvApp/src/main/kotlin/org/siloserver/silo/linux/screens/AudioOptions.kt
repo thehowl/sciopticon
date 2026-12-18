@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -96,6 +97,17 @@ private fun AudioPart.chapterName(ms: Long): String {
 }
 
 @Composable
+internal fun BookCover(url: String?, modifier: Modifier = Modifier, size: Dp = 312.dp) {
+    val cover = modifier.size(size).clip(TvCardShape).border(1.dp, Color.White.copy(.14f), TvCardShape)
+    RemoteImage(url, cover, contentScale = ContentScale.Fit) {
+        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF375F64), Color(0xFF132126)))),
+            contentAlignment = Alignment.Center) {
+            MediaIcon(MediaGlyph.Headphones, Color(0xFFBCDAD6), Modifier.size(size * .37f), fill = 0f)
+        }
+    }
+}
+
+@Composable
 internal fun AudioArtwork(app: SiloAppState, session: DesktopPlaybackSession, libraryId: Int?, globalMs: Long, listening: ListeningState) {
     val audio = requireNotNull(session.audio)
     // WatchDetail often omits the cover and credits. Don't delay audio for either.
@@ -113,15 +125,7 @@ internal fun AudioArtwork(app: SiloAppState, session: DesktopPlaybackSession, li
     Row(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF182B30), TvColors.Surface, TvColors.Background)))
         .padding(start = 108.dp, end = 96.dp, bottom = 62.dp),
         horizontalArrangement = Arrangement.spacedBy(54.dp), verticalAlignment = Alignment.CenterVertically) {
-        val cover = Modifier.size(312.dp).clip(TvCardShape).border(1.dp, Color.White.copy(.14f), TvCardShape)
-        if (poster != null) {
-            RemoteImage(poster, cover, contentScale = ContentScale.Fit, fallbackLabel = session.title)
-        } else {
-            Box(cover.background(Brush.linearGradient(listOf(Color(0xFF375F64), Color(0xFF132126)))),
-                contentAlignment = Alignment.Center) {
-                MediaIcon(MediaGlyph.Headphones, accent, Modifier.size(116.dp), fill = 0f)
-            }
-        }
+        BookCover(poster)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(session.title, color = TvColors.OnSurface, style = MaterialTheme.typography.displayMedium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)

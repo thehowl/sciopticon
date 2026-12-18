@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,14 +90,14 @@ fun RemoteImage(
     contentScale: ContentScale = ContentScale.Crop,
     placeholderTint: Color = TvColors.SurfaceElevated,
     fallbackLabel: String? = null,
+    fallback: (@Composable () -> Unit)? = null,
 ) {
     val cleaned = url?.trim()?.takeIf { it.isNotEmpty() }
-    val bitmap by produceState<ImageBitmap?>(
-        initialValue = cleaned?.let { ImageCache.cached(it) },
-        key1 = cleaned,
-    ) {
-        value = cleaned?.let(ImageCache::cached)
-        if (cleaned != null && value == null) value = ImageCache.load(cleaned)
+    // Reset immediately when a focus change reuses the same image slot.
+    val bitmap by key(cleaned) {
+        produceState(initialValue = cleaned?.let { ImageCache.cached(it) }) {
+            if (cleaned != null && value == null) value = ImageCache.load(cleaned)
+        }
     }
     Box(
         modifier = modifier.background(
@@ -114,6 +115,8 @@ fun RemoteImage(
                 contentScale = contentScale,
                 modifier = Modifier.matchParentSize(),
             )
+        } else if (fallback != null) {
+            fallback()
         } else if (!fallbackLabel.isNullOrBlank()) {
             Text(
                 fallbackLabel,
