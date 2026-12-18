@@ -255,14 +255,15 @@ private fun GeneralOptions(app: SiloAppState, onBack: () -> Unit) {
 }
 
 @Composable
-internal fun AccountsScreen(app: SiloAppState, onExit: () -> Unit) {
+internal fun AccountsScreen(app: SiloAppState, onExit: () -> Unit, adding: Boolean) {
     val registry = app.serverRegistry
     val entries by registry.entries.collectAsState()
     val accounts by registry.accounts.collectAsState()
     val activeServer by registry.activeServerId.collectAsState()
     val activeAccount by registry.activeAccountId.collectAsState()
     val groups = buildAccountGroups(entries, accounts, activeServer, activeAccount)
-    val focus = remember { mutableIntStateOf(0) }
+    // The active server comes first, with Add account just after its saved logins.
+    val focus = remember { mutableIntStateOf(if (adding) groups.firstOrNull()?.accounts.orEmpty().size else 0) }
     var managing by remember { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -334,7 +335,7 @@ internal fun AccountsScreen(app: SiloAppState, onExit: () -> Unit) {
             add(TvOption("Add account    ·    ${server.displayName}") { open(server, null) })
             add(TvOption("Manage server    ·    ${server.displayName}") { error = null; managing = server.id })
         }
-        add(TvOption("Connect to another server") { app.navigate(AppRoute.ServerSetup) })
+        add(TvOption("Connect to another server") { app.navigate(AppRoute.AddServer) })
         add(TvOption("Exit Sciopticon", onExit))
         add(TvOption("Back") { app.back() })
     }

@@ -58,7 +58,8 @@ import org.siloserver.silo.model.server.profileMenuRow
 import org.siloserver.silo.network.ApiResult
 
 @Composable
-internal fun ManageProfiles(app: SiloAppState, addOnly: Boolean = false) {
+internal fun ManageProfiles(app: SiloAppState, add: AppRoute.AddProfile? = null) {
+    val addOnly = add != null
     val repo = app.profileRepository
     val session = repo.householdManagement
     val verification by session.reverify.collectAsState()
@@ -76,11 +77,19 @@ internal fun ManageProfiles(app: SiloAppState, addOnly: Boolean = false) {
             error = result.displayError()
             return@LaunchedEffect
         }
-        // Another device may have added a viewer since the last profile list.
-        if (addOnly && profileMenuRow(result.data.profiles.size, result.data.maxProfiles) != ProfileMenuRow.AddProfile) {
-            app.onProfilesLoaded(result.data)
-            app.replace(AppRoute.Profiles)
-            return@LaunchedEffect
+        // A different device may have filled the household or made the
+        // single-viewer shortcut obsolete while the menu was open.
+        if (add != null) {
+            val current = result.data
+            val canAdd = if (add.fromPicker) {
+                current.profiles.householdPrimary() != null &&
+                    current.maxProfiles?.let { current.profiles.size >= it } != true
+            } else profileMenuRow(current.profiles.size, current.maxProfiles) == ProfileMenuRow.AddProfile
+            if (!canAdd) {
+                app.onProfilesLoaded(current)
+                if (add.fromPicker) app.back() else app.replace(AppRoute.Profiles)
+                return@LaunchedEffect
+            }
         }
         val primary = result.data.profiles.householdPrimary()
         if (primary == null) {

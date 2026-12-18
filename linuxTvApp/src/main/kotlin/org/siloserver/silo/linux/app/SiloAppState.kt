@@ -144,7 +144,9 @@ sealed interface AppRoute {
     data object PasswordChange : AppRoute
     data object Profiles : AppRoute
     data object ManageProfiles : AppRoute
-    data object AddProfile : AppRoute
+    data class AddProfile(val fromPicker: Boolean) : AppRoute
+    data object AddAccount : AppRoute
+    data object AddServer : AppRoute
     data object Shell : AppRoute
     data class Detail(
         val contentId: String,

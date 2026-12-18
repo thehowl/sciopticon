@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -63,6 +64,7 @@ import org.siloserver.silo.linux.ui.TvPillShape
 import org.siloserver.silo.model.auth.SignInOptions
 import org.siloserver.silo.model.profile.CreateProfileRequest
 import org.siloserver.silo.model.profile.Profile
+import org.siloserver.silo.model.profile.householdPrimary
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.apiv2.ApiV2Probe
 import org.siloserver.silo.network.apiv2.ApiV2ProbeResult
@@ -237,10 +239,10 @@ private fun AddressOptions(uri: URI, automatic: Boolean, close: () -> Unit, appl
 }
 
 @Composable
-fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
+fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit, adding: Boolean) {
     var approval by remember { mutableStateOf<String?>(null) }
     val existing = appState.serverRegistry.activeEntry.value?.url
-    var url by remember { mutableStateOf(existing ?: appState.initialServerUrl ?: "") }
+    var url by remember { mutableStateOf(if (adding) "" else existing ?: appState.initialServerUrl.orEmpty()) }
     var focused by remember { mutableStateOf(if (url.isBlank()) 0 else 1) }
     var editing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { appState.trace("server-setup:ready") }
@@ -800,12 +802,31 @@ fun ProfilesScreen(appState: SiloAppState) {
     val columns = profiles.size.coerceIn(1, 5)
     var lastViewer by remember { mutableIntStateOf(0) }
     val clippedNames = remember(profiles) { mutableStateMapOf<String, Boolean>() }
-    val totalItems = profiles.size + 3 // Manage (or Add/Retry), Accounts and Sign out
+    val footer = listOf("Manage profiles", "Accounts", "Add…", "Sign out")
+    val totalItems = if (profiles.isEmpty()) 3 else profiles.size + footer.size
     val pinProfile = appState.pendingPinProfile
     val scope = rememberCoroutineScope()
     var creating by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
 
     LaunchedEffect(totalItems) { focused = focused.coerceIn(0, totalItems - 1) }
+
+    if (adding) {
+        val account by appState.serverRegistry.activeAccount.collectAsState()
+        val atLimit = account?.maxProfiles?.let { profiles.size >= it } == true
+        val choices = buildList {
+            if (!atLimit && profiles.householdPrimary() != null) {
+                add(TvOption("Add a profile    ·    On this account") {
+                    appState.navigate(AppRoute.AddProfile(fromPicker = true))
+                })
+            }
+            add(TvOption("Add an account    ·    On a saved server") { appState.navigate(AppRoute.AddAccount) })
+            add(TvOption("Add a server    ·    Connect to another Silo") { appState.navigate(AppRoute.AddServer) })
+        }
+        TvOptionList("Add", choices, { adding = false },
+            if (atLimit) "This account has reached its profile limit." else "What would you like to add?")
+        return
+    }
 
     fun activate(index: Int) {
         if (selecting || loading) return
@@ -817,6 +838,7 @@ fun ProfilesScreen(appState: SiloAppState) {
             when (index - profiles.size) {
                 0 -> appState.navigate(AppRoute.ManageProfiles)
                 1 -> appState.navigate(AppRoute.Accounts)
+                2 -> if (profiles.isEmpty()) appState.signOut() else adding = true
                 else -> appState.signOut()
             }
             return
@@ -859,6 +881,7 @@ fun ProfilesScreen(appState: SiloAppState) {
                 focused in profiles.indices -> focused = profiles.size
             }
             TvAction.Select -> activate(focused)
+            TvAction.Options -> if (!loading && profiles.isNotEmpty()) adding = true
             TvAction.Back -> if (!appState.back()) appState.navigate(AppRoute.Accounts)
             else -> Unit
         }
@@ -935,7 +958,7 @@ fun ProfilesScreen(appState: SiloAppState) {
                 }
                 Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    listOf("Manage profiles", "Accounts", "Sign out").forEachIndexed { index, label ->
+                    footer.forEachIndexed { index, label ->
                         val i = profiles.size + index
                         TvPillButton(label, focused == i, onClick = { focused = i; activate(i) })
                     }
@@ -945,7 +968,7 @@ fun ProfilesScreen(appState: SiloAppState) {
                     "   ·   ${firstRow * columns + 1}–${minOf(endRow * columns, profiles.size)} of ${profiles.size}"
                 } else ""
                 PromptText(
-                    "{Move} Move  ·  {Select} Select$range",
+                    "{Move} Move  ·  {Select} Select  ·  {Options} Add$range",
                     color = TvColors.TertiaryText,
                     style = MaterialTheme.typography.bodySmall,
                 )

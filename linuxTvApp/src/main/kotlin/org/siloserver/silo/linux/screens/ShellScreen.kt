@@ -202,7 +202,7 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
                 appState.loadProfiles()
                 appState.navigate(AppRoute.Profiles)
             })
-            ProfileMenuRow.AddProfile -> add(shortcut("Add profile") { appState.navigate(AppRoute.AddProfile) })
+            ProfileMenuRow.AddProfile -> add(shortcut("Add profile") { appState.navigate(AppRoute.AddProfile(fromPicker = false)) })
             ProfileMenuRow.None -> Unit
         }
         add(shortcut(if (unread > 0) "Settings   ·   $unread unread" else "Settings") { appState.navigate(AppRoute.Settings) })

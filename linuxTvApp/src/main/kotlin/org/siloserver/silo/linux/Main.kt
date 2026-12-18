@@ -227,13 +227,13 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
     Box(Modifier.fillMaxSize().background(TvColors.Background)) {
         when (val route = appState.route) {
             AppRoute.Starting -> LoadingView("Starting Sciopticon…")
-            AppRoute.ServerSetup -> ServerSetupScreen(appState, onExit)
+            AppRoute.ServerSetup, AppRoute.AddServer -> ServerSetupScreen(appState, onExit, adding = route == AppRoute.AddServer)
             is AppRoute.Login -> LoginScreen(appState, route.serverUrl)
             AppRoute.SetupAdmin -> CreateAccountScreen(appState)
             AppRoute.PasswordChange -> PasswordChangeScreen(appState)
             AppRoute.Profiles -> ProfilesScreen(appState)
             AppRoute.ManageProfiles -> ManageProfiles(appState)
-            AppRoute.AddProfile -> ManageProfiles(appState, addOnly = true)
+            is AppRoute.AddProfile -> ManageProfiles(appState, route)
             AppRoute.Shell -> ShellScreen(appState, onExit)
             is AppRoute.Detail -> key(route) { DetailScreen(appState, route, music) }
             is AppRoute.Extras -> ExtrasScreen(appState, route)
@@ -253,7 +253,7 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
                 }
             }
             AppRoute.Settings -> SettingsScreen(appState)
-            AppRoute.Accounts -> AccountsScreen(appState, onExit)
+            AppRoute.Accounts, AppRoute.AddAccount -> AccountsScreen(appState, onExit, adding = route == AppRoute.AddAccount)
             is AppRoute.Forget -> ForgetScreen(appState, route)
             AppRoute.Experimental -> ExperimentalScreen(appState)
             is AppRoute.Party -> PartyScreen(appState, route.item, playerWindow)

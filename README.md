@@ -217,7 +217,9 @@ Steam overlay or keyboard keeps the current session active.
 
 On **Who’s watching?**, a lock marks a profile that needs a PIN. Child
 profiles have a **Kids** badge. If a name runs past two lines, focus the
-profile to see its full name above the pictures.
+profile to see its full name above the pictures. Choose **Add…** to make a
+profile, sign in to a saved server with another account or connect to a new
+server. The profile choice appears when the household has room for it.
 
 With one profile and room for another, the profile menu opens **Add profile**
 directly. After saving, choose who’s watching. With multiple profiles,
