@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import org.siloserver.silo.linux.app.LocalShowAdvisoryAge
 import org.siloserver.silo.linux.app.LocalSpoilers
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
@@ -30,6 +31,7 @@ import org.siloserver.silo.model.settings.EpisodeSpoilers
 internal fun TitleInformation(item: ItemDetail, onBack: () -> Unit) {
     val unwatched = item.type == "episode" && EpisodeSpoilers.isUnwatched(item.userData)
     val hide = LocalSpoilers.current.hidesOverview(unwatched)
+    val showAdvisoryAge = LocalShowAdvisoryAge.current
     val facts = buildList {
         fun fact(label: String, text: String?) {
             if (!text.isNullOrBlank()) add(label to text)
@@ -51,6 +53,7 @@ internal fun TitleInformation(item: ItemDetail, onBack: () -> Unit) {
         fact("Written by", credits("Writer", "Screenplay", "Story", "Teleplay"))
         fact("Genres", item.genres.joinToString())
         fact("Content rating", item.contentRating)
+        if (showAdvisoryAge) fact("Suggested age", item.advisoryAgeBadgeLabel())
         fact("Ratings", item.titleRatings().joinToString("    ·    ") { "${it.name} ${it.display}" })
         fact("Language", item.originalLanguage?.takeIf { it.isNotBlank() }?.let(::language))
         fact("Studios", item.studios.joinToString())

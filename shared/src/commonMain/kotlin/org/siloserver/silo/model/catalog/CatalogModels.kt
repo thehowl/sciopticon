@@ -227,6 +227,8 @@ data class ItemDetail(
     val tagline: String? = null,
     val runtime: Int = 0,
     @SerialName("content_rating") val contentRating: String? = null,
+    @SerialName("advisory_age") val advisoryAge: Int? = null,
+    @SerialName("advisory_source") val advisorySource: String? = null,
     val genres: List<String> = emptyList(),
     @SerialName("rating_imdb") val ratingImdb: Double? = null,
     @SerialName("rating_tmdb") val ratingTmdb: Double? = null,
@@ -316,7 +318,16 @@ data class ItemDetail(
      * predates themes or its theme lookup failed.
      */
     val themes: ThemeSelection? = null,
-)
+) {
+    fun advisoryAgeBadgeLabel(): String? {
+        val age = advisoryAge?.takeIf { it > 0 } ?: return null
+        return when (advisorySource?.trim()?.lowercase()) {
+            "commonsense", "common_sense", "common sense", "common sense media" -> "Common Sense $age+"
+            "mdblist" -> "MDBList $age+"
+            else -> "$age+"
+        }
+    }
+}
 
 /** One owner's ordered theme audio; [items] is empty when it has none. */
 @Serializable

@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.ProfileLaunch
 import org.siloserver.silo.linux.app.ShellTab
@@ -201,6 +202,12 @@ private fun GeneralOptions(app: SiloAppState, onBack: () -> Unit) {
             focus = remember { mutableIntStateOf(size.ordinal) })
         return
     }
+    val ageKey = SettingKeys.CATALOG_SHOW_ADVISORY_AGE
+    val advisory = if (settings.supports(ageKey)) {
+        TvOption("Show advisory age    ·    ${if (settings.showAdvisoryAge) "On" else "Off"}") {
+            settings.save(ageKey, JsonPrimitive(!settings.showAdvisoryAge))
+        }
+    } else null
     val options = buildList {
         if (settings.supports(SettingKeys.UI_CARD_PRESENTATION)) {
             add(TvOption("Poster size    ·    ${size.name}") { picking = true })
@@ -228,10 +235,13 @@ private fun GeneralOptions(app: SiloAppState, onBack: () -> Unit) {
             })
         }
         if (settings.badges != null) add(TvOption("Card badges") { badges = true })
+        advisory?.let { add(it) }
         add(TvOption("Back", onBack))
     }
-    TvOptionList("Display and startup", options, onBack,
-        "Choose how to browse and which profile opens on this device.", error = settings.error, busy = settings.busy, focus = focus)
+    val hint = if (advisory != null && options.getOrNull(focus.intValue) == advisory)
+        "Show suggested ages on title pages for this profile. This doesn’t change playback restrictions."
+    else "Choose how to browse and which profile opens on this device."
+    TvOptionList("Display and startup", options, onBack, hint, error = settings.error, busy = settings.busy, focus = focus)
 }
 
 @Composable

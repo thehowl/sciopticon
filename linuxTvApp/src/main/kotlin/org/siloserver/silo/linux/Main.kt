@@ -39,6 +39,7 @@ import org.siloserver.silo.di.sharedModules
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.LocalCards
 import org.siloserver.silo.linux.ui.overlays.LocalCardOverlayUiState
+import org.siloserver.silo.linux.app.LocalShowAdvisoryAge
 import org.siloserver.silo.linux.app.LocalSpoilers
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.cast.rememberVideoRemote
@@ -183,6 +184,7 @@ fun main() {
                 CompositionLocalProvider(
                     LocalTvInputRegistry provides inputRegistry,
                     LocalSpoilers provides appState.viewing.spoilers,
+                    LocalShowAdvisoryAge provides appState.viewing.showAdvisoryAge,
                     LocalCards provides appState.viewing.cards,
                     LocalCardOverlayUiState provides appState.viewing.badges,
                     LocalDensity provides Density(density.density * scale, density.fontScale),

@@ -50,6 +50,7 @@ import kotlinx.coroutines.launch
 import org.siloserver.silo.audiobook.AudiobookDetailFormatting
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.AppRoute.Shelf
+import org.siloserver.silo.linux.app.LocalShowAdvisoryAge
 import org.siloserver.silo.linux.app.LocalSpoilers
 import org.siloserver.silo.linux.app.ShelfLink
 import org.siloserver.silo.linux.app.SiloAppState
@@ -896,7 +897,7 @@ private fun DetailHero(
                     )
                 }
                 Spacer(Modifier.height(10.dp))
-                val meta = metaLine(item)
+                val meta = metaLine(item, LocalShowAdvisoryAge.current)
                 if (meta.isNotBlank()) {
                     Text(
                         text = meta,
@@ -1089,7 +1090,7 @@ private fun CastRow(members: List<CastMember>, index: Int, focused: Boolean, onS
     }
 }
 
-private fun metaLine(item: ItemDetail): String = buildList {
+private fun metaLine(item: ItemDetail, showAdvisoryAge: Boolean): String = buildList {
     if (item.userData?.played == true && item.type in listOf("movie", "series", "episode")) add("Watched")
     item.audiobook?.series?.let { series ->
         val index = AudiobookDetailFormatting.seriesIndex(item.contentId, item.title, series.entries.map { it.contentId to it.seriesIndex })
@@ -1099,6 +1100,7 @@ private fun metaLine(item: ItemDetail): String = buildList {
     item.audiobook?.narratorNames?.let { add("Narrated by $it") }
     if (item.year > 0) add(item.year.toString())
     item.contentRating?.takeIf { it.isNotBlank() }?.let { add(it) }
+    if (showAdvisoryAge) item.advisoryAgeBadgeLabel()?.let { add(it) }
     val seconds = item.audiobook?.totalDurationSeconds ?: 0
     if (seconds > 0) add(formatPlayerTime(seconds * 1000L))
     else if (item.runtime > 0) add(formatRuntime(item.runtime))

@@ -460,6 +460,10 @@ and detail pages when available. **Apply title art to all devices** shares that 
 the rest of your profile. Turning it off keeps the current choice here and
 restores the other devices’ own settings.
 
+On supported servers, **Show advisory age** adds a suggested age next to
+the content rating when one is available. This display preference follows
+your profile. It leaves playback restrictions unchanged.
+
 Turn on **Settings → Playback and spoilers → Theme music on detail pages**
 to hear a title’s local theme when Silo provides one. **Repeat theme music**
 keeps it playing while you browse that title. Leaving the page fades it

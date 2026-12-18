@@ -40,6 +40,7 @@ import org.siloserver.silo.network.api.OverlayConfigResponse
 import org.siloserver.silo.repository.SettingsRepository
 
 internal val LocalSpoilers = compositionLocalOf { EpisodeSpoilerPrefs.NONE }
+internal val LocalShowAdvisoryAge = compositionLocalOf { false }
 internal val LocalCards = compositionLocalOf { CardPresentation.DEFAULT }
 
 /** The server resolves profile/device precedence. Keep a separate local rewind time per viewer. */
@@ -111,6 +112,7 @@ internal class ViewingSettings(
     val resolution get() = QualityPresets.normalizeResolution(value(Keys.PreferredQuality))
     val bitrate get() = value(Keys.MaxBitrateKbps)?.toIntOrNull()?.takeIf { it > 0 }
     fun supports(key: String) = key in values
+    val showAdvisoryAge get() = value(SettingKeys.CATALOG_SHOW_ADVISORY_AGE).toBoolean()
     // Keep ten-second taps in both directions unless this profile chose an interval.
     fun tapSeconds(key: String) = values[key]?.takeIf { it.scope == "profile" }
         ?.let { SeekIntervals.decodeOrNull(it.value) } ?: 10
@@ -292,7 +294,8 @@ internal class ViewingSettings(
                 } else if (key != null) {
                     val result = when {
                         (key in SeekIntervals.KEYS || key in badgeKeys) && value == null -> repo.clearProfileValue(key, owner)
-                        (key in EpisodeSpoilers.KEYS || key in SeekIntervals.KEYS || key in badgeKeys) && value != null ->
+                        (key in EpisodeSpoilers.KEYS || key in SeekIntervals.KEYS || key in badgeKeys ||
+                            key == SettingKeys.CATALOG_SHOW_ADVISORY_AGE) && value != null ->
                             repo.setProfileValue(key, value, owner)
                         tvFamily && value != null -> repo.setProfileClientValue(key, value, owner)
                         tvFamily -> repo.clearProfileClientValue(key, owner)
@@ -309,7 +312,7 @@ internal class ViewingSettings(
                 val mode = Keys.BufferingQualityMode
                 val manifest = if (key == null) app.settingsApi.contractKeys() else null
                 if (!isActive) return@launch
-                val extras = (badgeKeys + mode + Keys.SubtitleBrightness).filter { id ->
+                val extras = (badgeKeys + mode + Keys.SubtitleBrightness + SettingKeys.CATALOG_SHOW_ADVISORY_AGE).filter { id ->
                     if (manifest is ApiResult.Success) id in manifest.data else supports(id)
                 }
                 val available = mode in extras
