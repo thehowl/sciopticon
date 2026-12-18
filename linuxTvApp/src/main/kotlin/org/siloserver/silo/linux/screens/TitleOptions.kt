@@ -28,8 +28,36 @@ import org.siloserver.silo.model.shuffle.ShuffleScopeKind
 import org.siloserver.silo.model.shuffle.canShuffleSeason
 import org.siloserver.silo.network.ApiResult
 
-private data class WatchedChange(val id: String, val name: String, val watched: Boolean) {
-    val label = "Mark $name " + if (watched) "watched" else "unwatched"
+internal data class WatchedChange(val id: String, val name: String, val watched: Boolean) {
+    val label = when {
+        name == "audiobook" -> if (watched) "Mark finished" else "Mark unfinished"
+        else -> "Mark $name " + if (watched) "watched" else "unwatched"
+    }
+}
+
+@Composable
+internal fun ConfirmWatched(
+    app: SiloAppState, item: ItemDetail, change: WatchedChange, cancel: () -> Unit, onChanged: () -> Unit,
+) {
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun save() {
+        if (saving) return
+        saving = true
+        val intent = app.mediaActions.beginWatched(change.id, change.watched)
+        app.scope.launch {
+            val result = app.mediaActions.performPersonalWrite(intent)
+            saving = false
+            if (!app.mediaActions.isCurrent(intent)) return@launch cancel()
+            if (result is ApiResult.Success) {
+                app.trace("watched-updated:${change.name}:${change.watched}")
+                onChanged()
+            } else error = result.displayError("Couldn't update the status of this title.")
+        }
+    }
+    TvOptionList("${change.label}?", listOf(TvOption("Cancel", cancel), TvOption(change.label, ::save)),
+        cancel, if (item.type == "series") "Every episode in this selection will change. This clears resume points."
+        else "This clears the resume point for ${item.title}.", error, saving)
 }
 
 @Composable
@@ -46,8 +74,6 @@ internal fun TitleOptions(
     onBack: () -> Unit,
 ) {
     var confirm by remember { mutableStateOf<WatchedChange?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
     var versions by remember { mutableStateOf(false) }
     var collections by remember { mutableStateOf(false) }
     val focus = remember { mutableIntStateOf(0) }
@@ -67,27 +93,7 @@ internal fun TitleOptions(
 
     val change = confirm
     if (change != null) {
-        fun cancel() {
-            confirm = null
-            error = null
-        }
-        fun save() {
-            if (saving) return
-            saving = true
-            val intent = app.mediaActions.beginWatched(change.id, change.watched)
-            app.scope.launch {
-                val result = app.mediaActions.performPersonalWrite(intent)
-                saving = false
-                if (!app.mediaActions.isCurrent(intent)) return@launch onBack()
-                if (result is ApiResult.Success) {
-                    app.trace("watched-updated:${change.name}:${change.watched}")
-                    onChanged()
-                } else error = result.displayError("Couldn't update watched status.")
-            }
-        }
-        TvOptionList("${change.label}?", listOf(TvOption("Cancel", ::cancel), TvOption(change.label, ::save)),
-            ::cancel, if (item.type == "series") "Every episode in this selection will change. This clears resume points."
-            else "This clears the resume point for ${item.title}.", error, saving)
+        ConfirmWatched(app, item, change, { confirm = null }, onChanged)
         return
     }
 

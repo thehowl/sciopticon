@@ -201,8 +201,10 @@ and return to the lobby, or end the party from there.
 When a profile has an audio library, **Audio** appears beside the video
 tabs. Audiobooks use one timeline across all parts. On a book’s detail
 page, **Explore book** lets you start at a chapter or part, find another
-narration, or browse the series and other books by the author. Playback
-options include chapters, skip intervals, a sleep timer and bookmarks.
+narration, or browse the series and other books by the author. Choose
+**Mark finished** to finish the book, or select **Finished** to undo it.
+Confirming either change clears your resume point. Playback options
+include chapters, skip intervals, a sleep timer and bookmarks.
 **Speed** offers 0.5× to 3× in 0.05× steps. Save a default to use the same
 speed for other audiobooks. Bookmarks and narration speed stay on this
 device for the current server and profile.

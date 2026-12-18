@@ -375,6 +375,15 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     }
     val startOver = !retry && resume > 0
     var ratingOpen by remember { mutableStateOf(false) }
+    var finish by remember { mutableStateOf<WatchedChange?>(null) }
+    val pending = finish
+    if (pending != null && item != null) {
+        ConfirmWatched(appState, item, pending, { finish = null }) {
+            finish = null
+            reload++
+        }
+        return
+    }
     var information by remember { mutableStateOf(false) }
     if (information && item != null) {
         TitleInformation(item) { information = false }
@@ -407,7 +416,13 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             })
         }
         if (partyItem != null) add(DetailAction("Watch Party") { appState.navigate(AppRoute.Party(partyItem)) })
-        if (isBook) add(DetailAction("About") { information = true })
+        if (isBook) {
+            val done = item?.userData?.played == true
+            val change = WatchedChange(contentId, "audiobook", !done)
+            add(DetailAction(if (done) "Finished" else change.label, MediaGlyph.Check.takeIf { done },
+                tooltip = change.label.takeIf { done }) { finish = change })
+            add(DetailAction("About") { information = true })
+        }
         if (hasOptions || related.isNotEmpty()) add(DetailAction(if (isBook) "Explore book" else "More") {
             if (hasOptions) titleOptions = true
             else appState.navigate(AppRoute.Links(item?.title ?: "Crew and collections", cards = related))
