@@ -34,6 +34,7 @@ import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -124,6 +125,9 @@ import uk.co.caprica.vlcj.player.base.State
 import java.awt.Dialog
 import java.awt.Window
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -1075,7 +1079,7 @@ private fun PlayerAttempt(
                     next != null || onDeck.isNotEmpty() -> "Up next"
                     else -> null
                 }
-                PlayerHud(session, globalMs, audio?.durationMs ?: durationMs, isPlaying,
+                PlayerHud(session, globalMs, audio?.durationMs ?: durationMs, remote?.speed ?: 1.0, isPlaying,
                     down, taps, ::togglePlayback, ::seekBy)
             }
             if (previews != null) SeekPreview(appState, previews, gesture?.preview,
@@ -1316,9 +1320,39 @@ internal fun DesktopPlaybackSession.deliveryLabel() = when {
 }
 
 @Composable
-internal fun PlayerTimeline(session: DesktopPlaybackSession, positionMs: Long, durationMs: Long) {
+private fun remainingLabel(remainingMs: Long, speed: Double): String {
+    if (remainingMs <= 0) return "0:00"
+    val clock = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()) }
+    // The projected finish still moves while the picture is paused.
+    val now by produceState(Instant.now()) {
+        while (isActive) {
+            delay(1_000)
+            value = Instant.now()
+        }
+    }
+    val finish = now.plusMillis((remainingMs / speed).toLong())
+    return "−${formatPlayerTime(remainingMs)}   ·   Ends ${clock.format(finish)}"
+}
+
+@Composable
+internal fun PlayerTimeline(session: DesktopPlaybackSession, positionMs: Long, durationMs: Long, speed: Double) {
     val duration = if (durationMs > 0) durationMs else ((session.durationSeconds ?: 0.0) * 1000.0).toLong()
     val progress = if (duration > 0) (positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
+    val video = session.audio == null && duration > 0
+    val elapsed = formatPlayerTime(positionMs)
+    val total = if (duration > 0) formatPlayerTime(duration) else "--:--"
+    // Keep distinct occurrences so a scene between two credit sequences stays visible.
+    val bands = remember(session.markers) {
+        MarkerKind.entries.flatMap { kind ->
+            val color = when (kind) {
+                MarkerKind.Intro -> Color(0xFF51A2FF)
+                MarkerKind.Recap -> Color(0xFFFF8904)
+                MarkerKind.Credits -> Color(0xFFC27AFF)
+                MarkerKind.Preview -> Color(0xFF00D3F2)
+            }
+            session.markers.ranges(kind).map { it to color.copy(alpha = .65f) }
+        }
+    }
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1326,7 +1360,7 @@ internal fun PlayerTimeline(session: DesktopPlaybackSession, positionMs: Long, d
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = formatPlayerTime(positionMs),
+                text = if (video) "$elapsed / $total" else elapsed,
                 color = TvColors.OnSurface,
                 style = MaterialTheme.typography.labelLarge,
             )
@@ -1340,7 +1374,7 @@ internal fun PlayerTimeline(session: DesktopPlaybackSession, positionMs: Long, d
                 }
             }
             Text(
-                text = if (duration > 0) formatPlayerTime(duration) else "--:--",
+                text = if (video) remainingLabel(duration - positionMs, speed) else total,
                 color = TvColors.OnSurface,
                 style = MaterialTheme.typography.labelLarge,
             )
@@ -1350,14 +1384,20 @@ internal fun PlayerTimeline(session: DesktopPlaybackSession, positionMs: Long, d
             val radius = 7.dp.toPx()
             val start = Offset(radius, center.y)
             val end = Offset(size.width - radius, center.y)
-            val point = Offset(start.x + (end.x - start.x) * progress, center.y)
+            fun at(fraction: Float) = Offset(start.x + (end.x - start.x) * fraction, center.y)
+            val point = at(progress)
             drawLine(Color.White.copy(alpha = .34f), start, end, 6.dp.toPx(), StrokeCap.Round)
             drawLine(Color.White, start, point, 6.dp.toPx(), StrokeCap.Round)
-            if (session.audio == null && duration > 0) {
+            if (video) {
+                for ((range, color) in bands) {
+                    val from = (range.start * 1000 / duration).toFloat().coerceIn(0f, 1f)
+                    val to = (range.end * 1000 / duration).toFloat().coerceIn(0f, 1f)
+                    if (to > from) drawLine(color, at(from), at(to), 6.dp.toPx())
+                }
                 session.version.chapters.orEmpty().forEach { chapter ->
                     val fraction = (chapter.startSeconds * 1000 / duration).toFloat()
                     if (fraction > 0 && fraction < 1) {
-                        val x = start.x + (end.x - start.x) * fraction
+                        val x = at(fraction).x
                         drawLine(TvColors.Scrim, Offset(x, center.y - 3.dp.toPx()),
                             Offset(x, center.y + 3.dp.toPx()), 2.dp.toPx())
                     }
@@ -1374,6 +1414,7 @@ private fun PlayerHud(
     session: DesktopPlaybackSession,
     positionMs: Long,
     durationMs: Long,
+    speed: Double,
     isPlaying: Boolean,
     down: String?,
     taps: SeekIntervalPair,
@@ -1442,7 +1483,7 @@ private fun PlayerHud(
                 .fillMaxWidth()
                 .padding(horizontal = 48.dp, vertical = 30.dp),
         ) {
-            PlayerTimeline(session, positionMs, durationMs)
+            PlayerTimeline(session, positionMs, durationMs, speed)
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),

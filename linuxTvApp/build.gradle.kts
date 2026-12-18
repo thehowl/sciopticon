@@ -60,7 +60,7 @@ compose.desktop {
             packageName = "sciopticon"
             packageVersion = releaseVersion
             description = "Sciopticon — a controller-first Linux client for Silo"
-            modules("jdk.httpserver", "jdk.unsupported", "jdk.crypto.ec", "java.management", "java.naming", "java.sql")
+            modules("jdk.httpserver", "jdk.unsupported", "jdk.crypto.ec", "jdk.localedata", "java.management", "java.naming", "java.sql")
             vendor = "Sciopticon contributors"
             licenseFile.set(rootProject.file("LICENSE"))
             linux {

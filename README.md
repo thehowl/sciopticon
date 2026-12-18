@@ -62,6 +62,11 @@ Move down to open **Up Next** and down again to browse **On deck**.
 Move up to retrace those steps to the video. A paused video stays paused.
 The contextual shortcut skips a marked segment when one is available.
 
+The video timeline shows elapsed and total time on the left. On the right
+it shows how much video is left and when it will finish at the current
+speed. The estimate follows the preview while you seek. Blue marks intros,
+orange marks recaps, purple marks credits and cyan marks previews.
+
 Taps jump 10 seconds by default. In **Settings → Playback and spoilers**,
 set separate back and forward intervals for video and audiobooks. These
 choices follow your profile. Hold to move the timeline continuously, then
