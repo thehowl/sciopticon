@@ -198,6 +198,8 @@ class SiloAppState(
     internal val homeLayouts: ProfileHomeLayoutRepository = koin.get()
     private val layoutChanges: HomeLayoutChanges = koin.get()
     internal val shuffles: org.siloserver.silo.model.feature.ShuffleFeatureStore = koin.get()
+    internal val translations: org.siloserver.silo.repository.MetadataAiRepository = koin.get()
+    internal val translationFeature: org.siloserver.silo.model.feature.MetadataAiFeatureStore = koin.get()
     internal val trickplay: org.siloserver.silo.playback.trickplay.TrickplayManifestSource = koin.get()
     val cleartextConsent: DesktopCleartextConsent = koin.get()
     val authRepository: AuthRepository = koin.get()
@@ -563,6 +565,7 @@ class SiloAppState(
         trace("shell:entered:" + tab.name)
         viewing.load()
         scope.launch { shuffles.refresh() }
+        scope.launch { translationFeature.refresh() }
         parties.refresh()
         registerHomeViewIfNeeded()
         scope.launch {
@@ -703,6 +706,7 @@ class SiloAppState(
         requestsFeature.reset()
         viewing.clear()
         shuffles.reset()
+        translationFeature.reset()
         parties.reset()
         homeViewModel?.viewModelScope?.cancel()
         homeViewModel = null

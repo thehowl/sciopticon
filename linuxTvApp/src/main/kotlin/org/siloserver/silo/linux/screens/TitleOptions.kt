@@ -41,6 +41,7 @@ internal fun TitleOptions(
     episodes: List<EpisodeListItem>,
     related: List<ShelfLink>,
     similar: List<BrowseItem>,
+    translation: TvOption?,
     onChanged: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -126,6 +127,7 @@ internal fun TitleOptions(
         if (extras.isNotEmpty()) add(TvOption("Trailers and extras") {
             app.navigate(AppRoute.Extras(libraryId, extras))
         })
+        translation?.let { add(it) }
         add(TvOption("About this title") { information = true })
         add(TvOption("Back", onBack))
     }

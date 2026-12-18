@@ -76,6 +76,8 @@ import org.siloserver.silo.model.catalog.Season
 import org.siloserver.silo.model.catalog.initialSeasonDisplayPlan
 import org.siloserver.silo.model.catalog.isSpecialsForDisplay
 import org.siloserver.silo.model.catalog.personInitials
+import org.siloserver.silo.model.catalog.pendingEpisodeTranslationLanguage
+import org.siloserver.silo.model.catalog.withTranslatedDescription
 import org.siloserver.silo.model.settings.EpisodeSpoilers
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.repository.port.MembershipPort
@@ -208,6 +210,31 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
     }
 
     val item = detail
+    val spoilers = LocalSpoilers.current
+    val hideOverview = item?.type == "episode" && spoilers.hidesOverview(EpisodeSpoilers.isUnwatched(item.userData))
+    val translation = translationOption(appState, item?.contentId, item?.pendingTranslationLanguage?.takeUnless { hideOverview },
+        "Translate description") { owner, target ->
+        val result = appState.translations.refreshDetail(contentId, owner)
+        if (result is ApiResult.Success && appState.translations.isCurrent(owner)) {
+            val fresh = result.data
+            detail = detail?.copy(overview = fresh.overview, tagline = fresh.tagline,
+                machineTranslatedFields = fresh.machineTranslatedFields, pendingTranslationLanguage = fresh.pendingTranslationLanguage)
+            fresh.pendingTranslationLanguage
+        } else target
+    }
+    val season = seasons.getOrNull(seasonIndex)
+    val episodeLanguage = episodes.filterNot { spoilers.hidesOverview(EpisodeSpoilers.isUnwatched(it.userData)) }
+        .pendingEpisodeTranslationLanguage()
+    val episodeTranslation = translationOption(appState, season?.contentId, episodeLanguage,
+        "Translate episode descriptions") { owner, target ->
+        val number = season?.seasonNumber ?: return@translationOption target
+        val result = appState.catalogRepository.getEpisodes(contentId, number, libraryId, fresh = true)
+        if (result is ApiResult.Success && appState.translations.isCurrent(owner) && seasons.getOrNull(seasonIndex) == season) {
+            val fresh = result.data.episodes.associateBy { it.contentId }
+            episodes = episodes.map { row -> fresh[row.contentId]?.let(row::withTranslatedDescription) ?: row }
+            episodes.pendingEpisodeTranslationLanguage()
+        } else target
+    }
     val isSeries = item?.type == "series"
     val target = if (choseEpisode) episodes.getOrNull(episodeIndex) else episodes.playTarget()
     val resume = (if (isSeries) target?.userData else item?.userData).resumeSeconds()
@@ -373,13 +400,13 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
 
     var options by remember { mutableStateOf<EpisodeListItem?>(null) }
     if (titleOptions && item != null) {
-        TitleOptions(appState, item, libraryId, seasons.getOrNull(seasonIndex), episodes, related, similar,
+        TitleOptions(appState, item, libraryId, season, episodes, related, similar, translation,
             onChanged = { titleOptions = false; reload++ }, onBack = { titleOptions = false })
         return
     }
-    val selected = options
+    val selected = options?.let { old -> episodes.find { it.contentId == old.contentId } ?: old }
     if (selected != null) {
-        EpisodeOptions(appState, selected, libraryId, onSaved = { updated ->
+        EpisodeOptions(appState, selected, libraryId, episodeTranslation, onSaved = { updated ->
             episodes = episodes.map { if (it.contentId == updated.contentId) updated else it }
             options = null
             reload++
@@ -509,6 +536,7 @@ private fun EpisodeOptions(
     appState: SiloAppState,
     episode: EpisodeListItem,
     libraryId: Int?,
+    translation: TvOption?,
     onSaved: (EpisodeListItem) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -570,7 +598,7 @@ private fun EpisodeOptions(
     val title = episode.title?.takeIf { it.isNotBlank() }?.let { "$code   $it" } ?: code
     val focus = remember { mutableIntStateOf(0) }
     val hide = LocalSpoilers.current.hidesOverview(EpisodeSpoilers.isUnwatched(episode.userData))
-    val description = episode.overview?.takeUnless { hide || it.isBlank() }
+    val description = episode.overview?.takeUnless { hide || it.isBlank() }?.markTranslation(episode.machineTranslatedFields)
     var information by remember { mutableStateOf(false) }
     if (information) {
         InformationPage(title, description, buildList {
@@ -596,6 +624,7 @@ private fun EpisodeOptions(
             }, ::toggleFavorite),
             TvOption("Play a version") { versions = true },
             if (description != null) TvOption("Episode description") { information = true } else null,
+            translation?.takeIf { !hide && !episode.pendingTranslationLanguage.isNullOrBlank() },
             TvOption("Back", onBack),
         ),
         onBack = onBack,
@@ -718,7 +747,7 @@ private fun DetailHero(
                 if (overview.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        text = overview.replace('\n', ' '),
+                        text = overview.replace('\n', ' ').markTranslation(item.machineTranslatedFields),
                         color = TvColors.OnSurface.copy(alpha = 0.88f),
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 3,

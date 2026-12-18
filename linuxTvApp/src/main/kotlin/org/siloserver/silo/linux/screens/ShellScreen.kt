@@ -648,7 +648,7 @@ private fun HomeSelection(section: ResolvedSection, column: Int) {
             if (metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.bodyMedium,
                 color = TvColors.SecondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             item?.overview?.takeIf { it.isNotBlank() && !spoilers.hidesOverview(unwatched) }?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = TvColors.SecondaryText,
+                Text(it.markTranslation(item.machineTranslatedFields), style = MaterialTheme.typography.bodyMedium, color = TvColors.SecondaryText,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             PromptText(

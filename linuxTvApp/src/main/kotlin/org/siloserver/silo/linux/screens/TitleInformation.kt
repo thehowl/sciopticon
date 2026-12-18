@@ -56,7 +56,10 @@ internal fun TitleInformation(item: ItemDetail, onBack: () -> Unit) {
         fact("Networks", item.networks.joinToString())
         fact("Countries", item.countries.joinToString())
     }
-    val description = if (hide) null else listOfNotNull(item.tagline, item.overview)
+    val description = if (hide) null else listOfNotNull(
+        item.tagline?.let { if ("tagline" in item.machineTranslatedFields) "Translated by AI  ·  $it" else it },
+        item.overview?.markTranslation(item.machineTranslatedFields),
+    )
         .filter { it.isNotBlank() }.joinToString("\n\n")
     InformationPage(item.title, description, facts, onBack)
 }

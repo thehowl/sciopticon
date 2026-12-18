@@ -302,6 +302,11 @@ tracks with their own styling may keep their original appearance.
 **Description language** sets the catalog language for this profile across
 devices. **Use library language** restores the library default.
 
+Servers with description translation can offer **Translate description**
+under **More** or translate automatically when you open a title. Episode
+options can translate the selected season. Machine translations are marked
+**Translated by AI**.
+
 Under **Library preferences**, choose the audio and subtitle languages,
 subtitle mode and forced subtitles for each video library. **Inherit**
 clears just that preference. Silo applies your choices across devices.
