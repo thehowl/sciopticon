@@ -96,10 +96,10 @@ private fun ControllerGuide(onBack: () -> Unit) {
     InformationPage("Controller guide", null, listOf(
         "{Move}" to "Move through menus and titles.",
         "{Select}  {Back}" to "Select or go back.",
-        "{SeekBack}  {SeekForward}" to "Switch tabs. During playback, tap to skip or hold to seek.",
+        "{SeekBack}  {SeekForward}" to "Switch tabs or video menus. During playback, tap to skip or hold to seek.",
         "{PlayPause}" to "Play the highlighted title, pause or resume.",
-        "{Options}" to "Open options for a title or a library. During playback, skip a marked segment.",
-        "{Menu}" to "Open the profile menu. During playback, pause and open options.",
+        "{Options}" to "Open title or library options, choose tracks for a version or skip a marked segment.",
+        "{Menu}" to "Open the profile menu. During playback, open options and pause solo video.",
         "{Left}  {Right}" to "Tap to skip. Hold to preview the timeline, then release to seek.",
         "{Down}" to "Show Up Next when another episode is available.",
     ), onBack)

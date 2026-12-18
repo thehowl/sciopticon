@@ -12,6 +12,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -29,6 +31,8 @@ import okhttp3.Request
 import org.jetbrains.skia.Image
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
+import org.siloserver.silo.linux.ui.RemoteImage
+import org.siloserver.silo.model.catalog.VersionChapter
 import org.siloserver.silo.playback.trickplay.TrickplayManifest
 import org.siloserver.silo.playback.trickplay.TrickplayPreviews
 import org.siloserver.silo.playback.trickplay.TrickplaySheet
@@ -63,16 +67,16 @@ private object PreviewSheets : TrickplaySheetSource {
     }
 }
 
-private data class Preview(val image: ImageBitmap, val origin: IntOffset, val size: IntSize)
+internal data class PreviewTile(val image: ImageBitmap, val origin: IntOffset, val size: IntSize)
 
 // Reuse one decoded sheet while moving across its tiles. The shared player
 // owns the bounded cache of encoded sheets and discards late results.
-private class Tiles : TrickplayTileDecoder<Preview> {
+private class Tiles : TrickplayTileDecoder<PreviewTile> {
     private val worker = Dispatchers.Default.limitedParallelism(1)
     private var bytes: ByteArray? = null
     private var bitmap: ImageBitmap? = null
 
-    override suspend fun decode(sheet: ByteArray, tile: TrickplayTile, manifest: TrickplayManifest): Preview? =
+    override suspend fun decode(sheet: ByteArray, tile: TrickplayTile, manifest: TrickplayManifest): PreviewTile? =
         withContext(worker) {
             if (sheet !== bytes) {
                 bytes = sheet
@@ -89,16 +93,16 @@ private class Tiles : TrickplayTileDecoder<Preview> {
             val width = ((tile.x + tile.width) * scale).toInt().coerceAtMost(image.width) - x
             val height = ((tile.y + tile.height) * scale).toInt().coerceAtMost(image.height) - y
             if (width <= 0 || height <= 0) return@withContext null
-            Preview(image, IntOffset(x, y), IntSize(width, height))
+            PreviewTile(image, IntOffset(x, y), IntSize(width, height))
         }
 }
 
 @Composable
-internal fun SeekPreview(app: SiloAppState, session: DesktopPlaybackSession, timeMs: Long?, modifier: Modifier) {
+internal fun rememberPreviews(app: SiloAppState, session: DesktopPlaybackSession): TrickplayPreviews<PreviewTile>? {
     val file = session.version
     if (session.audio != null || !file.trickplayAvailable ||
         (session.plan.effectiveMediaFileId ?: file.fileId) != file.fileId
-    ) return
+    ) return null
     val scope = rememberCoroutineScope()
     val previews = remember(session) {
         TrickplayPreviews(app.trickplay, PreviewSheets, Tiles(), scope, System::currentTimeMillis)
@@ -107,14 +111,37 @@ internal fun SeekPreview(app: SiloAppState, session: DesktopPlaybackSession, tim
         previews.bind(TrickplayTarget(session.contentId, file.fileId))
         onDispose { previews.bind(null) }
     }
+    return previews
+}
+
+@Composable
+private fun PreviewImage(tile: PreviewTile, modifier: Modifier) {
+    Canvas(modifier) {
+        drawImage(tile.image, tile.origin, tile.size, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
+    }
+}
+
+@Composable
+internal fun ChapterPreview(chapter: VersionChapter, previews: TrickplayPreviews<PreviewTile>?) {
+    val modifier = Modifier.size(96.dp, 54.dp).clip(RoundedCornerShape(6.dp))
+    if (!chapter.thumbnailUrl.isNullOrBlank()) {
+        RemoteImage(chapter.thumbnailUrl, modifier, thumbhash = chapter.thumbnailThumbhash)
+    } else if (previews != null) {
+        val tile by key(previews, chapter.startSeconds) {
+            produceState<PreviewTile?>(null) { value = previews.thumbnailAt(chapter.startSeconds) }
+        }
+        Box(modifier) { tile?.let { PreviewImage(it, Modifier.matchParentSize()) } }
+    }
+}
+
+@Composable
+internal fun SeekPreview(app: SiloAppState, previews: TrickplayPreviews<PreviewTile>, timeMs: Long?, modifier: Modifier) {
     SideEffect { previews.show(timeMs?.div(1000.0)) }
     val frame by previews.thumbnail.collectAsState()
     val tile = frame ?: return
     if (timeMs == null) return
     LaunchedEffect(Unit) { app.trace("seek-thumbnail") }
     Box(modifier.clip(RoundedCornerShape(10.dp)).background(Color.Black).padding(4.dp)) {
-        Canvas(Modifier.size(224.dp, 126.dp)) {
-            drawImage(tile.image, tile.origin, tile.size, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
-        }
+        PreviewImage(tile, Modifier.size(224.dp, 126.dp))
     }
 }

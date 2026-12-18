@@ -371,9 +371,17 @@ private fun PlayerAttempt(
     }
 
     var options by remember { mutableStateOf(false) }
+    var firstPanel by remember { mutableStateOf(PlaybackPanel.Playback) }
     var changing by remember { mutableStateOf(false) }
     val viewing = appState.viewing
     val autoplay = viewing.autoplay
+
+    fun openOptions(panel: PlaybackPanel) {
+        resumeAfterMenu = isPlaying && party == null
+        if (resumeAfterMenu) togglePlayback()
+        firstPanel = panel
+        options = true
+    }
 
     fun closeOptions() {
         options = false
@@ -770,11 +778,7 @@ private fun PlayerAttempt(
                     val audio = activeSession?.audio
                     gesture = SeekGesture(action, positionMs + (audio?.offsetMs ?: 0L), audio?.durationMs ?: durationMs)
                 }
-                TvAction.Up, TvAction.Menu -> {
-                    resumeAfterMenu = isPlaying && party == null
-                    if (resumeAfterMenu) togglePlayback()
-                    options = true
-                }
+                TvAction.Up, TvAction.Menu -> openOptions(PlaybackPanel.Playback)
                 TvAction.Options, TvAction.Down -> {
                     if (action != TvAction.Down && marker != null) {
                         val target = marker.controller.select() ?: return@RegisterTimedTvInput
@@ -887,6 +891,7 @@ private fun PlayerAttempt(
             }
         }
         if (session != null && !loading && error == null) {
+            val previews = rememberPreviews(appState, session)
             if (changing) {
                 LoadingView("Changing playback…")
             } else if (options && audio != null && !ended) {
@@ -894,6 +899,9 @@ private fun PlayerAttempt(
             } else if (options && engine != null && !ended) {
                 PlaybackOptions(
                     appState, session, engine, remote, listening, autoplay, positionMs, subtitleDelayMs(),
+                    durationMs = durationMs,
+                    firstPanel = firstPanel,
+                    previews = previews,
                     throughput = buffering::throughput,
                     sizing = sizing.value,
                     onSizing = { sizing.value = it },
@@ -946,9 +954,10 @@ private fun PlayerAttempt(
                     else -> null
                 }
                 PlayerHud(session, globalMs, audio?.durationMs ?: durationMs, isPlaying,
-                    down, taps, ::togglePlayback, ::seekBy)
+                    down, taps, ::togglePlayback, ::seekBy, ::openOptions)
             }
-            SeekPreview(appState, session, gesture?.preview, Modifier.align(Alignment.BottomCenter).padding(bottom = 174.dp))
+            if (previews != null) SeekPreview(appState, previews, gesture?.preview,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 174.dp))
             if (audio == null && !controlsVisible && !showNext && !ended && !changing && !options) {
                 listening.countdown()?.let { remaining ->
                     Row(Modifier.align(Alignment.TopEnd).padding(top = 34.dp, end = 48.dp)
@@ -1180,6 +1189,60 @@ internal fun DesktopPlaybackSession.deliveryLabel() = when {
 }
 
 @Composable
+internal fun PlayerTimeline(session: DesktopPlaybackSession, positionMs: Long, durationMs: Long) {
+    val duration = if (durationMs > 0) durationMs else ((session.durationSeconds ?: 0.0) * 1000.0).toLong()
+    val progress = if (duration > 0) (positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = formatPlayerTime(positionMs),
+                color = TvColors.OnSurface,
+                style = MaterialTheme.typography.labelLarge,
+            )
+            if (session.audio == null) {
+                val chapters = session.version.chapters.orEmpty()
+                val current = chapters.indexOfLast { it.startSeconds * 1000 <= positionMs }
+                chapters.getOrNull(current)?.let { chapter ->
+                    Text(chapter.title.ifBlank { "Chapter ${current + 1}" }, Modifier.weight(1f, fill = false).padding(horizontal = 24.dp),
+                        color = TvColors.OnSurface, style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Text(
+                text = if (duration > 0) formatPlayerTime(duration) else "--:--",
+                color = TvColors.OnSurface,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+        Spacer(Modifier.height(3.dp))
+        Canvas(Modifier.fillMaxWidth().height(16.dp)) {
+            val radius = 7.dp.toPx()
+            val start = Offset(radius, center.y)
+            val end = Offset(size.width - radius, center.y)
+            val point = Offset(start.x + (end.x - start.x) * progress, center.y)
+            drawLine(Color.White.copy(alpha = .34f), start, end, 6.dp.toPx(), StrokeCap.Round)
+            drawLine(Color.White, start, point, 6.dp.toPx(), StrokeCap.Round)
+            if (session.audio == null && duration > 0) {
+                session.version.chapters.orEmpty().forEach { chapter ->
+                    val fraction = (chapter.startSeconds * 1000 / duration).toFloat()
+                    if (fraction > 0 && fraction < 1) {
+                        val x = start.x + (end.x - start.x) * fraction
+                        drawLine(TvColors.Scrim, Offset(x, center.y - 3.dp.toPx()),
+                            Offset(x, center.y + 3.dp.toPx()), 2.dp.toPx())
+                    }
+                }
+            }
+            drawCircle(TvColors.Scrim, radius + 1.dp.toPx(), point)
+            drawCircle(Color.White, radius, point)
+        }
+    }
+}
+
+@Composable
 private fun PlayerHud(
     session: DesktopPlaybackSession,
     positionMs: Long,
@@ -1189,9 +1252,8 @@ private fun PlayerHud(
     taps: SeekIntervalPair,
     onToggle: () -> Unit,
     onSeek: (Long) -> Unit,
+    openOptions: (PlaybackPanel) -> Unit,
 ) {
-    val duration = if (durationMs > 0) durationMs else ((session.durationSeconds ?: 0.0) * 1000.0).toLong()
-    val progress = if (duration > 0) (positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
     val deliveryLabel = session.deliveryLabel()
     Box(Modifier.fillMaxSize()) {
         Box(
@@ -1254,52 +1316,7 @@ private fun PlayerHud(
                 .fillMaxWidth()
                 .padding(horizontal = 48.dp, vertical = 30.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = formatPlayerTime(positionMs),
-                    color = TvColors.OnSurface,
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                if (session.audio == null) {
-                    val chapters = session.version.chapters.orEmpty()
-                    val current = chapters.indexOfLast { it.startSeconds * 1000 <= positionMs }
-                    chapters.getOrNull(current)?.let { chapter ->
-                        Text(chapter.title.ifBlank { "Chapter ${current + 1}" }, Modifier.weight(1f, fill = false).padding(horizontal = 24.dp),
-                            color = TvColors.OnSurface, style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                Text(
-                    text = if (duration > 0) formatPlayerTime(duration) else "--:--",
-                    color = TvColors.OnSurface,
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-            Spacer(Modifier.height(3.dp))
-            Canvas(Modifier.fillMaxWidth().height(16.dp)) {
-                val radius = 7.dp.toPx()
-                val start = Offset(radius, center.y)
-                val end = Offset(size.width - radius, center.y)
-                val point = Offset(start.x + (end.x - start.x) * progress, center.y)
-                drawLine(Color.White.copy(alpha = .34f), start, end, 6.dp.toPx(), StrokeCap.Round)
-                drawLine(Color.White, start, point, 6.dp.toPx(), StrokeCap.Round)
-                if (session.audio == null && duration > 0) {
-                    session.version.chapters.orEmpty().forEach { chapter ->
-                        val fraction = (chapter.startSeconds * 1000 / duration).toFloat()
-                        if (fraction > 0 && fraction < 1) {
-                            val x = start.x + (end.x - start.x) * fraction
-                            drawLine(TvColors.Scrim, Offset(x, center.y - 3.dp.toPx()),
-                                Offset(x, center.y + 3.dp.toPx()), 2.dp.toPx())
-                        }
-                    }
-                }
-                drawCircle(TvColors.Scrim, radius + 1.dp.toPx(), point)
-                drawCircle(Color.White, radius, point)
-            }
+            PlayerTimeline(session, positionMs, durationMs)
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1318,6 +1335,7 @@ private fun PlayerHud(
                 TransportButton(MediaGlyph.SeekForward, "Forward ${taps.forwardSeconds} seconds", seconds = taps.forwardSeconds) {
                     onSeek(taps.forwardMs)
                 }
+                if (session.audio == null) PlaybackPanels(null, openOptions)
                 Spacer(Modifier.weight(1f))
                 PromptText(
                     text = "{Select} ${if (isPlaying) "Pause" else "Play"}  ·  {Left}{Right} Seek  ·  {Up}{Menu} Options  ·  " +

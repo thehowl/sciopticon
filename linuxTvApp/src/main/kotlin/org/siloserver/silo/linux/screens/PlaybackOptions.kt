@@ -3,12 +3,12 @@ package org.siloserver.silo.linux.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,13 +41,41 @@ import org.siloserver.silo.linux.playback.VideoSizing
 import org.siloserver.silo.linux.playback.VideoChoices
 import org.siloserver.silo.linux.playback.TrackOption
 import org.siloserver.silo.linux.cast.VideoRemote
+import org.siloserver.silo.linux.ui.MediaGlyph
+import org.siloserver.silo.linux.ui.MediaIcon
 import org.siloserver.silo.linux.ui.TvCardShape
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvPanelShape
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
 import org.siloserver.silo.model.settings.PlaybackSettingsKeys
+import org.siloserver.silo.playback.trickplay.TrickplayPreviews
 import java.util.Locale
+
+internal enum class PlaybackPanel(val icon: MediaGlyph) {
+    Audio(MediaGlyph.Volume), Subtitles(MediaGlyph.Captions), Playback(MediaGlyph.Sliders)
+}
+
+@Composable
+internal fun PlaybackPanels(active: PlaybackPanel?, open: (PlaybackPanel) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (active != null) PromptText("{SeekBack}")
+        PlaybackPanel.entries.forEach { panel ->
+            val selected = panel == active
+            val tint = if (selected) TvColors.FocusedContent else TvColors.OnSurface
+            Row(
+                Modifier.clip(TvCardShape)
+                    .background(if (selected) TvColors.FocusedContainer else TvColors.SubtleSurface)
+                    .clickable { open(panel) }.padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MediaIcon(panel.icon, tint, Modifier.size(24.dp), panel.name, fill = 0f)
+                if (active != null) Text(panel.name, color = tint, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        if (active != null) PromptText("{SeekForward}")
+    }
+}
 
 private data class Choice(
     val text: String,
@@ -65,6 +94,9 @@ internal fun PlaybackOptions(
     autoplay: Boolean,
     positionMs: Long,
     subtitleDelayMs: Long,
+    durationMs: Long,
+    firstPanel: PlaybackPanel,
+    previews: TrickplayPreviews<PreviewTile>?,
     throughput: () -> Int?,
     sizing: VideoSizing,
     onSizing: (VideoSizing) -> Unit,
@@ -75,7 +107,9 @@ internal fun PlaybackOptions(
     onChange: (String, SelectedPlaybackTracksV3) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var page by remember { mutableStateOf("Playback") }
+    var page by remember { mutableStateOf(firstPanel.name) }
+    var root by remember { mutableStateOf(firstPanel) }
+    val panel = PlaybackPanel.entries.firstOrNull { it.name == page } ?: PlaybackPanel.Playback
     var index by remember { mutableStateOf(0) }
     var parentIndex by remember { mutableStateOf(0) }
     val media = remember { VideoChoices(session, engine) }
@@ -88,14 +122,19 @@ internal fun PlaybackOptions(
         sortedSetOf(0.25, 0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, remote?.speed ?: 1.0).toList()
     }
     val timers = sleepMinutes(app.viewing.timerMinutes)
+    fun switchPanel(next: PlaybackPanel) {
+        root = next
+        page = next.name
+        index = 0
+    }
     fun open(name: String, initial: Int = 0) {
         parentIndex = index
         index = initial.coerceAtLeast(0)
         page = name
     }
     fun back() {
-        if (page == "Playback") onDismiss() else {
-            page = "Playback"
+        if (page == root.name) onDismiss() else {
+            page = root.name
             index = parentIndex
         }
     }
@@ -302,13 +341,25 @@ internal fun PlaybackOptions(
             TvAction.Down -> index = (index + 1).coerceAtMost(choices.lastIndex)
             TvAction.Select, TvAction.Right -> choices[index].choose()
             TvAction.Left, TvAction.Back -> back()
+            TvAction.SeekBack, TvAction.SeekForward -> {
+                val delta = if (action == TvAction.SeekForward) 1 else -1
+                val panels = PlaybackPanel.entries
+                switchPanel(panels[(panel.ordinal + delta).mod(panels.size)])
+            }
             TvAction.Options, TvAction.Menu -> onDismiss()
             else -> Unit
         }
     }
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)).padding(48.dp), contentAlignment = Alignment.CenterEnd) {
+    Column(
+        Modifier.fillMaxSize().background(Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = .34f), .66f to Color.Black.copy(alpha = .45f), 1f to Color.Black,
+        )).padding(horizontal = 48.dp, vertical = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom),
+        horizontalAlignment = Alignment.End,
+    ) {
         Column(
-            Modifier.width(420.dp).background(TvColors.SurfaceVariant, TvPanelShape).padding(horizontal = 12.dp, vertical = 24.dp),
+            Modifier.weight(1f, fill = false).width(468.dp).background(TvColors.SurfaceVariant, TvPanelShape)
+                .padding(horizontal = 12.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(page, modifier = Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.headlineMedium, color = TvColors.OnSurface)
@@ -324,6 +375,7 @@ internal fun PlaybackOptions(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        if (page == "Chapters") ChapterPreview(chapters[i], previews)
                         Text(choice.text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
                             color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (!choice.detail.isNullOrBlank()) {
@@ -355,6 +407,13 @@ internal fun PlaybackOptions(
             PromptText(hint,
                 modifier = Modifier.padding(horizontal = 12.dp),
                 color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
+        }
+        PlayerTimeline(session, positionMs, durationMs)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+            Text(session.subtitle ?: session.title, Modifier.weight(1f), color = TvColors.OnSurface,
+                style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            PlaybackPanels(panel, ::switchPanel)
         }
     }
 }

@@ -54,8 +54,11 @@ a season, filters in a library and People in Search.
 
 During playback, select once to reveal hidden controls. The play/pause
 shortcut works even with controls hidden. Opening playback options pauses
-solo video until you close them. Move down to open **Up Next** and down
-again to browse **On deck**. The contextual shortcut skips a marked
+solo video until you close them. With the menu open, use the shoulder
+prompts below the timeline to switch between **Audio**, **Subtitles** and
+**Playback**. With the menu closed, those controls seek again.
+Move down to open **Up Next** and down again to browse **On deck**.
+The contextual shortcut skips a marked
 segment when one is available.
 
 Taps jump 10 seconds by default. In **Settings → Playback and spoilers**,
@@ -74,8 +77,9 @@ the current title and series, and includes audiobooks when Audio is visible.
 Choosing another title ends phone control. Watch Party and shuffle keep
 their own queues.
 
-In playback options, **Chapters** jumps to a chapter when the file has
-them. **Playback speed** remembers the rate for solo video on this device.
+In playback options, **Chapters** shows chapter names, times and available
+preview images. Browse without moving the playhead, then select a chapter
+to jump to it. **Playback speed** remembers the rate for solo video on this device.
 Changes from a paired phone last until you leave the player. Watch Party
 keeps room timing. **Media info** shows delivery, decoder, source video, audio
 and subtitles. It also shows the playing resolution, frame rate, dropped

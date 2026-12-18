@@ -332,6 +332,16 @@ def held_seeking():
     start = len(read_log())
     drive.tap("X", .45)
     wait_log("video-state:PAUSED", after=start)
+    actions("Up")
+    wait_log("playback-menu:Playback:", after=start)
+    for key, name in (("RB", "Audio"), ("RB", "Subtitles"), ("LB", "Audio"), ("LB", "Playback")):
+        mark = len(read_log())
+        drive.tap(key, .4)
+        wait_log(f"playback-menu:{name}:", after=mark)
+    rig.shot("playback-timeline")
+    actions("Back")
+    assert "player-seek:" not in read_log()[start:] and "video-state:PLAYING" not in read_log()[start:]
+    print("PASS menu shortcuts switch audio, subtitles and playback without seeking or resuming")
     actions("Up Down Down Down Down Select")
     wait_log("playback-menu:Playback speed:", after=start)
     actions("Down Select")

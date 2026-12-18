@@ -17,6 +17,9 @@ import androidx.compose.ui.semantics.semantics
 // All artwork uses a 24 × 24 viewport. The seek arrows keep the digits upright.
 internal enum class MediaGlyph(data: String) {
     Search("M18 10.5 A7.5 7.5 0 1 1 3 10.5 A7.5 7.5 0 1 1 18 10.5 Z M16 16 L21 21"),
+    Volume("M3 9 H7 L12 5 V19 L7 15 H3 Z M16 8 Q20 12 16 16 M19 5 Q26 12 19 19"),
+    Captions("M3 5 H21 V19 H3 Z M6 11 H10 M13 11 H18 M6 15 H8 M11 15 H18"),
+    Sliders("M3 7 H6 M10 7 H21 M3 17 H14 M18 17 H21 M10 7 A2 2 0 1 1 6 7 A2 2 0 1 1 10 7 M18 17 A2 2 0 1 1 14 17 A2 2 0 1 1 18 17"),
     Check("M4 12 L9 17 L20 6"),
     Tv("M4 4 H20 Q22 4 22 6 V16 Q22 18 20 18 H4 Q2 18 2 16 V6 Q2 4 4 4 Z M8 21 H16"),
     Film("M4 3 H20 Q21 3 21 4 V20 Q21 21 20 21 H4 Q3 21 3 20 V4 Q3 3 4 3 Z M7 3 V21 M17 3 V21 M3 12 H21 M3 7 H7 M3 17 H7 M17 7 H21 M17 17 H21"),
