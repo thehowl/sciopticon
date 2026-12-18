@@ -64,6 +64,7 @@ python3 rig/test_server_features.py
 python3 rig/test_accounts.py  # invitations and temporary passwords
 python3 rig/test_titles.py    # watched status, grouped encodes, collections, shuffle
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
+python3 rig/test_badges.py    # profile isolation and badge placement at 1280×800
 python3 rig/test_buffering.py # throttle video, verify a lower plan and restore
 python3 rig/test_subtitle_style.py  # saved preferences and rendered subtitle color
 
