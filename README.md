@@ -264,8 +264,12 @@ If Silo reorders the rows or titles, Sciopticon keeps the same card
 selected. To edit Watchlist, Favorites or watched status without leaving
 the grid, hold the selection control on a movie or series in a library,
 Watchlist, Favorites or Search. A tap opens the title. On Home, in
-Discover and in library sections, use the card’s options. On Home you
-can also remove a card from Continue Watching or Next Up.
+Discover and in library sections, use the card’s options.
+
+On Home, in **Explore all** and in library sections, open a card’s
+options to remove it from **Continue Watching** or **Next Up**. Removing
+an episode hides the whole show from both rows until you watch it again.
+Your playback position stays saved.
 
 On supported servers, **Not interested** removes a movie or series from
 recommendations for this profile. You can still find it in your library.

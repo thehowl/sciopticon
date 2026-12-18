@@ -1,5 +1,6 @@
 package org.siloserver.silo.viewmodel
 
+import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.isEpisodeItemType
 import org.siloserver.silo.model.section.PLAYBACK_SECTION_TYPES
 import org.siloserver.silo.model.section.SectionItem
@@ -19,11 +20,14 @@ class HomeDismissal private constructor(val surface: String, val anchor: String,
         val sectionTypes = PLAYBACK_SECTION_TYPES
 
         /** Null when neither list can represent the card, which then has no remove action. */
-        fun of(item: SectionItem): HomeDismissal? {
-            item.progressUpdatedAt?.takeIf { it.isNotBlank() }?.let {
+        fun of(item: SectionItem) = of(item.progressUpdatedAt, item.seriesId)
+        fun of(item: BrowseItem) = of(item.progressUpdatedAt, item.seriesId)
+
+        private fun of(progressUpdatedAt: String?, seriesId: String?): HomeDismissal? {
+            progressUpdatedAt?.takeIf { it.isNotBlank() }?.let {
                 return HomeDismissal("continue_watching", it, "Remove from Continue Watching")
             }
-            item.seriesId?.takeIf { it.isNotBlank() }?.let {
+            seriesId?.takeIf { it.isNotBlank() }?.let {
                 return HomeDismissal("next_up", it, "Remove from Next Up")
             }
             return null
@@ -36,7 +40,13 @@ class HomeDismissal private constructor(val surface: String, val anchor: String,
  * episode's series, or the series itself. Movies and books go one card at a
  * time, including an audiobook that belongs to a book series.
  */
-internal fun SectionItem.droppedSeriesId(): String? = when {
+internal fun SectionItem.droppedSeriesId(): String? = droppedSeriesId(type, contentId, seriesId)
+
+/** A dismissal on a section's full page removes every card with the same key. */
+val BrowseItem.progressDismissalKey: String
+    get() = droppedSeriesId(type, contentId, seriesId) ?: contentId
+
+private fun droppedSeriesId(type: String, contentId: String, seriesId: String?): String? = when {
     type.trim().equals("series", ignoreCase = true) -> contentId
     isEpisodeItemType(type) -> seriesId?.takeIf { it.isNotBlank() }
     else -> null

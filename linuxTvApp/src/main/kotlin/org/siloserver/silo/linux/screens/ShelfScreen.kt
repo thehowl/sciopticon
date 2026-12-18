@@ -81,8 +81,10 @@ import org.siloserver.silo.overlays.CardWatchStatus
 import org.siloserver.silo.overlays.OverlayDataExtractor
 import org.siloserver.silo.repository.searchPeopleResult
 import org.siloserver.silo.viewmodel.CollectionsViewModel
+import org.siloserver.silo.viewmodel.HomeDismissal
 import org.siloserver.silo.viewmodel.SectionBrowseArgs
 import org.siloserver.silo.viewmodel.SectionBrowseViewModel
+import org.siloserver.silo.viewmodel.progressDismissalKey
 
 internal fun SiloAppState.openCollection(card: SectionCollectionCard) {
     if (card.isOpenable) navigate(Shelf.Collection(card.id, card.title, card.libraryIdInt, card.isUserCollection))
@@ -119,10 +121,14 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     val sectionState = section?.uiState?.collectAsState()?.value
     // Keep confirmed card changes across page loads without changing the catalog cursor.
     val changes = remember(page) { mutableStateMapOf<String, MediaItemUserState>() }
+    val progress = page is Shelf.Section && page.sectionType.lowercase() in HomeDismissal.sectionTypes
+    val generation = remember(page) { app.mediaActions.memberships.generation.value }
+    val dismissed = remember(page) { mutableSetOf<String>() }
     val recommendations = page is Shelf.Section && page.sectionType.lowercase() in NotInterested.hidingSectionTypes
     fun List<BrowseItem>.updated() = mapNotNull { item ->
         val state = changes[item.contentId] ?: item.userState
         when {
+            progress && item.progressDismissalKey in dismissed -> null
             recommendations && state?.notInterested == true -> null
             state == item.userState -> item
             else -> item.copy(userState = state)
@@ -139,7 +145,7 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     var attempt by remember { mutableStateOf(0) }
     val library = if (page is Shelf.Section) page.detailLibrary else page.libraryId
     val needsPage = page.focus >= items.size - 12
-    val index = page.focus.coerceIn(0, items.lastIndex.coerceAtLeast(0))
+    fun focusedIndex() = page.focus.coerceIn(0, items.lastIndex.coerceAtLeast(0))
     LaunchedEffect(items) {
         val id = page.returnContentId ?: return@LaunchedEffect
         val match = items.indexOfFirst { it.contentId == id }
@@ -210,13 +216,33 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
             app.trace("shelf-loaded:${page.title}:count=${items.size}")
         } else error = result.displayError("Couldn't open this page.")
     }
-    val card = if (page is Shelf.Section) items.getOrNull(index)?.takeIf { NotInterested.canMark(it.type) } else null
+    fun actionCard() = if (page is Shelf.Section) items.getOrNull(focusedIndex())?.takeIf {
+        NotInterested.canMark(it.type) || progress && HomeDismissal.of(it) != null
+    } else null
     var menu by remember(page) { mutableStateOf<BrowseItem?>(null) }
+    fun refreshCards() {
+        items = items.updated()
+        page.focus = page.focus.coerceAtMost(items.lastIndex.coerceAtLeast(0))
+    }
     menu?.let { item ->
-        CardActions(app, item.contentId, item.type, item.title, item.userState, close = { menu = null }) { updated ->
+        val dismissal = if (progress) HomeDismissal.of(item)?.let { target ->
+            CardDismissal(target.menuLabel) {
+                val repo = app.sectionRepository
+                val scope = repo.captureHomeAuthority() ?: return@CardDismissal false
+                if (scope.identityGeneration != generation || item !in items) return@CardDismissal false
+                val result = repo.dismissHomeItem(target.surface, item.contentId, target.anchor, scope)
+                if (result !is ApiResult.Success || !repo.isHomeAuthorityCurrent(scope)) return@CardDismissal false
+                // The next page can still contain another episode from the same show.
+                dismissed += item.progressDismissalKey
+                refreshCards()
+                app.homeViewModel?.refreshFromRealtime()
+                app.trace("shelf-dismissed:${target.surface}:count=${items.size}")
+                true
+            }
+        } else null
+        CardActions(app, item.contentId, item.type, item.title, item.userState, { menu = null }, dismissal) { updated ->
             changes[item.contentId] = updated
-            items = items.updated()
-            page.focus = page.focus.coerceAtMost(items.lastIndex.coerceAtLeast(0))
+            refreshCards()
         }
         return
     }
@@ -247,6 +273,7 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
         app.openCard(item, library, play)
     }
     RegisterTvInput { action ->
+        val index = focusedIndex()
         when {
             action == TvAction.Back -> app.back()
             sectionState?.unavailable == true -> Unit
@@ -264,7 +291,7 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                 }
             }
             action == TvAction.Options && page is Shelf.Person && !loading -> options = true
-            action == TvAction.Options && card != null -> menu = card
+            action == TvAction.Options -> menu = actionCard()
             onPlay && page is Shelf.BoxSet -> when (action) {
                 TvAction.Select, TvAction.PlayPause -> playNext()
                 TvAction.Down -> page.playFocused = false
@@ -296,7 +323,7 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                 }
             }
         }
-        if (card != null && error == null) {
+        if (actionCard() != null && error == null) {
             PromptText("{Options} More", color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp))
         }
         if (items.isNotEmpty()) error?.let {
@@ -320,7 +347,7 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                 }
                 PromptText(hint, color = TvColors.SecondaryText)
             }
-            else -> CatalogGrid(items, index, !onPlay) { select(it) }
+            else -> CatalogGrid(items, focusedIndex(), !onPlay) { select(it) }
         }
     }
 }

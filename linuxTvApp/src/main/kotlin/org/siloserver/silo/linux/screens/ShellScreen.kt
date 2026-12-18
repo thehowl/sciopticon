@@ -90,7 +90,6 @@ import org.siloserver.silo.linux.ui.TvActionButton
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvTextEntry
-import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvCardShape
 import org.siloserver.silo.linux.ui.TvPanelShape
 import org.siloserver.silo.linux.ui.TvPillButton
@@ -643,7 +642,11 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
             menu = null
         }
         val dismiss = if (section.sectionType in HomeDismissal.sectionTypes) HomeDismissal.of(item)?.let {
-            TvOption(it.menuLabel) { viewModel.dismissFromHome(item); close() }
+            CardDismissal(it.menuLabel) {
+                // Home handles confirmation, cache updates and refresh in its own scope.
+                viewModel.dismissFromHome(item)
+                true
+            }
         } else null
         CardActions(appState, item.contentId, item.type, item.title, item.userState, close, dismiss) { updated ->
             if (updated.played != (item.userState?.played == true)) viewModel.refresh()

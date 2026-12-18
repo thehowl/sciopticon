@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.siloserver.silo.domain.MediaActionsCoordinator
+import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.section.SectionItem
 import org.siloserver.silo.network.AuthScopeSnapshot
@@ -103,6 +104,25 @@ class HomeDismissalSeriesDropTest {
         assertEquals("continue_watching" to stamp, HomeDismissal.of(both)!!.let { it.surface to it.anchor })
         assertEquals("next_up" to "s", HomeDismissal.of(nextUp)!!.let { it.surface to it.anchor })
         assertEquals(null, HomeDismissal.of(nextUp.copy(seriesId = " ")))
+    }
+
+    @Test
+    fun fullPagesUseTheSameAnchorsAsHome() {
+        val ep = BrowseItem(contentId = "e", type = "episode", title = "E", seriesId = "s", progressUpdatedAt = stamp)
+        val next = ep.copy(progressUpdatedAt = null)
+        assertEquals("continue_watching" to stamp, HomeDismissal.of(ep)!!.let { it.surface to it.anchor })
+        assertEquals("next_up" to "s", HomeDismissal.of(next)!!.let { it.surface to it.anchor })
+        assertEquals(null, HomeDismissal.of(next.copy(seriesId = " ", progressUpdatedAt = "")))
+    }
+
+    @Test
+    fun fullPagesGroupVideoEpisodesWithTheirShowAndKeepBooksSeparate() {
+        val ep = BrowseItem(contentId = "e", type = "episode", title = "E", seriesId = "s")
+        assertEquals("s", ep.progressDismissalKey)
+        assertEquals("s", ep.copy(contentId = "s", type = "series", seriesId = null).progressDismissalKey)
+        assertEquals("e", ep.copy(seriesId = null).progressDismissalKey)
+        assertEquals("book", ep.copy(type = "audiobook", contentId = "book").progressDismissalKey)
+        assertEquals("movie", ep.copy(type = "movie", contentId = "movie").progressDismissalKey)
     }
 
     private fun scenario(dismiss: String, expectedRequest: String, expectedRows: Map<String, List<String>>) = runTest(dispatcher) {

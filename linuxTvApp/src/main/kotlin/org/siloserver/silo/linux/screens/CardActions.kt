@@ -20,6 +20,7 @@ import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.catalog.MediaItemUserState
 import org.siloserver.silo.model.catalog.NotInterested
+import org.siloserver.silo.model.catalog.isEpisodeItemType
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.repository.MembershipActions
 import org.siloserver.silo.repository.port.MembershipPort.Disposition
@@ -66,6 +67,8 @@ internal fun recommendationOption(
     }
 }
 
+internal class CardDismissal(val label: String, val perform: suspend () -> Boolean)
+
 @Composable
 internal fun CardActions(
     app: SiloAppState,
@@ -74,7 +77,7 @@ internal fun CardActions(
     title: String,
     userState: MediaItemUserState?,
     close: () -> Unit,
-    dismiss: TvOption? = null,
+    dismiss: CardDismissal? = null,
     changed: (MediaItemUserState) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -97,7 +100,7 @@ internal fun CardActions(
             }
         }
     }
-    fun save(next: MediaItemUserState, send: suspend () -> Boolean) {
+    fun save(next: MediaItemUserState?, send: suspend () -> Boolean) {
         if (busy || memberships.generation.value != owner) return
         busy = true
         scope.launch {
@@ -105,7 +108,7 @@ internal fun CardActions(
             if (memberships.generation.value != owner) return@launch
             busy = false
             if (ok) {
-                changed(next)
+                if (next != null) changed(next)
                 close()
             } else error = "Couldn't confirm the change. Try again."
         }
@@ -137,7 +140,9 @@ internal fun CardActions(
                 }
             }
         })
-        if (dismiss != null) add(TvOption(dismiss.label) { confirm = dismiss })
+        if (dismiss != null) add(TvOption(dismiss.label) {
+            confirm = TvOption(dismiss.label) { save(null, dismiss.perform) }
+        })
         interest?.let { add(it) }
         if (type == "movie" || type == "series") add(TvOption("My collections") { collections = true })
         add(TvOption("Back", close))
@@ -151,8 +156,10 @@ internal fun CardActions(
             TvOptionList(title, actions, close, error = error, busy = busy, focus = focus)
         } else {
             val cancel = { confirm = null; error = null }
-            TvOptionList(title, listOf(TvOption("Cancel", cancel), pending), cancel,
-                "${pending.label} for this profile?", error, busy)
+            val prompt = if (pending.label == dismiss?.label && (isEpisodeItemType(type) || type == "series")) {
+                "Remove this show from Continue Watching and Next Up until you watch it again?"
+            } else "${pending.label} for this profile?"
+            TvOptionList(title, listOf(TvOption("Cancel", cancel), pending), cancel, prompt, error, busy)
         }
     }
 }
