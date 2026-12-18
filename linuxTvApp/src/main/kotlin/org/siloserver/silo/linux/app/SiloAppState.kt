@@ -23,6 +23,7 @@ import org.siloserver.silo.linux.platform.AppUpdates
 import org.siloserver.silo.linux.playback.EpisodeLocation
 import org.siloserver.silo.model.auth.isPasswordChangeRequired
 import org.siloserver.silo.model.catalog.BrowseItem
+import org.siloserver.silo.model.catalog.TrailerRailEntry
 import org.siloserver.silo.model.catalog.toSearchCard
 import org.siloserver.silo.model.feature.RequestsFeatureStore
 import org.siloserver.silo.model.navigation.MediaMode
@@ -95,6 +96,9 @@ sealed interface AppRoute {
     class LibraryOptions(val library: UserLibrary) : AppRoute {
         var focus by mutableStateOf(0)
     }
+    class Extras(val libraryId: Int?, val entries: List<TrailerRailEntry>) : AppRoute {
+        var focus = 0
+    }
     sealed class Shelf(val title: String, val libraryId: Int?) : AppRoute {
         var focus by mutableStateOf(0)
         class Section(val id: String, title: String, library: Int? = null, val detailLibrary: Int? = library) : Shelf(title, library)
@@ -149,6 +153,13 @@ fun UiText.toDisplayString(): String = when (this) {
         SharedString.RequestTimeout -> "The server took too long to respond."
         SharedString.HomeSignedOut -> "You are signed out."
         SharedString.HomeLoadFailed -> "Couldn't load Home."
+        SharedString.ExtraTrailer -> "Trailer"
+        SharedString.ExtraTeaser -> "Teaser"
+        SharedString.ExtraFeaturette -> "Featurette"
+        SharedString.ExtraBehindTheScenes -> "Behind the scenes"
+        SharedString.ExtraDeletedScene -> "Deleted scene"
+        SharedString.ExtraInterview -> "Interview"
+        SharedString.ExtraOther -> "Extra"
         SharedString.HomeEditorLoadFailed -> "Couldn't load the Home layout."
         SharedString.HomeEditorSaveFailed -> "Couldn't save the Home layout. Check the rows and try again."
         SharedString.RecommendationsLoadFailed -> "Couldn't load recommendations. Check your connection."

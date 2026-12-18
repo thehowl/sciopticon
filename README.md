@@ -202,6 +202,8 @@ titles. **More** opens title options, including crew, box sets and **More
 like this** when Silo has suggestions. You can mark a movie, season or
 series watched or unwatched. Confirming clears the affected resume points.
 Use **Play a version** on a movie or episode to choose an edition and file.
+**Trailers and extras** plays bonus videos stored on your server. For
+YouTube trailers, scan the QR code to watch on another device.
 
 Use **My collections** in title options to create a collection, add a title
 or remove it. In **For You**, open collections from the list header. The

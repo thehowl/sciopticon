@@ -126,7 +126,7 @@ internal fun CodeSignIn(app: SiloAppState, serverUrl: String, onBack: () -> Unit
         Text(message, color = TvColors.OnSurface, style = MaterialTheme.typography.titleMedium)
         if (session != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                SignInQr(session.verificationUriComplete)
+                UrlQr(session.verificationUriComplete)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(DeviceCodeFormat.activateText(session.verificationUri, session.verificationUriComplete),
                         color = TvColors.SecondaryText, style = MaterialTheme.typography.titleLarge)
@@ -144,7 +144,7 @@ internal fun CodeSignIn(app: SiloAppState, serverUrl: String, onBack: () -> Unit
 }
 
 @Composable
-private fun SignInQr(url: String) {
+internal fun UrlQr(url: String) {
     val matrix = remember(url) {
         runCatching {
             val uri = URI(url)

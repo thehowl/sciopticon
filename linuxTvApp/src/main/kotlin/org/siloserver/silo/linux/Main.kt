@@ -62,6 +62,7 @@ import org.siloserver.silo.linux.screens.PlayerScreen
 import org.siloserver.silo.linux.screens.ProfilesScreen
 import org.siloserver.silo.linux.screens.RequestsScreen
 import org.siloserver.silo.linux.screens.ServerSetupScreen
+import org.siloserver.silo.linux.screens.ExtrasScreen
 import org.siloserver.silo.linux.screens.SettingsScreen
 import org.siloserver.silo.linux.screens.ExperimentalScreen
 import org.siloserver.silo.linux.screens.PartyScreen
@@ -220,6 +221,7 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
             AppRoute.ManageProfiles -> ManageProfiles(appState)
             AppRoute.Shell -> ShellScreen(appState, onExit)
             is AppRoute.Detail -> DetailScreen(appState, route)
+            is AppRoute.Extras -> ExtrasScreen(appState, route)
             is AppRoute.Player -> {
                 val remote = if (route.party == null) rememberVideoRemote(appState) else null
                 // Replacing a pick keeps the same server shuffle. Leaving playback releases it.

@@ -22,6 +22,8 @@ import org.siloserver.silo.model.catalog.Season
 import org.siloserver.silo.model.catalog.isSpecialsForDisplay
 import org.siloserver.silo.model.catalog.normalizedEditionKey
 import org.siloserver.silo.model.catalog.playbackEditions
+import org.siloserver.silo.model.catalog.TrailerRailEntry
+import org.siloserver.silo.model.catalog.trailerRailEntries
 import org.siloserver.silo.model.shuffle.ShuffleScopeKind
 import org.siloserver.silo.model.shuffle.canShuffleSeason
 import org.siloserver.silo.network.ApiResult
@@ -89,6 +91,14 @@ internal fun TitleOptions(
     }
 
     val shuffle = rememberShuffle(app)
+    val extras = remember(item.extras, item.videos) {
+        trailerRailEntries(item).filter { entry ->
+            when (entry) {
+                is TrailerRailEntry.Local -> entry.extra.contentId.isNotBlank()
+                is TrailerRailEntry.Remote -> entry.video.siteKey.matches(Regex("[A-Za-z0-9_-]{11}"))
+            }
+        }
+    }
     val actions = buildList {
         fun watched(id: String, name: String, played: Boolean?) {
             val choice = WatchedChange(id, name, played != true)
@@ -112,6 +122,9 @@ internal fun TitleOptions(
         })
         if (similar.isNotEmpty()) add(TvOption("More like this") {
             app.navigate(AppRoute.Shelf.Similar(item.title, similar))
+        })
+        if (extras.isNotEmpty()) add(TvOption("Trailers and extras") {
+            app.navigate(AppRoute.Extras(libraryId, extras))
         })
         add(TvOption("About this title") { information = true })
         add(TvOption("Back", onBack))
