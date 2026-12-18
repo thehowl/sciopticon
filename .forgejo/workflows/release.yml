@@ -8,7 +8,7 @@ on:
 
 jobs:
   package:
-    runs-on: hetzner
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     container:
       image: debian:trixie-slim
