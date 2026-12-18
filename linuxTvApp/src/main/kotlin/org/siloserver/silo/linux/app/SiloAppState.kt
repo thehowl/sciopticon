@@ -92,7 +92,13 @@ data class LibraryFilter(
 data class ShelfLink(val page: AppRoute.Shelf, val poster: String?, val caption: String?, val thumbhash: String? = null)
 data class BookIndex(val libraryId: Int, val field: String)
 data class CalendarReturn(val calendar: CalendarViewModel, val contentId: String, val index: Int)
-internal data class SectionFocus(val sectionId: String, val key: String?, val row: Int, val column: Int)
+internal data class SectionFocus(
+    val sectionId: String,
+    val key: String?,
+    val row: Int,
+    val column: Int,
+    val seriesId: String? = null,
+)
 
 sealed interface AppRoute {
     class Links(

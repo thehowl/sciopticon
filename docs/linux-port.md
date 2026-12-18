@@ -151,9 +151,12 @@ Added desktop platform actuals/sources:
     and the landing card in each adjoining row. Moving outside that window
     cancels pending work. Both surfaces match the selected row
     and card by ID after a refresh, falling back to the nearest position if
-    either disappears. Automatic description translation requires a featured
-    row, a full second of focus and a live check of the profile's target language. Hidden
-    episode descriptions never trigger translation here.
+    either disappears. When an episode advances in a Home progress row, focus
+    follows the show to its new position. A menu for the old episode closes.
+    Rows with several episodes of a show keep each episode distinct.
+    Automatic description translation requires a featured row, a full second
+    of focus and a live check of the profile's target language. Hidden episode
+    descriptions never trigger translation here.
   - Movies/Shows grids switch between libraries and fetch additional pages
     with catalog continuation tokens. Library options use shared catalog
     filters for video and audiobooks, with multiple selections, all/any

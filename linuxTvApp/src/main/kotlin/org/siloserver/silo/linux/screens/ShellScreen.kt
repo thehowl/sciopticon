@@ -493,28 +493,54 @@ private val ResolvedSection.lastCard: Int
         else -> items.lastIndex
     }
 
+private val ResolvedSection.isProgressRow: Boolean
+    get() {
+        val type = sectionType.lowercase()
+        return type.contains("continue") || type.contains("next_up") || type.contains("up_next") ||
+            type.contains("progress") || type.contains("resume")
+    }
+
+// A progress row normally has one episode per show. When there are several,
+// only the exact episode can tell us which card the viewer was on.
+private fun ResolvedSection.singleEpisode(seriesId: String?): SectionItem? {
+    if (seriesId.isNullOrBlank() || !isProgressRow) return null
+    return items.singleOrNull { it.type == "episode" && it.seriesId == seriesId }
+}
+
 // Both server ranking and a playback update can move the selected card.
 // Keep the nearest slot as a fallback when a row or title actually disappears.
 private fun List<ResolvedSection>.select(row: Int, column: Int, home: Boolean): SectionFocus {
     val section = this[row]
     val last = if (home) section.lastCard else section.items.lastIndex
     val col = column.coerceIn(0, last)
-    val key = if (section.isCollectionRow) section.collections[col].rowKey else section.items.getOrNull(col)?.contentId
-    return SectionFocus(section.id, key, row, col)
+    val item = section.items.getOrNull(col)
+    val key = if (section.isCollectionRow) section.collections[col].rowKey else item?.contentId
+    val seriesId = item?.seriesId?.takeIf { home && section.singleEpisode(it) == item }
+    return SectionFocus(section.id, key, row, col, seriesId)
+}
+
+// Horizontal navigation can explicitly select Explore all. Moving to a
+// shorter row or losing a title should land on the nearest actual card.
+private fun List<ResolvedSection>.nearestCard(row: Int, column: Int, home: Boolean): SectionFocus {
+    val section = this[row]
+    val last = if (section.isCollectionRow) section.collections.lastIndex else section.items.lastIndex
+    return select(row, minOf(column, last), home)
 }
 
 private fun List<ResolvedSection>.restore(saved: SectionFocus?, home: Boolean): SectionFocus? {
     if (isEmpty()) return null
     if (saved == null) return select(0, 0, home)
     val row = indexOfFirst { it.id == saved.sectionId }
-    if (row < 0) return select(saved.row.coerceAtMost(lastIndex), saved.column, home)
+    if (row < 0) return nearestCard(saved.row.coerceAtMost(lastIndex), saved.column, home)
     val section = this[row]
     val match = when {
         section.isCollectionRow -> section.collections.indexOfFirst { it.rowKey == saved.key }
         saved.key == null && home && section.offersExploreAll -> section.items.size
         else -> section.items.indexOfFirst { it.contentId == saved.key }
     }
-    return select(row, if (match >= 0) match else saved.column, home)
+    if (match >= 0) return select(row, match, home)
+    val next = section.singleEpisode(saved.seriesId)
+    return nearestCard(row, next?.let(section.items::indexOf) ?: saved.column, home)
 }
 
 private fun SiloAppState.explore(section: ResolvedSection) {
@@ -548,7 +574,9 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
         }.filter { it.hasCards }
     }
     val focus = remember(sections, appState.homeFocus) { sections.restore(appState.homeFocus, home = true) }
-    var menu by remember { mutableStateOf<Pair<ResolvedSection, SectionItem>?>(null) }
+    val item = focus?.let { sections[it.row].items.getOrNull(it.column) }
+    // A replacement episode must not inherit the previous episode's actions.
+    var menuOpen by remember(focus?.sectionId, item?.contentId) { mutableStateOf(false) }
 
     LaunchedEffect(sections) {
         if (focus != null) {
@@ -579,18 +607,17 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
             val row = focus.row
             val col = focus.column
             val section = sections[row]
-            val item = section.items.getOrNull(col)
             when (action) {
                 TvAction.Up -> {
                     if (row == 0) return@handler false
-                    appState.homeFocus = sections.select(row - 1, col, home = true)
+                    appState.homeFocus = sections.nearestCard(row - 1, col, home = true)
                 }
-                TvAction.Down -> if (row < sections.lastIndex) appState.homeFocus = sections.select(row + 1, col, home = true)
+                TvAction.Down -> if (row < sections.lastIndex) appState.homeFocus = sections.nearestCard(row + 1, col, home = true)
                 TvAction.Left -> appState.homeFocus = sections.select(row, col - 1, home = true)
                 TvAction.Right -> appState.homeFocus = sections.select(row, col + 1, home = true)
                 TvAction.Select -> open(row, col)
                 TvAction.Options -> if (item != null) {
-                    menu = section to item
+                    menuOpen = true
                     appState.trace("home-actions:open")
                 }
                 TvAction.PlayPause -> if (item != null) {
@@ -639,15 +666,15 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
             }
         }
         focus != null -> Column(Modifier.fillMaxSize()) {
-            SectionPreview(appState, sections, focus, menu == null && LocalContentFocused.current,
+            SectionPreview(appState, sections, focus, !menuOpen && LocalContentFocused.current,
                 options = "More", onTranslated = viewModel::refresh)
-            SectionRows(sections, focus, home = true, highlighted = menu == null, open = ::open)
+            SectionRows(sections, focus, home = true, highlighted = !menuOpen, open = ::open)
         }
     }
-    menu?.let { (section, item) ->
-        val close = {
-            appState.trace("home-actions:closed")
-            menu = null
+    if (menuOpen && focus != null && item != null) {
+        val section = sections[focus.row]
+        DisposableEffect(Unit) {
+            onDispose { appState.trace("home-actions:closed") }
         }
         val dismiss = if (section.sectionType in HomeDismissal.sectionTypes) HomeDismissal.of(item)?.let {
             CardDismissal(it.menuLabel) {
@@ -656,7 +683,7 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
                 true
             }
         } else null
-        CardActions(appState, item.contentId, item.type, item.title, item.userState, close, dismiss) { updated ->
+        CardActions(appState, item.contentId, item.type, item.title, item.userState, { menuOpen = false }, dismiss) { updated ->
             if (updated.played != (item.userState?.played == true)) viewModel.refresh()
         }
     }
@@ -823,11 +850,7 @@ private fun SectionRow(
     val offset = ((column ?: 0) - 1).coerceAtLeast(0)
     val rowState = rememberLazyListState(initialFirstVisibleItemIndex = offset)
     val focusedHere = highlighted && LocalContentFocused.current
-    val progressRow = remember(section.sectionType) {
-        val type = section.sectionType.lowercase()
-        type.contains("continue") || type.contains("next_up") || type.contains("progress") ||
-            type.contains("resume") || type.contains("in_progress")
-    }
+    val progressRow = section.isProgressRow
     LaunchedEffect(column, section.lastCard) {
         if (column != null) rowState.animateScrollToItem(offset)
     }
