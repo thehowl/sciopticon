@@ -156,6 +156,8 @@ class MpvVideoEngine(window: Window, private val style: SubtitleAppearance) : Vi
                     channel = socket
                     val keys = mutableListOf("hwdec-current", "video-out-params/w", "track-list", "aid", "sid",
                         "pause", "paused-for-cache", "time-pos", "duration", "audio-delay", "sub-delay")
+                    if (!audioOnly) keys.addAll(listOf("video-out-params/h", "container-fps", "video-format",
+                        "audio-codec-name", "frame-drop-count", "decoder-frame-drop-count"))
                     if (trace) keys.addAll(listOf("speed", "volume"))
                     keys.forEachIndexed { index, key -> command("observe_property", index, key) }
                     command("loadfile", url)
@@ -206,6 +208,12 @@ class MpvVideoEngine(window: Window, private val style: SubtitleAppearance) : Vi
     private fun value(key: String) = properties[key]?.jsonPrimitive?.content
     override val ready get() = playing && if (audioOnly) audioTrack() >= 0 else value("video-out-params/w")?.toIntOrNull() != null
     override fun decoder() = value("hwdec-current") ?: "software"
+    override fun stats() = VideoStats(
+        value("video-out-params/w")?.toIntOrNull(), value("video-out-params/h")?.toIntOrNull(),
+        value("container-fps")?.toDoubleOrNull(), value("video-format"), value("audio-codec-name"),
+        listOfNotNull(value("frame-drop-count")?.toIntOrNull(), value("decoder-frame-drop-count")?.toIntOrNull())
+            .takeIf { it.isNotEmpty() }?.sum(),
+    )
     override val buffering get() = value("paused-for-cache") == "true"
     override fun state() = terminal ?: when {
         !ready -> State.OPENING

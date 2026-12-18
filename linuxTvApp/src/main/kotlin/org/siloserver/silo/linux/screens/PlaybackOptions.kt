@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -64,6 +65,7 @@ internal fun PlaybackOptions(
     autoplay: Boolean,
     positionMs: Long,
     subtitleDelayMs: Long,
+    throughput: () -> Int?,
     sizing: VideoSizing,
     onSizing: (VideoSizing) -> Unit,
     onSeek: (Long) -> Unit,
@@ -128,13 +130,9 @@ internal fun PlaybackOptions(
         SubtitleTools(app, session, positionMs, onRefresh) { tools = false }
         return
     }
-    var remaining by remember(listening.sleepAt) { mutableStateOf(listening.remaining()) }
-    LaunchedEffect(listening.sleepAt) {
-        while (listening.sleepAt != null) {
-            kotlinx.coroutines.delay(1000)
-            remaining = listening.remaining()
-        }
-    }
+    val remaining = listening.countdown()
+    val stats = if (page == "Media info") remember(engine) { engine.stats() } else null
+    val measured = if (page == "Media info") remember(engine) { throughput() } else null
     val choices = when (page) {
         "Sleep timer" -> timers.map { minutes ->
             val label = if (minutes > 0) "$minutes minutes" else if (remaining == null) "Off" else "Cancel timer"
@@ -179,6 +177,15 @@ internal fun PlaybackOptions(
             val decoder = engine.decoder().takeUnless { it.equals(engine.name, ignoreCase = true) }
             row("Player", listOfNotNull(engine.name, decoder).joinToString(" · "))
             row("Delivery", session.deliveryLabel())
+            stats?.let { sample ->
+                val size = if ((sample.width ?: 0) > 0 && (sample.height ?: 0) > 0) "${sample.width} × ${sample.height}" else null
+                row("Playing video", listOfNotNull(size, sample.videoCodec?.uppercase()).joinToString(" · "))
+                sample.fps?.takeIf { it.isFinite() && it > 0 }?.let { row("Frame rate", String.format(Locale.ROOT, "%.2f fps", it)) }
+                row("Dropped frames", sample.droppedFrames?.toString())
+                row("Playing audio", sample.audioCodec?.uppercase())
+                row("Lost audio buffers", sample.lostAudioBuffers?.toString())
+            }
+            measured?.let { row("Measured throughput", String.format(Locale.ROOT, "%.1f Mb/s", it / 1000.0)) }
             engine.audioDelayMs()?.takeIf { it != 0 }?.let { row("Audio delay", "$it ms") }
             row("Container", session.container?.uppercase())
             row("Source video", listOfNotNull(file.resolution, file.codecVideo?.uppercase(),
@@ -279,6 +286,7 @@ internal fun PlaybackOptions(
     val list = rememberLazyListState()
     LaunchedEffect(page, index) { list.scrollToItem((index - 2).coerceAtLeast(0)) }
     LaunchedEffect(page) {
+        if (stats != null) app.trace("media-info:${engine.name}:${stats.width}x${stats.height}:fps=${stats.fps}:dropped=${stats.droppedFrames}")
         if (page == "Audio") app.trace("audio-delay:decoder_ms=${engine.audioDelayMs()}")
         if (page == "Subtitles") app.trace("subtitle-delay:decoder_ms=${engine.subtitleDelayMs()}")
         app.trace("playback-menu:$page:items=${choices.size}:audio=${media.decodedAudio.size}:subtitles=${media.inventory.size}:qualities=${qualities.size}")
@@ -319,7 +327,8 @@ internal fun PlaybackOptions(
                         Text(choice.text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
                             color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (!choice.detail.isNullOrBlank()) {
-                            Text(choice.detail, style = MaterialTheme.typography.bodySmall, color = color.copy(alpha = 0.75f),
+                            Text(choice.detail, modifier = Modifier.widthIn(max = 212.dp),
+                                style = MaterialTheme.typography.bodySmall, color = color.copy(alpha = 0.75f),
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (page != "Playback" && page != "Media info") {

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,7 +74,19 @@ internal class ListeningState(private val app: SiloAppState) {
         sleepAt = if (minutes == 0) null else System.nanoTime() + minutes * 60_000_000_000L
     }
 
-    fun remaining() = sleepAt?.let { formatPlayerTime(((it - System.nanoTime()) / 1_000_000).coerceAtLeast(0)) }
+    @Composable
+    fun countdown(): String? {
+        val deadline = sleepAt ?: return null
+        fun remaining() = formatPlayerTime((deadline - System.nanoTime()).coerceAtLeast(0) / 1_000_000)
+        var text by remember(deadline) { mutableStateOf(remaining()) }
+        LaunchedEffect(deadline) {
+            while (System.nanoTime() < deadline) {
+                kotlinx.coroutines.delay(1000)
+                text = remaining()
+            }
+        }
+        return text
+    }
 }
 
 private fun AudioPart.chapterName(ms: Long): String {
@@ -131,7 +144,7 @@ internal fun AudioArtwork(app: SiloAppState, session: DesktopPlaybackSession, li
                 }
             }
             val left = ((audio.durationMs - globalMs).coerceAtLeast(0) / listening.rate).toLong()
-            val timer = listening.remaining()?.let { "    ·    Sleep in $it" }.orEmpty()
+            val timer = listening.countdown()?.let { "    ·    Sleep in $it" }.orEmpty()
             Text("${formatPlayerTime(left)} left at ${listening.rate}×$timer", color = TvColors.SecondaryText,
                 style = MaterialTheme.typography.bodyLarge)
             PromptText("{Up} Chapters, speed, bookmarks and sleep timer", Modifier.padding(top = 8.dp),
@@ -150,6 +163,7 @@ internal fun AudioOptions(
     dismiss: () -> Unit,
 ) {
     val audio = requireNotNull(session.audio)
+    val remaining = listening.countdown()
     val storageKey = "bookmarks:${app.serverRegistry.activeEntry.value?.id}:${app.activeProfile?.id}:${session.contentId}"
     var marks by remember {
         val raw = app.preferences.getString(storageKey).orEmpty()
@@ -218,7 +232,7 @@ internal fun AudioOptions(
                 if (audio.timeline.chapters.isNotEmpty()) add(TvOption("Chapters") { page = "Chapters" })
                 add(TvOption("Speed    ${listening.rate}×") { page = "Speed" })
                 add(TvOption("Bookmarks    ${marks.size}") { page = "Bookmarks" })
-                add(TvOption("Sleep timer    ·    ${listening.remaining() ?: "Off"}") { page = "Sleep timer" })
+                add(TvOption("Sleep timer    ·    ${remaining ?: "Off"}") { page = "Sleep timer" })
                 fun skip(key: String, label: String) {
                     if (app.viewing.supports(key)) add(TvOption("$label    ·    ${app.viewing.tapSeconds(key)} seconds") {
                         interval = key

@@ -84,7 +84,9 @@ In playback options, **Chapters** jumps to a chapter when the file has
 them. **Playback speed** remembers the rate for solo video on this device.
 Changes from a paired phone last until you leave the player. Watch Party
 keeps room timing. **Media info** shows delivery, decoder, source video, audio
-and subtitles. Changing a setting preserves a pause you made yourself.
+and subtitles. It also shows the playing resolution, frame rate, dropped
+frames and measured throughput when available. Changing a setting preserves
+a pause you made yourself.
 
 **Series track preferences** or **Movie track preferences** saves audio
 and subtitles for future plays on this profile. Choose **Automatic** to
@@ -341,6 +343,7 @@ Open **Sleep timer** during solo playback to pause after 15, 30, 45, 60
 or 90 minutes. The timer continues across episodes, shuffled titles and
 audiobook chapters. The picker remembers your last duration on this device
 without starting a timer. When a timer is running it opens on Cancel.
+While you watch, a small moon and countdown appear when the controls fade.
 
 On posters, a green check means watched. A number in the same corner
 shows how many episodes remain in a series you’ve started.

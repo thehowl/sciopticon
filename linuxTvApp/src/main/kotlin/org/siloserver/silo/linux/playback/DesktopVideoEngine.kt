@@ -16,11 +16,23 @@ import java.nio.ByteBuffer
 
 enum class VideoSizing(val wire: String) { Fit("fit"), Zoom("fill"), Stretch("stretch") }
 
+/** Sampled on opening Media info. Omit measurements the decoder doesn't expose. */
+data class VideoStats(
+    val width: Int?,
+    val height: Int?,
+    val fps: Double?,
+    val videoCodec: String?,
+    val audioCodec: String?,
+    val droppedFrames: Int?,
+    val lostAudioBuffers: Int? = null,
+)
+
 interface VideoEngine : AutoCloseable {
     val name: String
     val ready: Boolean
     val buffering: Boolean
     fun decoder(): String
+    fun stats(): VideoStats
     fun play(url: String, startSeconds: Double, audioOnly: Boolean = false, startPaused: Boolean = false): Boolean
     fun setRate(rate: Float)
     fun setVolume(volume: Double)
@@ -68,6 +80,20 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
             player.status().state() == State.PAUSED && player.video().track() >= 0
     }
     override fun decoder() = "vlc"
+    override fun stats(): VideoStats {
+        val info = player.media().info()
+        val id = player.video().track()
+        val video = info.videoTracks().firstOrNull { it.id() == id }
+        val aid = audioTrack()
+        val audio = info.audioTracks().firstOrNull { it.id() == aid }
+        val counters = info.statistics()
+        return VideoStats(
+            video?.width(), video?.height(),
+            video?.takeIf { it.frameRateBase() > 0 }?.let { it.frameRate().toDouble() / it.frameRateBase() },
+            video?.codecName(), audio?.codecName(), counters?.picturesLost(), counters?.audioBuffersLost(),
+        )
+    }
+
     val frameGeneration = MutableStateFlow(0L)
 
     private val frameLock = Any()

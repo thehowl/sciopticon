@@ -868,6 +868,7 @@ private fun PlayerAttempt(
             } else if (options && engine != null && !ended) {
                 PlaybackOptions(
                     appState, session, engine, remote, listening, autoplay, positionMs, subtitleDelayMs(),
+                    throughput = buffering::throughput,
                     sizing = sizing.value,
                     onSizing = { sizing.value = it },
                     onSeek = { seekBy(it - positionMs) },
@@ -917,6 +918,16 @@ private fun PlayerAttempt(
                     next != null || onDeck.isNotEmpty(), taps, ::togglePlayback, ::seekBy)
             }
             SeekPreview(appState, session, gesture?.preview, Modifier.align(Alignment.BottomCenter).padding(bottom = 174.dp))
+            if (audio == null && !controlsVisible && !showNext && !ended && !changing && !options) {
+                listening.countdown()?.let { remaining ->
+                    Row(Modifier.align(Alignment.TopEnd).padding(top = 34.dp, end = 48.dp)
+                        .background(TvColors.Scrim, RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MediaIcon(MediaGlyph.Moon, TvColors.OnSurface, Modifier.size(18.dp), "Sleep timer")
+                        Text(remaining, color = TvColors.OnSurface, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
             if (!obscured && pill.isVisible) {
                 val text = when (pill) {
                     is BufferingQualityPill.Prompt -> "Playback keeps buffering    {Select} Lower quality    {Back} Keep quality"
@@ -1165,7 +1176,7 @@ private fun PlayerHud(
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.94f))
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.70f), Color.Black.copy(alpha = 0.95f))
                     )
                 )
         )
@@ -1213,12 +1224,21 @@ private fun PlayerHud(
                 Text(
                     text = formatPlayerTime(positionMs),
                     color = TvColors.OnSurface,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelLarge,
                 )
+                if (session.audio == null) {
+                    val chapters = session.version.chapters.orEmpty()
+                    val current = chapters.indexOfLast { it.startSeconds * 1000 <= positionMs }
+                    chapters.getOrNull(current)?.let { chapter ->
+                        Text(chapter.title.ifBlank { "Chapter ${current + 1}" }, Modifier.weight(1f, fill = false).padding(horizontal = 24.dp),
+                            color = TvColors.OnSurface, style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
                 Text(
                     text = if (duration > 0) formatPlayerTime(duration) else "--:--",
-                    color = TvColors.SecondaryText,
-                    style = MaterialTheme.typography.labelMedium,
+                    color = TvColors.OnSurface,
+                    style = MaterialTheme.typography.labelLarge,
                 )
             }
             Spacer(Modifier.height(7.dp))
