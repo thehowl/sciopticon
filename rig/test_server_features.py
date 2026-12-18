@@ -620,6 +620,20 @@ def audiobook():
     wait_screen(2)
     actions("Select")
     wait_screen(.6)
+
+    mark = len(read_log())
+    timer = "Up Down Down Down Select"
+    actions(timer + " Up Select")  # 30-minute default → 15 minutes.
+    wait_log("sleep-timer:minutes=15", after=mark)
+    actions(timer)
+    rig.shot("current-sleep-timer")
+    actions("Down Select")
+    wait_log("sleep-timer:minutes=30", after=mark)
+    actions(timer + " Up Up Select")
+    wait_log("sleep-timer:minutes=0", after=mark)
+    assert "player-play:" not in read_log()[mark:]
+    print("PASS audiobook timer reopens on the active duration and cancels while paused")
+
     mark = len(read_log())
     actions("Back")
     wait_log("acknowledged=true", after=mark)

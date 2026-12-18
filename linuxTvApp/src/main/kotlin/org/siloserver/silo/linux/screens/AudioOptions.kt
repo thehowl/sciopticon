@@ -72,11 +72,13 @@ internal class ListeningState(private val app: SiloAppState) {
         app.trace("narration-default:$rate")
     }
 
-    var sleepAt by mutableStateOf<Long?>(null)
-        private set
+    private data class Timer(val minutes: Int, val deadlineNs: Long)
+    private var timer by mutableStateOf<Timer?>(null)
+    val sleepAt get() = timer?.deadlineNs
+    val timerMinutes get() = timer?.minutes
 
     fun sleepIn(minutes: Int) {
-        sleepAt = if (minutes == 0) null else System.nanoTime() + minutes * 60_000_000_000L
+        timer = if (minutes == 0) null else Timer(minutes, System.nanoTime() + minutes * 60_000_000_000L)
     }
 
     @Composable
@@ -178,6 +180,7 @@ internal fun AudioOptions(
     val audio = requireNotNull(session.audio)
     val about = detail?.takeIf { isAudiobookItemType(it.type) && !it.overview.isNullOrBlank() }
     val remaining = listening.countdown()
+    val timerChoice = listening.timerMinutes ?: app.viewing.timerMinutes
     val storageKey = "bookmarks:${app.serverRegistry.activeEntry.value?.id}:${app.activeProfile?.id}:${session.contentId}"
     var marks by remember {
         val raw = app.preferences.getString(storageKey).orEmpty()
@@ -226,10 +229,17 @@ internal fun AudioOptions(
                     })
                 }
             }
-            page == "Sleep timer" -> sleepMinutes(app.viewing.timerMinutes).forEach { minutes ->
-                add(TvOption(if (minutes == 0) "Off" else "$minutes minutes") {
+            page == "Sleep timer" -> sleepMinutes(timerChoice).forEach { minutes ->
+                val label = when {
+                    minutes == 0 -> if (remaining == null) "Off    ·    Selected" else "Cancel timer"
+                    minutes == 1 -> "1 minute"
+                    else -> "$minutes minutes"
+                }
+                val status = if (minutes == listening.timerMinutes) "    ·    $remaining left" else ""
+                add(TvOption(label + status) {
                     listening.sleepIn(minutes)
                     app.viewing.rememberTimer(minutes)
+                    app.trace("sleep-timer:minutes=$minutes")
                     dismiss()
                 })
             }
@@ -272,10 +282,9 @@ internal fun AudioOptions(
         }
         androidx.compose.runtime.key(page, selected) {
             val focus = if (page == "Listening") menuFocus else remember {
-                val saved = app.viewing.timerMinutes
                 mutableIntStateOf(when {
                     page == "Chapters" -> currentChapter.coerceAtLeast(0)
-                    page == "Sleep timer" && listening.sleepAt == null -> sleepMinutes(saved).indexOf(saved)
+                    page == "Sleep timer" -> sleepMinutes(timerChoice).indexOf(timerChoice)
                     else -> 0
                 })
             }
