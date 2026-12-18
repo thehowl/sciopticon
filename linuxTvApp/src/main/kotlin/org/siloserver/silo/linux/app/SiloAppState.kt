@@ -67,15 +67,6 @@ import org.siloserver.silo.viewmodel.HomeViewModel
 
 enum class ShellTab { Home, Movies, Shows, Audio, ForYou, Calendar, Search }
 
-enum class LibrarySort(val label: String, val field: String? = null, val order: String? = null) {
-    Default("Server order"),
-    Title("Title A–Z", "title", "asc"),
-    ReverseTitle("Title Z–A", "title", "desc"),
-    Newest("Newest year", "year", "desc"),
-    Oldest("Oldest year", "year", "asc"),
-    Recent("Recently added", "added_at", "desc"),
-}
-
 data class LibraryFilter(
     val sort: LibrarySort = LibrarySort.Default,
     val facets: CatalogFilterState = CatalogFilterState(),
@@ -199,7 +190,6 @@ class SiloAppState(
 ) {
     val preferences: org.siloserver.silo.network.DesktopPreferences = koin.get()
     internal val startup = ProfileStartup(preferences)
-    internal val themeApi: org.siloserver.silo.network.apiv2.ThemeMusicV2Api = koin.get()
     internal val settings: SettingsRepository = koin.get()
     internal val trackPreferences: org.siloserver.silo.network.apiv2.SettingsV2Api = koin.get()
     internal val libraryPlayback: org.siloserver.silo.repository.LibraryPlaybackPrefsRepository = koin.get()
@@ -207,7 +197,9 @@ class SiloAppState(
     internal val homeLayouts: ProfileHomeLayoutRepository = koin.get()
     private val layoutChanges: HomeLayoutChanges = koin.get()
     internal val shuffles: org.siloserver.silo.model.feature.ShuffleFeatureStore = koin.get()
+    internal val ratingSources: org.siloserver.silo.model.feature.RatingSourcesStore = koin.get()
     internal val translations: org.siloserver.silo.repository.MetadataAiRepository = koin.get()
+    internal val themeApi: org.siloserver.silo.network.apiv2.ThemeMusicV2Api = koin.get()
     internal val translationFeature: org.siloserver.silo.model.feature.MetadataAiFeatureStore = koin.get()
     internal val trickplay: org.siloserver.silo.playback.trickplay.TrickplayManifestSource = koin.get()
     val cleartextConsent: DesktopCleartextConsent = koin.get()
@@ -289,7 +281,7 @@ class SiloAppState(
             CatalogFilterState(selections = old)
         }
         return LibraryFilter(
-            LibrarySort.entries.firstOrNull { it.name == sort } ?: LibrarySort.Default,
+            LibrarySort.restore(sort),
             facets,
         )
     }
@@ -717,6 +709,7 @@ class SiloAppState(
         viewing.clear()
         lastVideoDecoder = null
         shuffles.reset()
+        ratingSources.reset()
         translationFeature.reset()
         parties.reset()
         homeViewModel?.viewModelScope?.cancel()

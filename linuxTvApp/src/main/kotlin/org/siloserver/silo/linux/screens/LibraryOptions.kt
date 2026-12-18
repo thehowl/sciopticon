@@ -2,6 +2,7 @@ package org.siloserver.silo.linux.screens
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -11,6 +12,8 @@ import org.siloserver.silo.catalog.filter.BrowseFacetMediaType
 import org.siloserver.silo.catalog.filter.CatalogFacet
 import org.siloserver.silo.catalog.filter.CatalogFilterState
 import org.siloserver.silo.catalog.filter.facetOptionPairs
+import org.siloserver.silo.catalog.sort.CatalogSortField
+import org.siloserver.silo.catalog.sort.CatalogSortRelevance
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.BookIndex
 import org.siloserver.silo.linux.app.LibraryFilter
@@ -59,6 +62,35 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         app.trace("library-options:sections=${sections.size}:collections=${collections.size}")
     }
     var editing by remember { mutableStateOf(false) }
+    val scope = when (app.selectedTab) {
+        ShellTab.Movies -> "movie"
+        ShellTab.Shows -> "series"
+        else -> null
+    }
+    val relevance = if (library == null) CatalogSortRelevance.Any else CatalogSortRelevance.forLibrary(library.type, scope)
+    LaunchedEffect(route) { app.ratingSources.refresh() }
+    val sources by app.ratingSources.shown.collectAsState()
+    val sorts = CatalogSortField.options(relevance, library != null, sources, filter.sort.key)
+    var sorting by remember { mutableStateOf(false) }
+    if (sorting) {
+        val entries = listOf(LibrarySort.Default) + sorts.map { LibrarySort(it) }
+        val selected = entries.indexOfFirst { it.key == filter.sort.key }
+        val choices = entries.mapIndexed { i, sort ->
+            val label = when {
+                i != selected -> sort.title
+                sort.key == null -> "${sort.title}    ·    Selected"
+                else -> "${sort.title}    ·    ${filter.sort.direction}"
+            }
+            TvOption(label) {
+                val next = if (i == selected && sort.key != null) sort.copy(reversed = !filter.sort.reversed) else sort
+                filter = filter.copy(sort = next)
+                sorting = false
+            }
+        }
+        TvOptionList("Sort by", choices, { sorting = false },
+            "Choose a field. Select it again to reverse the order.", focus = remember { mutableIntStateOf(selected) })
+        return
+    }
     if (editing) {
         val type = if (app.selectedTab == ShellTab.Audio) BrowseFacetMediaType.Audiobook else BrowseFacetMediaType.Video
         LibraryFacets(type, facets, filter.facets, { filter = filter.copy(facets = it) }) { editing = false }
@@ -84,7 +116,10 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     val selected = route.focus.coerceIn(0, labels.lastIndex)
     fun step(i: Int, delta: Int) {
         filter = when (i) {
-            0 -> filter.copy(sort = LibrarySort.entries[(filter.sort.ordinal + delta).mod(LibrarySort.entries.size)])
+            0 -> {
+                val choices = listOf(LibrarySort.Default) + sorts.flatMap { listOf(LibrarySort(it), LibrarySort(it, true)) }
+                filter.copy(sort = choices[(choices.indexOf(filter.sort) + delta).mod(choices.size)])
+            }
             2 -> filter.copy(facets = filter.facets.copy(matchAll = !filter.facets.matchAll))
             else -> filter
         }
@@ -97,7 +132,8 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         if (shuffle.starting) return
         route.focus = i
         when (i) {
-            0, 2 -> step(i, 1)
+            0 -> sorting = true
+            2 -> step(i, 1)
             1 -> editing = true
             3 -> finish()
             4 -> finish(LibraryFilter())

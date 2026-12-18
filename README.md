@@ -185,7 +185,9 @@ bookmarks. Bookmarks stay on this device for the current server and profile.
 On Home, a preview follows the focused card. Press Y to change watchlist,
 favorite or watched status, or remove a card from Continue Watching or Next Up.
 Open library options to sort titles, filter the library or browse sections
-and collections. **Filter titles** includes watch status, decade and the
+and collections. Choose **Sort** for the fields available in this library.
+Choose the same field again to reverse it. Date added in Watchlist and
+Favorites means when you saved the title. **Filter titles** includes watch status, decade and the
 categories available for this library, such as genre, rating, language
 or narrator. Pick several values in a category to include any of them.
 **Match** controls whether all categories or any one of them must match.
@@ -301,13 +303,13 @@ when available. **Apply title art to all devices** shares that choice with
 the rest of your profile. Turning it off keeps the current choice here and
 restores the other devices’ own settings.
 
-**Settings → Languages and subtitles** sets the preferred languages, when to
-show subtitles and how text subtitles look. Changes apply when playback
 Turn on **Settings → Playback and spoilers → Theme music on detail pages**
 to hear a title’s local theme when Silo provides one. **Repeat theme music**
 keeps it playing while you browse that title. Leaving the page fades it
 out. Starting playback stops it immediately.
 
+**Settings → Languages and subtitles** sets the preferred languages, when to
+show subtitles and how text subtitles look. Changes apply when playback
 starts. A preference saved for a specific series or library takes priority.
 Choose **Original language** to follow each title's audio language. If the
 language is unknown or unavailable, playback uses the file's default track.
