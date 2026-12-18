@@ -1128,7 +1128,7 @@ private fun PlaybackChoices(
                     Modifier.padding(top = 12.dp), color = TvColors.OnSurface, style = MaterialTheme.typography.titleMedium)
                 LazyRow(state = scroll, contentPadding = PaddingValues(10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     itemsIndexed(onDeck, key = { _, item -> item.contentId }) { i, item ->
-                        BackdropCard(item.seriesTitle?.takeIf { it.isNotBlank() } ?: item.title,
+                        BackdropCard(item.cardTitle(),
                             item.artwork(wide = true), focused = card == i,
                             caption = item.caption(), progress = item.progressFraction(), width = 242.dp, onClick = { pick(item) })
                     }

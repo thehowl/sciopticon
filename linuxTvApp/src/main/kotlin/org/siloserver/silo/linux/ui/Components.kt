@@ -190,6 +190,7 @@ fun PosterCard(
     status: CardWatchStatus = CardWatchStatus.None,
     overlays: OverlayData? = null,
     width: Dp = 164.dp * LocalCards.current.posterSize.posterScale,
+    fallbackLabel: String = title,
     onClick: () -> Unit = {},
 ) {
     val scale by animateFloatAsState(if (focused) 1.065f else 1f, label = "posterScale")
@@ -217,7 +218,7 @@ fun PosterCard(
         ) {
             RemoteImage(
                 url = imageUrl,
-                fallbackLabel = title,
+                fallbackLabel = fallbackLabel,
                 modifier = Modifier.fillMaxSize(),
             )
             CardOverlays(overlays, modifier = Modifier.padding(top = if (badge == null) 0.dp else 24.dp),

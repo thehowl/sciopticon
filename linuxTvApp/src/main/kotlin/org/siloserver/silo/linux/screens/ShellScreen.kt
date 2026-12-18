@@ -92,6 +92,7 @@ import org.siloserver.silo.model.catalog.watchedFraction
 import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.section.SectionItem
+import org.siloserver.silo.model.section.episodeCardLabel
 import org.siloserver.silo.model.settings.EpisodeSpoilers
 import org.siloserver.silo.overlays.CardWatchStatus
 import org.siloserver.silo.overlays.OverlayDataExtractor
@@ -612,10 +613,9 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
 private fun HomeSelection(section: ResolvedSection, column: Int) {
     val item = section.items.getOrNull(column)
     val collection = section.collections.getOrNull(column)
-    val title = item?.seriesTitle ?: item?.title ?: collection?.title ?: section.title
+    val title = item?.cardTitle() ?: collection?.title ?: section.title
     val metadata = buildList {
         item?.caption()?.let(::add)
-        if (item?.seriesTitle != null) add(item.title)
         val duration = item?.durationSeconds ?: 0.0
         val position = item?.positionSeconds ?: 0.0
         if (position > 0 && duration > position) {
@@ -789,8 +789,9 @@ private fun HomeRow(
                 val libraryId = section.libraryIdInt
                 if (progressRow) {
                     BackdropCard(
-                        title = item.title,
+                        title = item.cardTitle(),
                         imageUrl = item.artwork(wide = true),
+                        fallbackLabel = episodeBadge ?: item.title,
                         focused = focused,
                         caption = item.caption(),
                         progress = progress,
@@ -804,7 +805,7 @@ private fun HomeRow(
                     )
                 } else {
                     PosterCard(
-                        title = item.title,
+                        title = item.cardTitle(),
                         imageUrl = item.artwork(),
                         focused = focused,
                         caption = item.caption(),
@@ -867,7 +868,7 @@ private fun DiscoverRows(
                 LazyRow(state = cards, horizontalArrangement = Arrangement.spacedBy(18.dp),
                     contentPadding = PaddingValues(horizontal = 9.dp, vertical = 11.dp)) {
                     itemsIndexed(section.items) { j, item ->
-                        PosterCard(item.title, item.artwork(),
+                        PosterCard(item.cardTitle(), item.artwork(),
                             LocalContentFocused.current && focused && i == row && j == col,
                             caption = item.caption(), progress = item.progressFraction(), badge = item.episodeBadge(),
                             status = CardWatchStatus.of(item.userState),
@@ -1177,7 +1178,8 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
             else -> {
                 error?.let { Text(it, color = TvColors.Error, modifier = Modifier.padding(horizontal = 48.dp)) }
                 CatalogGrid(items, focusNow(), LocalContentFocused.current && !header && letter == null, caption = { item ->
-                    watches[item.contentId]?.caption() ?: item.caption()
+                    watches[item.contentId]?.let { listOfNotNull(item.episodeBadge(), it.caption()).joinToString(" · ") }
+                        ?: item.caption()
                 }) { index ->
                     setFocus(index)
                     appState.openCard(items[index], library?.id)
@@ -1367,7 +1369,7 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                     itemsIndexed(appState.searchItems, key = { _, item -> item.contentId }) { index, item ->
                         val focused = LocalContentFocused.current && appState.searchZone == 1 && appState.searchIndex == index
                         PosterCard(
-                            title = item.title,
+                            title = item.cardTitle(),
                             imageUrl = item.artwork(),
                             focused = focused,
                             caption = item.caption(),
@@ -1411,10 +1413,12 @@ internal fun SectionItem.progressFraction(): Float? {
     return (position / duration).toFloat().coerceIn(0f, 1f).takeIf { it > 0.005f }
 }
 
-internal fun SectionItem.caption(): String? = buildList {
-    if (year > 0 && EpisodeLabel.englishAirDate(episodeLabels, airDate) == null) add(year.toString())
-    episodeBadge()?.let(::add)
-}.joinToString(" · ").takeIf { it.isNotEmpty() }
+internal fun SectionItem.cardTitle() = episodeCardLabel()?.seriesTitle ?: title
+
+internal fun SectionItem.caption() = cardCaption(episodeBadge(), episodeCardLabel()?.episodeTitle, year)
+
+private fun cardCaption(code: String?, episode: String?, year: Int): String? =
+    listOfNotNull(code, episode).joinToString(" · ").ifBlank { year.takeIf { it > 0 }?.toString() }
 
 private fun SectionItem.episodeBadge(): String? {
     if (type != "episode") return null
@@ -1446,10 +1450,14 @@ internal fun BrowseItem.progressFraction(): Float? {
     return (position / duration).toFloat().coerceIn(0f, 1f).takeIf { it > 0.005f }
 }
 
-internal fun BrowseItem.caption(): String? = buildList {
+internal fun BrowseItem.cardTitle() = episodeCardLabel()?.seriesTitle ?: title
+
+private fun BrowseItem.episodeBadge(): String? {
+    if (type != "episode") return null
+    return EpisodeLabel.englishText(seasonNumber ?: return null, episodeNumber ?: return null, episodeLabels, airDate)
+}
+
+internal fun BrowseItem.caption(): String? {
     boxSetCard?.let { return "Box set · ${it.cardCaption().toDisplayString()}" }
-    if (year > 0 && EpisodeLabel.englishAirDate(episodeLabels, airDate) == null) add(year.toString())
-    val season = seasonNumber
-    val episode = episodeNumber
-    if (type == "episode" && season != null && episode != null) add(EpisodeLabel.englishText(season, episode, episodeLabels, airDate))
-}.joinToString(" · ").takeIf { it.isNotEmpty() }
+    return cardCaption(episodeBadge(), episodeCardLabel()?.episodeTitle, year)
+}

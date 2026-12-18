@@ -108,7 +108,7 @@ internal fun PartyPicker(
                     if (!state.rowsLoading) add(TvOption("Refresh") { vm.loadRows() })
                 } else {
                     items.forEach { item ->
-                        val label = item.seriesTitle ?: item.title
+                        val label = item.cardTitle()
                         val position = item.positionSeconds?.takeIf { it > 0 }?.let { formatPlayerTime((it * 1000).toLong()) }
                         val details = listOfNotNull(item.caption(), position).joinToString(" · ")
                         add(TvOption(if (details.isBlank()) label else "$label    ·    $details") { candidate = item })
@@ -176,7 +176,6 @@ private fun PartyReview(
             loading -> add("Finding the next episode…")
             choice == null -> add("No episode available. Open the series to choose another season.")
             next != null -> add("${choice.subtitle}   ${choice.title}")
-            current.type == "episode" -> add(listOfNotNull(current.caption(), current.title).joinToString(" · "))
             else -> current.caption()?.let(::add)
         }
         history?.let { seen ->

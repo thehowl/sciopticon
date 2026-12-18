@@ -2,6 +2,7 @@ package org.siloserver.silo.model.section
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.MediaItemUserState
 import org.siloserver.silo.model.catalog.OverlaySummary
 
@@ -252,7 +253,11 @@ data class LibraryUngroupedSection(
 data class EpisodeCardLabel(val seriesTitle: String, val episodeTitle: String?)
 
 /** This item's [EpisodeCardLabel]; null unless it is an episode with a series title. */
-fun SectionItem.episodeCardLabel(): EpisodeCardLabel? {
+fun SectionItem.episodeCardLabel(): EpisodeCardLabel? = episodeCardLabel(type, seriesTitle, title)
+
+fun BrowseItem.episodeCardLabel(): EpisodeCardLabel? = episodeCardLabel(type, seriesTitle, title)
+
+private fun episodeCardLabel(type: String, seriesTitle: String?, title: String): EpisodeCardLabel? {
     if (!type.equals("episode", ignoreCase = true)) return null
     val series = seriesTitle?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     val episode = title.trim().takeIf { it.isNotEmpty() && !it.equals(series, ignoreCase = true) }

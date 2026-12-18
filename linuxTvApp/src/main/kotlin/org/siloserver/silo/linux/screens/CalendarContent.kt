@@ -165,11 +165,13 @@ internal fun CalendarContent(app: SiloAppState, input: ShellContentInput) {
                 "Choose another day or change the calendar filter.")
             else -> LazyRow(state = list, horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(10.dp)) {
                 itemsIndexed(titles) { i, item ->
-                    val caption = if (item.isEpisode) listOfNotNull(
+                    val code = if (item.isEpisode) listOfNotNull(
                         item.seasonNumber?.let { "S$it" }, item.episodeNumber?.let { "E$it" },
-                        item.episodeTitle?.takeIf { it.isNotBlank() },
-                    ).joinToString(" · ").ifBlank { "Episode" } else "Movie"
+                    ).joinToString(" · ").ifBlank { "Episode" } else null
+                    val caption = if (code == null) "Movie" else
+                        listOfNotNull(code, item.episodeTitle?.takeIf { it.isNotBlank() }).joinToString(" · ")
                     PosterCard(item.title, item.posterUrl, focused && zone == 2 && index == i,
+                        fallbackLabel = code ?: item.title,
                         badge = item.badges.firstNotNullOfOrNull(::calendarBadgeLabel)?.toDisplayString(),
                         status = if (item.watched) CardWatchStatus.Watched else CardWatchStatus.None,
                         caption = caption, onClick = { index = i; open(i) })
