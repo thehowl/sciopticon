@@ -39,7 +39,8 @@ internal fun TitleInformation(item: ItemDetail, onBack: () -> Unit) {
         }.map { it.name }.distinct().joinToString()
         fact("Original title", item.originalTitle?.takeUnless { it == item.title })
         fact("Released", item.releaseDate ?: item.firstAirDate ?: item.year.takeIf { it > 0 }?.toString())
-        fact("Duration", item.runtime.takeIf { it > 0 }?.let(::formatRuntime))
+        fact("Duration", item.audiobook?.totalDurationSeconds?.takeIf { it > 0 }?.let { formatPlayerTime(it * 1000L) }
+            ?: item.runtime.takeIf { it > 0 }?.let(::formatRuntime))
         item.audiobook?.let { book ->
             fact("By", book.authorNames)
             fact("Narrated by", book.narratorNames)
@@ -61,7 +62,7 @@ internal fun TitleInformation(item: ItemDetail, onBack: () -> Unit) {
         item.overview?.markTranslation(item.machineTranslatedFields),
     )
         .filter { it.isNotBlank() }.joinToString("\n\n")
-    InformationPage(item.title, description, facts, onBack)
+    InformationPage(if (item.audiobook != null) item.bookTitle() else item.title, description, facts, onBack)
 }
 
 @Composable

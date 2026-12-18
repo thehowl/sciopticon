@@ -127,6 +127,9 @@ sealed interface AppRoute {
         val returnEpisode: EpisodeLocation? = null,
     ) : AppRoute {
         var returnCast: Int? = null
+        var returnBookList: String? = null
+        var returnBookMenu = 0
+        var returnBookIndex = 0
     }
     data class Player(
         val contentId: String,

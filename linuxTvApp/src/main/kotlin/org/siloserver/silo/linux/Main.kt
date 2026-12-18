@@ -224,7 +224,7 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
             AppRoute.Profiles -> ProfilesScreen(appState)
             AppRoute.ManageProfiles -> ManageProfiles(appState)
             AppRoute.Shell -> ShellScreen(appState, onExit)
-            is AppRoute.Detail -> DetailScreen(appState, route, music)
+            is AppRoute.Detail -> key(route) { DetailScreen(appState, route, music) }
             is AppRoute.Extras -> ExtrasScreen(appState, route)
             is AppRoute.Player -> {
                 val remote = if (route.party == null) rememberVideoRemote(appState) else null

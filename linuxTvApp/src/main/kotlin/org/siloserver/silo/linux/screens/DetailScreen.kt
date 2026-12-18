@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import org.siloserver.silo.audiobook.AudiobookDetailFormatting
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.AppRoute.Shelf
 import org.siloserver.silo.linux.app.LocalSpoilers
@@ -81,6 +82,7 @@ import org.siloserver.silo.model.catalog.titleRatings
 import org.siloserver.silo.model.catalog.LeafItemUserData
 import org.siloserver.silo.model.catalog.Season
 import org.siloserver.silo.model.catalog.initialSeasonDisplayPlan
+import org.siloserver.silo.model.catalog.isAudiobookItemType
 import org.siloserver.silo.model.catalog.isSpecialsForDisplay
 import org.siloserver.silo.model.catalog.personInitials
 import org.siloserver.silo.model.catalog.pendingEpisodeTranslationLanguage
@@ -283,14 +285,16 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     val currentEpisode = (card as? EpisodeRailEntry.Episode)?.episode
     val target = currentEpisode?.takeIf { choseEpisode } ?: episodes.playTarget()
     val resume = (if (isSeries) target?.userData else item?.userData).resumeSeconds()
-    val hasOptions = isSeries || item?.type == "movie" || item?.type == "episode"
-    var titleOptions by remember { mutableStateOf(false) }
+    val isBook = item != null && isAudiobookItemType(item.type)
+    val hasOptions = isSeries || isBook || item?.type == "movie" || item?.type == "episode"
+    var titleOptions by remember { mutableStateOf(route.returnBookList != null) }
     var similar by remember(contentId) { mutableStateOf(emptyList<BrowseItem>()) }
     LaunchedEffect(hasOptions) {
         if (!hasOptions) return@LaunchedEffect
         val owner = appState.recommendations.captureSimilarAuthority() ?: return@LaunchedEffect
         appState.recommendations.loadSimilarCards(contentId, owner, { appState.route == route }) { cards ->
-            similar = cards.filter { it.contentId != contentId && it.type in listOf("movie", "series") }
+            similar = cards.filter { it.contentId != contentId &&
+                (if (isBook) isAudiobookItemType(it.type) else it.type in listOf("movie", "series")) }
             appState.trace("similar-loaded:count=${similar.size}")
         }
     }
@@ -399,8 +403,8 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             })
         }
         if (partyItem != null) add(DetailAction("Watch Party") { appState.navigate(AppRoute.Party(partyItem)) })
-        if (item?.audiobook != null) add(DetailAction("About") { information = true })
-        if (hasOptions || related.isNotEmpty()) add(DetailAction("More") {
+        if (isBook) add(DetailAction("About") { information = true })
+        if (hasOptions || related.isNotEmpty()) add(DetailAction(if (isBook) "Explore book" else "More") {
             if (hasOptions) titleOptions = true
             else appState.navigate(AppRoute.Links(item?.title ?: "Crew and collections", cards = related))
         })
@@ -482,6 +486,10 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         return
     }
     var options by remember { mutableStateOf<EpisodeListItem?>(null) }
+    if (titleOptions && isBook && item != null) {
+        BookContents(appState, route, item, similar) { titleOptions = false }
+        return
+    }
     if (titleOptions && item != null) {
         TitleOptions(appState, item, libraryId, season, episodes, related, similar, translation,
             onChanged = { titleOptions = false; reload++ }, onBack = { titleOptions = false })
@@ -752,6 +760,7 @@ private fun DetailHero(
 ) {
     val spoilers = LocalSpoilers.current
     val unwatched = item.type == "episode" && EpisodeSpoilers.isUnwatched(item.userData)
+    val book = isAudiobookItemType(item.type)
     val heroUrl = item.backdropUrl?.takeUnless { spoilers.hidesImage(unwatched, item.backdropIsEpisodeStill) }
         ?: item.posterUrl?.takeUnless { spoilers.hidesImage(unwatched, item.posterIsEpisodeStill) }
         ?: item.seriesBackdropUrl
@@ -761,7 +770,8 @@ private fun DetailHero(
         if (logo != null && artwork == null) artwork = ImageCache.load(logo)
     }
     Box(Modifier.fillMaxSize()) {
-        RemoteImage(
+        if (book) Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(TvColors.Background, Color(0xFF264448)))))
+        else RemoteImage(
             url = heroUrl,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
@@ -790,6 +800,11 @@ private fun DetailHero(
                 )
         )
 
+        val cover = item.posterUrl?.takeIf { book && it.isNotBlank() }
+        if (cover != null) {
+            RemoteImage(cover, Modifier.align(Alignment.CenterEnd).padding(end = 60.dp).size(312.dp).clip(TvCardShape),
+                contentScale = ContentScale.Fit, fallbackLabel = item.title)
+        }
         Column(
             modifier = Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 28.dp),
         ) {
@@ -809,6 +824,7 @@ private fun DetailHero(
                             else -> "{Options} Episode options      {Back} Back"
                         }
                         zone == DetailZone.Cast && cast.getOrNull(castIndex)?.personId?.toLongOrNull() != null -> "{Select} View titles      {Back} Back"
+                        book -> "{Options} Explore book      {Back} Back"
                         item.type in listOf("movie", "series", "episode") -> "{Options} Title options      {Back} Back"
                         else -> "{Back} Back"
                     },
@@ -821,11 +837,11 @@ private fun DetailHero(
                 scroll.animateScrollTo(if (zone == DetailZone.Episodes || zone == DetailZone.Seasons) scroll.maxValue else 0)
             }
             Column(
-                Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll),
+                Modifier.fillMaxWidth().weight(1f).padding(end = if (cover == null) 0.dp else 368.dp).verticalScroll(scroll),
                 verticalArrangement = Arrangement.Center,
             ) {
                 Spacer(Modifier.height(16.dp))
-                val title = item.title.ifBlank { titleHint ?: "" }
+                val title = (if (book) item.bookTitle() else item.title).ifBlank { titleHint ?: "" }
                 val image = artwork
                 if (image != null) {
                     Image(image, contentDescription = title, modifier = Modifier.width(520.dp).height(100.dp),
@@ -1027,11 +1043,17 @@ private fun CastRow(members: List<CastMember>, index: Int, focused: Boolean, onS
 
 private fun metaLine(item: ItemDetail): String = buildList {
     if (item.userData?.played == true && item.type in listOf("movie", "series", "episode")) add("Watched")
+    item.audiobook?.series?.let { series ->
+        val index = AudiobookDetailFormatting.seriesIndex(item.contentId, item.title, series.entries.map { it.contentId to it.seriesIndex })
+        if (series.name.isNotBlank()) add(series.name + index?.let { " · Book $it" }.orEmpty())
+    }
     item.audiobook?.authorNames?.let { add(it) }
     item.audiobook?.narratorNames?.let { add("Narrated by $it") }
     if (item.year > 0) add(item.year.toString())
     item.contentRating?.takeIf { it.isNotBlank() }?.let { add(it) }
-    if (item.runtime > 0) add(formatRuntime(item.runtime))
+    val seconds = item.audiobook?.totalDurationSeconds ?: 0
+    if (seconds > 0) add(formatPlayerTime(seconds * 1000L))
+    else if (item.runtime > 0) add(formatRuntime(item.runtime))
     if (item.genres.isNotEmpty()) add(item.genres.take(3).joinToString(", "))
     item.titleRatings().forEach { add("${it.name} ${it.display}") }
     item.overlaySummary?.resolution?.takeIf { it.isNotBlank() }?.let { add(it) }
