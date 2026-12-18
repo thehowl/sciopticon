@@ -78,9 +78,15 @@ data class LibraryFilter(
 )
 
 data class ShelfLink(val page: AppRoute.Shelf, val poster: String?, val caption: String?)
+data class BookIndex(val libraryId: Int, val field: String)
 
 sealed interface AppRoute {
-    class Links(val title: String, val cards: List<ShelfLink> = emptyList(), val peopleQuery: String? = null) : AppRoute {
+    class Links(
+        val title: String,
+        val cards: List<ShelfLink> = emptyList(),
+        val peopleQuery: String? = null,
+        val books: BookIndex? = null,
+    ) : AppRoute {
         var focus by mutableStateOf(0)
     }
     class LibraryOptions(val library: UserLibrary) : AppRoute {
@@ -92,6 +98,7 @@ sealed interface AppRoute {
         class Collection(val id: String, title: String, library: Int?, val personal: Boolean) : Shelf(title, library)
         class BoxSet(val id: String, title: String, val library: String) : Shelf(title, library.toIntOrNull())
         class Person(val id: Long, name: String) : Shelf(name, null)
+        class Books(val index: BookIndex, name: String) : Shelf(name, index.libraryId)
         class Similar(title: String, val items: List<BrowseItem>) : Shelf("More like $title", null)
     }
     data object Starting : AppRoute

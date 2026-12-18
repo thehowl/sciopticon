@@ -37,6 +37,8 @@ import org.siloserver.silo.linux.ui.PosterCard
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.model.catalog.BrowseItem
+import org.siloserver.silo.model.catalog.CatalogQueryGroup
+import org.siloserver.silo.model.catalog.CatalogQueryRule
 import org.siloserver.silo.model.catalog.CatalogResponse
 import org.siloserver.silo.model.catalog.boxSetCard
 import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
@@ -82,6 +84,10 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
         if (!needsPage || (!loading && cursor == null)) return@LaunchedEffect
         val result = when (page) {
             is Shelf.Similar -> ApiResult.Success(CatalogResponse(items = page.items, total = page.items.size))
+            is Shelf.Books -> app.catalogRepository.browse(
+                libraryId = page.libraryId, sort = "title", order = "asc", continuation = cursor, limit = 60,
+                queryGroups = listOf(CatalogQueryGroup("all", listOf(CatalogQueryRule(page.index.field, "is", page.title)))),
+            )
             is Shelf.Section -> {
                 val owner = app.sectionRepository.captureHomeAuthority()
                 if (owner == null) ApiResult.Error(401, "signed_out", "Please sign in again.")
@@ -202,11 +208,24 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf(0) }
     val scroll = rememberLazyGridState()
-    LaunchedEffect(route, retry) {
-        if (route.cards.isNotEmpty()) return@LaunchedEffect
-        loading = true
+    val books = route.books
+    var cursor by remember { mutableStateOf<CatalogContinuationV2?>(null) }
+    val needsPage = books != null && route.focus >= links.size - 12
+    LaunchedEffect(route, retry, needsPage, cursor) {
+        if (route.cards.isNotEmpty() || (books != null && (!needsPage || (!loading && cursor == null)))) return@LaunchedEffect
+        loading = cursor == null
         error = null
-        val result = if (route.peopleQuery != null) {
+        var next: CatalogContinuationV2? = null
+        val result = if (books != null) {
+            app.catalogRepository.getAudiobookGroups(books.libraryId, books.field, continuation = cursor).map { response ->
+                next = response.continuation
+                response.groups.map { group ->
+                    val count = if (group.itemCount == 1) "1 book" else "${group.itemCount} books"
+                    val progress = if (group.finishedCount > 0) " · ${group.finishedCount} finished" else ""
+                    ShelfLink(Shelf.Books(books, group.name), group.posterUrls.firstOrNull(), count + progress)
+                }
+            }
+        } else if (route.peopleQuery != null) {
             app.catalogRepository.searchPeople(route.peopleQuery).map { people ->
                 people.map { person -> ShelfLink(Shelf.Person(person.id, person.name), person.photoUrl, person.birthplace) }
             }
@@ -217,13 +236,15 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
         }
         loading = false
         if (result is ApiResult.Success) {
-            links = result.data
+            links = if (cursor == null) result.data else links + result.data
+            cursor = next
+            if (next == null) route.focus = route.focus.coerceAtMost(links.lastIndex.coerceAtLeast(0))
             app.trace("links-loaded:${route.title}:count=${links.size}")
         } else error = result.displayError()
     }
     val index = route.focus.coerceIn(0, links.lastIndex.coerceAtLeast(0))
     LaunchedEffect(index, links.size) { if (links.isNotEmpty()) scroll.animateScrollToItem(index / 6 * 6) }
-    val personal = route.cards.isEmpty() && route.peopleQuery == null
+    val personal = route.cards.isEmpty() && route.peopleQuery == null && books == null
     var editing by remember { mutableStateOf(false) }
     if (editing) {
         EditCollections(app, (links.getOrNull(index)?.page as? Shelf.Collection)?.id, onDone = {
@@ -239,7 +260,10 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
     RegisterTvInput { action ->
         when {
             action == TvAction.Back -> app.back()
-            action == TvAction.Select && error != null -> retry++
+            error != null && (action == TvAction.Options || action == TvAction.Select && links.isEmpty()) -> {
+                loading = links.isEmpty()
+                retry++
+            }
             personal && !loading && error == null &&
                 (action == TvAction.Options || action == TvAction.Select && links.isEmpty()) -> editing = true
             links.isNotEmpty() -> when (action) {
@@ -260,8 +284,13 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
                 else "{Select} Open    ·    {Options} Manage collections    ·    {Back} Back",
                 color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp))
         }
+        if (links.isNotEmpty() && error != null) {
+            PromptText("$error    ·    {Options} Retry", color = TvColors.Error, modifier = Modifier.padding(horizontal = 54.dp))
+        }
         when {
             loading -> LoadingView()
+            links.isEmpty() && books != null && error == null -> EmptyView(MediaGlyph.Stack, "No ${route.title.lowercase()} found",
+                "Check the audiobook metadata or choose another library.")
             links.isEmpty() && error == null && personal -> EmptyView(MediaGlyph.Stack, "Create your first collection",
                 "Add movies and series from My collections in title options.")
             links.isEmpty() -> PromptText(error?.let { "$it   ·   {Select} Retry" } ?: "No matching titles.",

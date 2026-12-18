@@ -38,6 +38,7 @@ def media(root):
     for i in (1, 2):
         subprocess.run([*ffmpeg, "sine=frequency=250:duration=18", "-metadata", f"title=Part {i}",
                         "-metadata", "artist=Silo Narrator", "-metadata", "album=Two Parts",
+                        "-metadata", "series=Reading Order", "-metadata", "composer=Helen Reed",
                         "-metadata", f"track={i}/2", "-b:a", "96k", book / f"0{i}.mp3"], check=True)
 
 
@@ -379,6 +380,25 @@ def audiobook():
     actions("Up Right Select")
     wait_log("library-loaded:Audio:")
     wait_screen(.65)
+    drive.tap("Y", .55)
+    wait_log("library-options:")
+    actions("Down " * 5 + "Select")
+    wait_log("links-loaded:Authors:count=1")
+    actions("Select")
+    wait_log("shelf-loaded:Silo Narrator:count=1")
+    actions("Back Back Down Select")
+    wait_log("links-loaded:Book series:count=1")
+    actions("Select")
+    wait_log("shelf-loaded:Reading Order:count=1")
+    actions("Back Back Down Select")
+    wait_log("links-loaded:Narrators:count=1")
+    actions("Select")
+    wait_log("shelf-loaded:Helen Reed:count=1")
+    mark = len(read_log())
+    actions("Back Back Back")
+    wait_log("library-loaded:Audio:", after=mark)
+    wait_screen(.45)
+    print("PASS author, series and narrator lists open matching books and restore focus")
     drive.tap("X", .5)
     wait_log("audio-ready:part=1:chapters=2:offset_ms=0")
     actions("Up Down Select Down Down Select")

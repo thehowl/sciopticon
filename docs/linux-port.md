@@ -135,8 +135,9 @@ Added desktop platform actuals/sources:
     commands and gets measurements from the active decoder. Solo Up Next
     stays out of room playback. The recent party is scoped to the saved
     account and profile; room proofs stay in memory.
-  - Audio libraries use the same browsing and detail views with author and
-    narrator metadata. The player stitches audiobook parts with the shared
+  - Audiobook libraries include paged author, series and narrator lists.
+    Each group opens its books in title order, independently of saved filters.
+    The player stitches audiobook parts with the shared
     timeline, reports whole-book progress separately from per-file sessions,
     and offers chapters, speed, encrypted local bookmarks and a sleep timer.
   - Settings shows the server, profile and app version. Notifications uses

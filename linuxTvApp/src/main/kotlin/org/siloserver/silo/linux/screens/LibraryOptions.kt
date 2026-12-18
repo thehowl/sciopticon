@@ -12,6 +12,7 @@ import org.siloserver.silo.catalog.filter.CatalogFacet
 import org.siloserver.silo.catalog.filter.CatalogFilterState
 import org.siloserver.silo.catalog.filter.facetOptionPairs
 import org.siloserver.silo.linux.app.AppRoute
+import org.siloserver.silo.linux.app.BookIndex
 import org.siloserver.silo.linux.app.LibraryFilter
 import org.siloserver.silo.linux.app.LibrarySort
 import org.siloserver.silo.linux.app.ShellTab
@@ -23,6 +24,7 @@ import org.siloserver.silo.linux.ui.OptionPanel
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.catalog.CatalogFiltersResponse
+import org.siloserver.silo.model.navigation.isAudiobookLikeLibraryType
 import org.siloserver.silo.model.section.LibraryCollection
 import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.shuffle.ShuffleScopeKind
@@ -59,6 +61,8 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     }
     val shuffle = rememberShuffle(app)
     val canShuffle = isShuffleLibraryType(library.type) && shuffle.supports(ShuffleScopeKind.LIBRARY)
+    val bookIndexes = if (isAudiobookLikeLibraryType(library.type))
+        listOf("Authors" to "author", "Book series" to "series", "Narrators" to "narrator") else emptyList()
     val labels = buildList {
         add("Sort    ·    ${filter.sort.label}")
         val count = filter.facets.activeFacetCount
@@ -66,6 +70,7 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         add("Match    ·    " + if (filter.facets.matchAll) "All filters" else "Any filter")
         add("Show results")
         add("Reset filters")
+        bookIndexes.forEach { add(it.first) }
         if (canShuffle) add("Shuffle entire library")
         sections.forEach { add("Section    ·    ${it.title}") }
         collections.forEach { add("Collection    ·    ${it.name}") }
@@ -92,12 +97,18 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
             3 -> finish()
             4 -> finish(LibraryFilter())
             else -> {
-                if (i == 5 && canShuffle) {
+                bookIndexes.getOrNull(i - 5)?.let { (title, field) ->
+                    app.saveLibraryFilter(library.id, filter)
+                    app.navigate(AppRoute.Links(title, books = BookIndex(library.id, field)))
+                    return
+                }
+                val shuffleIndex = 5 + bookIndexes.size
+                if (i == shuffleIndex && canShuffle) {
                     app.saveLibraryFilter(library.id, filter)
                     shuffle.play(ShuffleScopeKind.LIBRARY, library.id.toString(), library.id)
                     return
                 }
-                val offset = if (canShuffle) 6 else 5
+                val offset = shuffleIndex + if (canShuffle) 1 else 0
                 val section = sections.getOrNull(i - offset)
                 val collection = collections.getOrNull(i - offset - sections.size)
                 if (section != null || collection != null) app.saveLibraryFilter(library.id, filter)

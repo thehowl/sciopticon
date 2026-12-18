@@ -173,6 +173,11 @@ or narrator. Pick several values in a category to include any of them.
 Going back from library options or choosing **Show results** applies
 your changes. Sciopticon remembers them on this device for each profile
 and library. **Reset filters** clears every category and restores server order.
+
+In an audiobook library, open **Authors**, **Book series** or **Narrators**
+to browse all the books in a group. Your filters stay in place when you
+return to the library.
+
 In Search, Y opens matching people.
 On Home, **Explore all** opens the full list at the end of a row.
 
