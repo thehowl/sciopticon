@@ -26,6 +26,7 @@ import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.ui.OptionPanel
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
+import org.siloserver.silo.linux.ui.TvTextEntry
 import org.siloserver.silo.model.catalog.CatalogFiltersResponse
 import org.siloserver.silo.model.navigation.isAudiobookLikeLibraryType
 import org.siloserver.silo.model.section.LibraryCollection
@@ -33,6 +34,7 @@ import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.shuffle.ShuffleScopeKind
 import org.siloserver.silo.model.shuffle.isShuffleLibraryType
 import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.network.apiv2.CatalogFacetMatchesV2
 
 @Composable
 internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
@@ -65,7 +67,7 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         } else error = rows.displayError()
         val groups = app.sectionRepository.getLibraryCollections(library.id)
         if (groups is ApiResult.Success) collections = groups.data else error = groups.displayError()
-        app.trace("library-options:sections=${sections.size}:collections=${collections.size}")
+        app.trace("library-options:sections=${sections.size}:collections=${collections.size}:filters=${filter.facets.activeFacetCount}")
     }
     var editing by remember { mutableStateOf(false) }
     val scope = when (app.selectedTab) {
@@ -99,7 +101,7 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     }
     if (editing) {
         val type = if (audio) BrowseFacetMediaType.Audiobook else BrowseFacetMediaType.Video
-        LibraryFacets(type, facets, filter.facets, { filter = filter.copy(facets = it) }) { editing = false }
+        LibraryFacets(app, type, facets, filter.facets, { filter = filter.copy(facets = it) }) { editing = false }
         return
     }
     val shuffle = rememberShuffle(app)
@@ -217,6 +219,7 @@ internal fun facetLabel(facet: CatalogFacet, value: String): String = when (face
 
 @Composable
 private fun LibraryFacets(
+    app: SiloAppState,
     type: BrowseFacetMediaType,
     options: CatalogFiltersResponse,
     filters: CatalogFilterState,
@@ -231,17 +234,61 @@ private fun LibraryFacets(
     val facet = active
     if (facet != null) {
         val values = filters.valuesFor(facet)
+        val field = when (facet) {
+            CatalogFacet.Author -> "author"
+            CatalogFacet.Narrator -> "narrator"
+            CatalogFacet.SeriesName -> "series"
+            else -> null
+        }
+        val scope = options.facetScope
+        var editing by remember { mutableStateOf(false) }
+        var query by remember(facet, scope) { mutableStateOf("") }
+        var retry by remember { mutableIntStateOf(0) }
+        var result by remember(query, retry) { mutableStateOf<ApiResult<CatalogFacetMatchesV2>?>(null) }
+        LaunchedEffect(query, retry, scope) {
+            if (query.isNotBlank() && field != null && scope != null) {
+                val response = app.catalogRepository.searchFacet(scope, field, query)
+                result = response
+                app.trace("filter-search:$field:ok=${response is ApiResult.Success}")
+            }
+        }
+        val initial = (choices.getValue(facet) + values).distinct()
+        val matches = (result as? ApiResult.Success)?.data
+        val failed = result != null && matches == null
+        val visible = when {
+            query.isEmpty() -> initial
+            matches != null -> matches.matches
+            failed || scope == null -> initial.filter { it.startsWith(query, ignoreCase = true) }
+            else -> emptyList()
+        }
         val rows = buildList {
             add(TvOption(if (values.isEmpty()) "All    ·    Selected" else "All") { update(filters.clear(facet)); active = null })
-            for (value in (choices.getValue(facet) + values).distinct()) {
+            if (field != null) add(TvOption(if (query.isEmpty()) "Search by prefix" else "Search    ·    $query") { editing = true })
+            if (failed) add(TvOption("Retry search") { retry++ })
+            for (value in visible) {
                 val label = facetLabel(facet, value) + if (value in values) "    ·    Selected" else ""
                 add(TvOption(label) {
                     update(filters.toggle(facet, value))
                     if (facet == CatalogFacet.WatchStatus) active = null
                 })
             }
+            if (query.isNotEmpty()) add(TvOption("Clear search") { query = "" })
         }
-        TvOptionList(facet.label, rows, { active = null }, "{Select} Change selection     {Back} Done")
+        val hint = when {
+            query.isEmpty() -> "{Select} Change selection     {Back} Done"
+            failed || scope == null -> "Only names from the initial list are shown."
+            matches == null -> "Searching…"
+            matches.hasMore -> "More matches available. Type a longer prefix."
+            visible.isEmpty() -> "No matches. Try a shorter prefix."
+            else -> "${values.size} selected     {Back} Done"
+        }
+        TvOptionList(facet.label, rows, { active = null }, hint,
+            error = if (failed) "Couldn’t search the full list." else null,
+            focus = remember(query, retry) { mutableIntStateOf(if (query.isEmpty()) 0 else 1) })
+        if (editing) TvTextEntry("Search by prefix", facet.label, initial = query, onSubmit = {
+            query = it.trim()
+            editing = false
+        }, onCancel = { editing = false })
         return
     }
     val rows = buildList {

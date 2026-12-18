@@ -244,7 +244,9 @@ and library. **Reset filters** clears every category and restores server order.
 
 In an audiobook library, open **Authors**, **Book series** or **Narrators**
 to browse all the books in a group. Your filters stay in place when you
-return to the library.
+return to the library. To find a name outside the initial list, open its
+category in **Filter titles** and choose **Search by prefix**. Clearing
+the search keeps the names you selected.
 
 **For You → Watchlist** and **Favorites** have separate sort and filter
 settings. Open **Sort and filter** from either list to narrow it to movies,
