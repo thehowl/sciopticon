@@ -18,12 +18,20 @@ import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.server.AccountEntry
 import org.siloserver.silo.model.server.ServerEntry
 import org.siloserver.silo.model.server.buildAccountGroups
+import org.siloserver.silo.model.settings.CardPosterSize
+import org.siloserver.silo.model.settings.CardPresentation
+import org.siloserver.silo.model.settings.SettingKeys
 
 @Composable
 fun SettingsScreen(appState: SiloAppState) {
     val focus = remember { mutableIntStateOf(0) }
     var viewing by remember { mutableStateOf(false) }
     var languages by remember { mutableStateOf(false) }
+    var general by remember { mutableStateOf(false) }
+    if (general) {
+        GeneralOptions(appState) { general = false }
+        return
+    }
     if (languages) {
         LanguageOptions(appState) { languages = false }
         return
@@ -46,12 +54,50 @@ fun SettingsScreen(appState: SiloAppState) {
         TvOption("Accounts and servers") { appState.navigate(AppRoute.Accounts) },
         TvOption("Playback and spoilers") { viewing = true },
         TvOption("Languages and subtitles") { languages = true },
+        TvOption("Display and startup") { general = true },
         TvOption("Sign out") { appState.signOut() },
         TvOption("Back") { appState.back() },
     )
     val hint = listOfNotNull(profile?.name, server?.displayName, server?.url).joinToString("   ·   ") +
         "\nSciopticon $SCIOPTICON_VERSION"
     TvOptionList("Settings", actions, { appState.back() }, hint, focus = focus)
+}
+
+@Composable
+private fun GeneralOptions(app: SiloAppState, onBack: () -> Unit) {
+    val settings = app.viewing
+    val focus = remember { mutableIntStateOf(0) }
+    val deviceOnly = settings.overridden(SettingKeys.UI_CARD_PRESENTATION)
+    val size = settings.cards.posterSize
+    var picking by remember { mutableStateOf(false) }
+    if (picking) {
+        val sizes = CardPosterSize.entries.map { option ->
+            val label = option.name + if (size == option) "    ·    Selected" else ""
+            TvOption(label) {
+                settings.saveCards(CardPresentation(option), deviceOnly)
+                picking = false
+            }
+        }
+        TvOptionList("Poster size", sizes, { picking = false },
+            if (deviceOnly) "Changes posters on this device for your profile."
+            else "Changes posters on all TVs using your profile.",
+            focus = remember { mutableIntStateOf(size.ordinal) })
+        return
+    }
+    val options = buildList {
+        if (settings.supports(SettingKeys.UI_CARD_PRESENTATION)) {
+            add(TvOption("Poster size    ·    ${size.name}") { picking = true })
+            add(TvOption("Set size on this device only    ·    ${if (deviceOnly) "On" else "Off"}") {
+                settings.saveCards(if (deviceOnly) null else settings.cards, deviceOnly = true)
+            })
+            if (settings.cardScope == "profile_client") {
+                add(TvOption("Use profile poster size on TVs") { settings.saveCards(null, deviceOnly = false) })
+            }
+        }
+        add(TvOption("Back", onBack))
+    }
+    TvOptionList("Display and startup", options, onBack,
+        "Poster size changes how many titles fit in a row.", error = settings.error, busy = settings.busy, focus = focus)
 }
 
 @Composable

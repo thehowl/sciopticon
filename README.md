@@ -262,6 +262,12 @@ Open **Sleep timer** during solo playback to pause after 15, 30, 45, 60
 or 90 minutes. The timer continues across episodes, shuffled titles and
 audiobook chapters. You can cancel it in the same menu or exit playback.
 
+**Settings → Display and startup → Poster size** fits seven, six or five
+titles across a row with Compact, Standard or Large. The size follows your
+profile across TVs. Turn on **Set size on this device only** before changing
+it to keep a different size here. Turn that option off to use the TV setting
+again.
+
 **Settings → Languages and subtitles** sets the preferred languages, when to
 show subtitles and how text subtitles look. Changes apply when playback
 starts. A preference saved for a specific series or library takes priority.

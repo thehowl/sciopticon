@@ -856,6 +856,7 @@ private fun DiscoverRows(
 
 @Composable
 private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: ShellContentInput) {
+    val columns = posterColumns()
     val personal = tab == ShellTab.ForYou
     val choices = remember(appState.libraries, tab) {
         appState.librariesFor(tab)
@@ -1016,14 +1017,14 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
             val index = focusNow().coerceIn(0, items.lastIndex)
             val item = items[index]
             when (action) {
-                TvAction.Left -> if (index % 6 > 0) setFocus(index - 1)
-                TvAction.Right -> if (index < items.lastIndex && index % 6 < 5) setFocus(index + 1)
+                TvAction.Left -> if (index % columns > 0) setFocus(index - 1)
+                TvAction.Right -> if (index < items.lastIndex && index % columns < columns - 1) setFocus(index + 1)
                 TvAction.Up -> when {
-                    index >= 6 -> setFocus(index - 6)
+                    index >= columns -> setFocus(index - columns)
                     sections.size > 1 -> header = true
                     else -> return@handler false
                 }
-                TvAction.Down -> if (index / 6 < items.lastIndex / 6) setFocus((index + 6).coerceAtMost(items.lastIndex))
+                TvAction.Down -> if (index / columns < items.lastIndex / columns) setFocus((index + columns).coerceAtMost(items.lastIndex))
                 TvAction.Select, TvAction.PlayPause -> appState.openCard(item, library?.id, action == TvAction.PlayPause)
                 else -> return@handler false
             }
@@ -1092,14 +1093,15 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
 
 @Composable
 private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput) {
+    val columns = posterColumns()
     val requestsEnabled by appState.requestsFeature.isEnabled.collectAsState()
     var editing by remember { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
 
-    LaunchedEffect(appState.searchIndex, appState.searchItems.size) {
+    LaunchedEffect(appState.searchIndex, appState.searchItems.size, columns) {
         if (appState.searchItems.isNotEmpty()) {
             if (appState.searchIndex >= appState.searchItems.size - 12) appState.runSearch(more = true)
-            gridState.animateScrollToItem(((appState.searchIndex / 6) * 6).coerceIn(0, appState.searchItems.lastIndex))
+            gridState.animateScrollToItem(((appState.searchIndex / columns) * columns).coerceIn(0, appState.searchItems.lastIndex))
         }
     }
 
@@ -1153,20 +1155,20 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                     val index = appState.searchIndex.coerceIn(0, results.lastIndex)
                     when (action) {
                         TvAction.Left -> {
-                            if (index % 6 > 0) appState.searchIndex = index - 1
+                            if (index % columns > 0) appState.searchIndex = index - 1
                             true
                         }
                         TvAction.Right -> {
-                            if (index < results.lastIndex && index % 6 < 5) appState.searchIndex = index + 1
+                            if (index < results.lastIndex && index % columns < columns - 1) appState.searchIndex = index + 1
                             true
                         }
                         TvAction.Up -> {
-                            if (index >= 6) appState.searchIndex = index - 6
+                            if (index >= columns) appState.searchIndex = index - columns
                             else appState.searchZone = 0
                             true
                         }
                         TvAction.Down -> {
-                            if (index / 6 < results.lastIndex / 6) appState.searchIndex = (index + 6).coerceAtMost(results.lastIndex)
+                            if (index / columns < results.lastIndex / columns) appState.searchIndex = (index + columns).coerceAtMost(results.lastIndex)
                             true
                         }
                         TvAction.Select -> {
@@ -1249,7 +1251,7 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
             Spacer(Modifier.height(14.dp))
             if (appState.searchItems.isNotEmpty()) {
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(6),
+                    columns = GridCells.Fixed(columns),
                     state = gridState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 13.dp, bottom = 30.dp),

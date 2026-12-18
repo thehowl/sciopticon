@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.AppRoute.Shelf
+import org.siloserver.silo.linux.app.LocalCards
 import org.siloserver.silo.linux.app.ShelfLink
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
@@ -44,6 +45,7 @@ import org.siloserver.silo.model.catalog.boxSetCard
 import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.section.SectionCollectionCard
 import org.siloserver.silo.model.shuffle.ShuffleScopeKind
+import org.siloserver.silo.model.settings.CardPosterSize
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.apiv2.CatalogContinuationV2
 import org.siloserver.silo.network.map
@@ -66,7 +68,15 @@ internal fun SiloAppState.openCard(item: BrowseItem, libraryId: Int?, play: Bool
 }
 
 @Composable
+internal fun posterColumns() = when (LocalCards.current.posterSize) {
+    CardPosterSize.Compact -> 7
+    CardPosterSize.Standard -> 6
+    CardPosterSize.Large -> 5
+}
+
+@Composable
 internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
+    val columns = posterColumns()
     var items by remember { mutableStateOf(emptyList<BrowseItem>()) }
     var description by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -137,10 +147,10 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
             }
             items.isNotEmpty() -> when (action) {
                 TvAction.Select, TvAction.PlayPause -> select(index, action == TvAction.PlayPause)
-                TvAction.Left -> if (index % 6 > 0) page.focus = index - 1
-                TvAction.Right -> if (index % 6 < 5 && index < items.lastIndex) page.focus = index + 1
-                TvAction.Up -> if (index >= 6) page.focus = index - 6
-                TvAction.Down -> if (index / 6 < items.lastIndex / 6) page.focus = (index + 6).coerceAtMost(items.lastIndex)
+                TvAction.Left -> if (index % columns > 0) page.focus = index - 1
+                TvAction.Right -> if (index % columns < columns - 1 && index < items.lastIndex) page.focus = index + 1
+                TvAction.Up -> if (index >= columns) page.focus = index - columns
+                TvAction.Down -> if (index / columns < items.lastIndex / columns) page.focus = (index + columns).coerceAtMost(items.lastIndex)
                 else -> Unit
             }
         }
@@ -177,11 +187,12 @@ internal fun CatalogGrid(
     onSelect: (Int) -> Unit,
 ) {
     val scroll = rememberLazyGridState()
-    LaunchedEffect(index, items.size) {
-        if (items.isNotEmpty()) scroll.animateScrollToItem((index / 6 * 6).coerceIn(0, items.lastIndex))
+    val columns = posterColumns()
+    LaunchedEffect(index, items.size, columns) {
+        if (items.isNotEmpty()) scroll.animateScrollToItem((index / columns * columns).coerceIn(0, items.lastIndex))
     }
     LazyVerticalGrid(
-        columns = GridCells.Fixed(6),
+        columns = GridCells.Fixed(columns),
         state = scroll,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 13.dp, bottom = 36.dp),
@@ -203,6 +214,7 @@ internal fun CatalogGrid(
 
 @Composable
 internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
+    val columns = posterColumns()
     var links by remember { mutableStateOf(route.cards) }
     var loading by remember { mutableStateOf(links.isEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -243,7 +255,7 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
         } else error = result.displayError()
     }
     val index = route.focus.coerceIn(0, links.lastIndex.coerceAtLeast(0))
-    LaunchedEffect(index, links.size) { if (links.isNotEmpty()) scroll.animateScrollToItem(index / 6 * 6) }
+    LaunchedEffect(index, links.size, columns) { if (links.isNotEmpty()) scroll.animateScrollToItem(index / columns * columns) }
     val personal = route.cards.isEmpty() && route.peopleQuery == null && books == null
     var editing by remember { mutableStateOf(false) }
     if (editing) {
@@ -268,10 +280,10 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
                 (action == TvAction.Options || action == TvAction.Select && links.isEmpty()) -> editing = true
             links.isNotEmpty() -> when (action) {
                 TvAction.Select -> select(index)
-                TvAction.Left -> if (index % 6 > 0) route.focus = index - 1
-                TvAction.Right -> if (index < links.lastIndex && index % 6 < 5) route.focus = index + 1
-                TvAction.Up -> if (index >= 6) route.focus = index - 6
-                TvAction.Down -> if (index / 6 < links.lastIndex / 6) route.focus = (index + 6).coerceAtMost(links.lastIndex)
+                TvAction.Left -> if (index % columns > 0) route.focus = index - 1
+                TvAction.Right -> if (index < links.lastIndex && index % columns < columns - 1) route.focus = index + 1
+                TvAction.Up -> if (index >= columns) route.focus = index - columns
+                TvAction.Down -> if (index / columns < links.lastIndex / columns) route.focus = (index + columns).coerceAtMost(links.lastIndex)
                 else -> Unit
             }
         }
@@ -296,7 +308,7 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
             links.isEmpty() -> PromptText(error?.let { "$it   ·   {Select} Retry" } ?: "No matching titles.",
                 color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp))
             else -> LazyVerticalGrid(
-                columns = GridCells.Fixed(6), state = scroll,
+                columns = GridCells.Fixed(columns), state = scroll,
                 contentPadding = PaddingValues(horizontal = 48.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {

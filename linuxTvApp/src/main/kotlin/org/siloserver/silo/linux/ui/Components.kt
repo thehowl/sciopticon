@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.siloserver.silo.linux.app.LocalCards
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import java.io.IOException
@@ -178,7 +179,7 @@ fun PosterCard(
     caption: String? = null,
     progress: Float? = null,
     badge: String? = null,
-    width: Dp = 164.dp,
+    width: Dp = 164.dp * LocalCards.current.posterSize.posterScale,
     onClick: () -> Unit = {},
 ) {
     val scale by animateFloatAsState(if (focused) 1.065f else 1f, label = "posterScale")
@@ -268,7 +269,7 @@ fun BackdropCard(
     caption: String? = null,
     progress: Float? = null,
     watched: Boolean = false,
-    width: Dp = 276.dp,
+    width: Dp = 276.dp * LocalCards.current.posterSize.posterScale,
     fallbackLabel: String = title,
     onClick: () -> Unit = {},
 ) {

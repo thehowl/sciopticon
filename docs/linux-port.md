@@ -108,6 +108,9 @@ Added desktop platform actuals/sources:
 - **TV shell**
   - L1/R1 switch tabs and Y opens Home title options.
   - Top menu with Search, Home, Movies, Shows, Audio, For You, Calendar and profile avatar.
+  - Poster size follows Silo's `ui.card_presentation` for this profile on TVs,
+    with an optional device override. Browsing rows scale their cards, and
+    the library, shelf and search grids change both layout and focus movement.
   - Press Start for Switch profile, Settings, Sign out and Exit Sciopticon. Requests
     and Watch Party appear when available.
   - Home rows from `HomeViewModel`, with poster rows and 16:9 backdrop/progress

@@ -16,6 +16,7 @@ import kotlinx.serialization.json.jsonObject
 import org.siloserver.silo.domain.player.IntroSkipMode
 import org.siloserver.silo.domain.settings.ProfileSettingsController
 import org.siloserver.silo.model.playback.DefaultResumeRewindSeconds
+import org.siloserver.silo.model.settings.CardPresentation
 import org.siloserver.silo.model.settings.EffectiveSettingValue
 import org.siloserver.silo.model.settings.EpisodeSpoilerPrefs
 import org.siloserver.silo.model.settings.EpisodeSpoilers
@@ -27,6 +28,7 @@ import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.repository.SettingsRepository
 
 internal val LocalSpoilers = compositionLocalOf { EpisodeSpoilerPrefs.NONE }
+internal val LocalCards = compositionLocalOf { CardPresentation.DEFAULT }
 
 /** The server resolves profile/device precedence. Keep a separate local rewind time per viewer. */
 internal class ViewingSettings(
@@ -39,6 +41,7 @@ internal class ViewingSettings(
         Keys.AudioLanguage, SettingKeys.PLAYBACK_SUBTITLE_LANGUAGE, SettingKeys.PLAYBACK_SUBTITLE_MODE,
         SettingKeys.PLAYBACK_SHOW_FORCED_SUBTITLES, Keys.SubtitleAppearance,
         Keys.PreferredQuality, Keys.MaxBitrateKbps, SettingKeys.CATALOG_METADATA_LANGUAGE,
+        SettingKeys.UI_CARD_PRESENTATION,
     ) + EpisodeSpoilers.KEYS
     private var values by mutableStateOf(emptyMap<String, EffectiveSettingValue>())
     private var operation: Job? = null
@@ -60,6 +63,8 @@ internal class ViewingSettings(
     val supportsOpacity get() = (values[Keys.SubtitleAppearance]?.value as? JsonObject)
         ?.containsKey(SubtitleAppearance.TEXT_OPACITY_FIELD) == true
     val appearance get() = SubtitleAppearance.decode(values[Keys.SubtitleAppearance]?.value?.toString())
+    val cards get() = CardPresentation.decodeOrDefault(values[SettingKeys.UI_CARD_PRESENTATION]?.value)
+    val cardScope get() = values[SettingKeys.UI_CARD_PRESENTATION]?.scope
     val resolution get() = QualityPresets.normalizeResolution(value(Keys.PreferredQuality))
     val bitrate get() = value(Keys.MaxBitrateKbps)?.toIntOrNull()?.takeIf { it > 0 }
     fun supports(key: String) = key in values
@@ -126,7 +131,10 @@ internal class ViewingSettings(
         save(Keys.SubtitleAppearance, if (supportsOpacity) wire else JsonObject(wire - SubtitleAppearance.TEXT_OPACITY_FIELD))
     }
 
-    private fun resolve(key: String?, value: JsonElement?) {
+    fun saveCards(cards: CardPresentation?, deviceOnly: Boolean) =
+        resolve(SettingKeys.UI_CARD_PRESENTATION, cards?.toJsonElement(), tvFamily = !deviceOnly)
+
+    private fun resolve(key: String?, value: JsonElement?, tvFamily: Boolean = false) {
         if (busy) return
         busy = true
         error = null
@@ -150,6 +158,8 @@ internal class ViewingSettings(
                 } else if (key != null) {
                     val result = when {
                         key in EpisodeSpoilers.KEYS && value != null -> repo.setProfileValue(key, value, owner)
+                        tvFamily && value != null -> repo.setProfileClientValue(key, value, owner)
+                        tvFamily -> repo.clearProfileClientValue(key, owner)
                         value != null -> repo.setProfileDeviceValue(key, value, owner)
                         else -> repo.clearProfileDeviceValue(key, owner)
                     }
@@ -168,6 +178,7 @@ internal class ViewingSettings(
                         ":next=$nextPrompt:autoplay=$autoplay:images=${spoilers.hideImages}:overviews=${spoilers.hideOverviews}" +
                         ":resolution=$resolution:bitrate=$bitrate")
                     app.trace("description-language:${this@ViewingSettings.value(SettingKeys.CATALOG_METADATA_LANGUAGE) ?: "library"}")
+                    app.trace("cards:${cards.posterSize.raw}:${cardScope ?: "default"}")
                 } else error = result.displayError("Couldn't load viewing preferences.")
             } finally {
                 if (isActive) busy = false
