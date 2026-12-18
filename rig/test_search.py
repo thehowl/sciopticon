@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Check optional Home metadata and Search rows against a disposable Silo."""
+import http.server
+import json
+import os
+import tempfile
+import threading
+import urllib.error
+import urllib.request
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import test_linux_tv as rig
+from test_accounts import connect, fill
+from test_device_login import actions
+from test_linux_tv import drive, read_log, wait_log, wait_screen
+from test_server_features import server
+from test_titles import media, setup
+
+
+class Catalog(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def optional(self, path, body):
+        query = parse_qs(urlsplit(self.path).query)
+        if path.endswith("/capabilities/metadata-ai"):
+            return dict(state="available", revision="77", on_view="auto")
+        if path.endswith("/translate-description"):
+            assert path.split("/")[-2] == front.movie
+            assert json.loads(body)["target_language"] == "fr"
+            front.translations += 1
+            return dict(id="1", target_kind="item", content_id=front.movie, target_language="fr", status="pending")
+        if path.endswith("/catalog/search/capabilities"):
+            return dict(revision="1", state="available", provider="local", people_media_scope=True)
+        people = [dict(id="13", name="Claudia Green"), dict(id="14", name="Oliver Jensen")]
+        if path.endswith("/catalog/people"):
+            front.scopes.append(query["media_scope"][0])
+            assert front.allow_people.wait(15)
+            return dict(items=people[::-1] if front.reverse else people)
+        if path.endswith("/catalog/people/13"):
+            return people[0]
+        if path.endswith("/requests/status"):
+            return dict(requests_enabled=True, state="available", allowed=True)
+        movie = dict(title="Film by night", media_type="movie", tmdb_id=31, request=dict(requestable=True))
+        show = dict(title="Film club", media_type="series", tmdb_id=32,
+                    request=dict(status="downloading", state="processing"))
+        if path.endswith("/requests/search"):
+            front.searches.append((query["q"][0], query.get("media_type", ["all"])[0]))
+            # Include duplicates, an existing library title and an unsupported type.
+            rows = [movie, movie, show, dict(movie, tmdb_id=33, availability="available"), dict(show, media_type="ebook")]
+            return dict(results=rows[::-1] if front.reverse else rows, total_results=len(rows))
+        if path.endswith("/requests/detail/series/32"):
+            front.details += 1
+            return dict(**show, number_of_seasons=2)
+
+    def update(self, path, data):
+        if path.endswith("/home/sections"):
+            # A stale Home response names a different language from the live profile.
+            row = next(r for r in data["sections"] if any(c["content_id"] == front.movie for c in r["items"]))
+            row["items"].sort(key=lambda card: card["content_id"] != front.movie)
+            row["featured"] = True
+            row["items"][0]["pending_translation_language"] = "de"
+            data["sections"].remove(row)
+            data["sections"].insert(0, row)
+        elif path.endswith("/catalog/items/" + front.movie):
+            if front.translations:
+                data.pop("pending_translation_language", None)
+                data.update(overview="Un film sur le cinéma.", machine_translated_fields=["overview"])
+            else:
+                data["pending_translation_language"] = "fr"
+
+    def dispatch(self):
+        path = urlsplit(self.path).path
+        body = self.rfile.read(int(self.headers["Content-Length"])) if "Content-Length" in self.headers else None
+        data = self.optional(path, body)
+        if data is not None:
+            assert self.headers.get("Authorization")
+            if path.endswith(("/translate-description", "/requests/search", "/catalog/people")):
+                assert self.headers.get("X-Profile-Id") == front.profile
+            self.send_response(202 if path.endswith("/translate-description") else 200)
+            self.send_header("Content-Type", "application/json")
+            reply = json.dumps(data).encode()
+        else:
+            headers = {k: v for k, v in self.headers.items()
+                       if k.lower() not in ("connection", "host", "content-length", "accept-encoding")}
+            request = urllib.request.Request(front.origin + self.path, data=body, headers=headers, method=self.command)
+            try:
+                upstream = urllib.request.urlopen(request, timeout=10)
+            except urllib.error.HTTPError as error:
+                upstream = error
+            with upstream:
+                self.send_response(upstream.status)
+                for k, v in upstream.headers.items():
+                    if k.lower() not in ("connection", "transfer-encoding", "content-length"):
+                        self.send_header(k, v)
+                reply = upstream.read()
+                if upstream.status == 200 and path.endswith(("/home/sections", "/catalog/items/" + front.movie)):
+                    data = json.loads(reply)
+                    self.update(path, data)
+                    reply = json.dumps(data).encode()
+        self.send_header("Content-Length", str(len(reply)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(reply)
+
+    do_GET = do_POST = do_HEAD = do_PATCH = do_PUT = do_DELETE = dispatch
+
+
+def exercise(root, password, headers, movie, _series):
+    front.movie, front.profile = movie, headers["X-Profile-Id"]
+    front.reverse = False
+    front.allow_people = threading.Event()
+    front.scopes, front.searches = [], []
+    front.translations = front.details = 0
+    connect(f"http://127.0.0.1:{front.server_port}", root / "app")
+    fill("owner", password)
+    actions("Select")
+    wait_log("authenticated")
+    wait_screen(.65)
+    actions("Select")
+    wait_log("home-loaded:")
+    wait_log("requests-enabled:true")
+    wait_log("home-description-translated")
+    wait_screen(1.3)
+    assert front.translations == 1
+    print("PASS featured description uses the current language once despite a stale Home card")
+
+    drive.tap("LB", .5)
+    wait_log("tab:Search")
+    actions("Select")
+    rig.enter_text("film")
+    wait_log("search-results:1:")
+    wait_log("search-requests:2:ok=true")
+    assert "search-people:" not in read_log()
+    front.allow_people.set()
+    wait_log("search-people:2")
+    wait_screen(.5)
+    assert front.searches == [("film", "all")] and front.scopes == ["video"]
+    rig.shot("combined")
+    print("PASS a slow people search leaves library results and distinct missing videos usable")
+
+    for reverse in (True, False):
+        mark = len(read_log())
+        if reverse:
+            actions("Down")
+        actions("Select")
+        wait_log("navigate:Person", after=mark)
+        wait_log("shelf-loaded:Claudia Green:", after=mark)
+        front.reverse = reverse
+        actions("Back")
+        wait_log("search-people:2", after=mark)
+        wait_log("search-requests:2:ok=true", after=mark)
+    actions("Down Right")
+    for reverse in (True, False):
+        mark = len(read_log())
+        actions("Select")
+        wait_log("request-detail:Downloading:cancel=false", after=mark)
+        front.reverse = reverse
+        actions("Back")
+        wait_log("search-requests:2:ok=true", after=mark)
+    assert front.details == 2
+    print("PASS person and request details reopen by identity after both rows reorder")
+
+    mark = len(read_log())
+    actions("Back Right")
+    wait_log("search-kind:Movies", after=mark)
+    wait_log("search-people:2", after=mark)
+    wait_log("search-requests:1:ok=true", after=mark)
+    assert front.searches[-1] == ("film", "movie") and front.scopes[-1] == "movie"
+    actions("Back Select")
+    wait_log("search-cleared", after=mark)
+    count = len(front.searches)
+    mark = len(read_log())
+    rig.enter_text("f")
+    wait_log("search-results:", after=mark)
+    wait_log("search-people:2", after=mark)
+    assert len(front.searches) == count
+    print("PASS media filters apply to both rows and single-character searches skip Requests")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Run with Python assertions enabled")
+    rig.STATE.mkdir(parents=True, exist_ok=True)
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = rig.NO_BUS
+    with tempfile.TemporaryDirectory(dir=rig.STATE) as folder:
+        root = Path(folder).resolve()
+        media(root / "media")
+        with server(root / "media") as origin, http.server.ThreadingHTTPServer(("127.0.0.1", 0), Catalog) as front:
+            front.origin = origin
+            threading.Thread(target=front.serve_forever, daemon=True).start()
+            try:
+                exercise(root, *setup(origin))
+            finally:
+                rig.stop_app()
+                front.shutdown()

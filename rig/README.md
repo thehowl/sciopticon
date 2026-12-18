@@ -66,6 +66,7 @@ python3 rig/test_server_features.py
 # display and muted playback setup as above. Run them one at a time.
 python3 rig/test_accounts.py  # invitations, temporary passwords and profile pictures
 python3 rig/test_alerts.py    # realtime inbox, calendar, exact episode and return focus
+python3 rig/test_search.py    # featured translation, scoped people and request results
 python3 rig/test_titles.py    # watched status, grouped encodes, collections, shuffle
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
 python3 rig/test_badges.py    # profile isolation and badge placement at 1280×800
@@ -179,6 +180,11 @@ navigation, bookmarks, speed and whole-book resume. The test server
 inherits the driver's CPU affinity and has a one-core CPU quota. The database
 and generated media are discarded when the test ends.
 
+The search suite uses a disposable Silo with synthetic translation and
+Requests responses. It delays people results while checking titles, reverses
+both result rows on return from detail, checks the active media filter and
+verifies that one-character searches never reach Requests.
+
 The buffering suite creates its own server. A loopback proxy throttles a
 generated video after startup. The test checks the measured throughput, the
 server's lower HLS stream, the controller prompt and a return to the original
@@ -263,7 +269,9 @@ and `back:`. Each start is matched against fresh log output and its session ID.
 - The rig launcher provides an SDL3 mapping specifically for the virtual
   Xbox pad. Its extra digital trigger buttons shift Back and Start relative
   to a standard 360 controller.
-- `test_input.py` uses private X11 root properties to simulate Steam
+- `test_input.py` checks physical and Steam virtual gamepad icons, hotplug,
+  mixed text entry and password masking when a button is released or the
+  app loses focus. It uses private X11 root properties to simulate Steam
   diverting input to an overlay without a window focus change. The
   main Gamescope run exercises real compositing. With `--overlay` the rig
   enables Gamescope's Steam integration and sets up a mock overlay. Gamescope
