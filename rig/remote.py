@@ -120,9 +120,13 @@ def exercise():
                 else:
                     volume = 0.0 if expected.get("isMuted") else expected["volume"] * 100
                     wait_log(f"mpv-volume:{volume}", after=before)
+        mark = len(read_log())
         send("control", name="play")
         receive(matches=lambda s: s["isPlaying"])
-        wait_log("video-state:PLAYING", after=mark)
+        log = wait_log("video-state:PLAYING", after=mark)
+        resumed = int(re.search(r"video-state:PLAYING:position_ms=(\d+)", log[mark:])[1])
+        assert 3000 <= resumed < 5500, f"Seek to 3250 ms resumed at {resumed} ms"
+        print(f"PASS first playing clock after a paused seek to 3250 ms: {resumed} ms")
         drive.tap("X", .5)
         receive(matches=lambda s: not s["isPlaying"])
         remote_option()

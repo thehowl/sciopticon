@@ -80,6 +80,8 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
     private var audioOnly = false
     private var needPosterFrame = false
     private var initialTimeMs = 0L
+    private var seekTargetMs: Long? = null
+    private var seekStartNs = 0L
     // At a paused mid-GOP start VLC may withhold the first decoded frame
     // until resume. The selected track is enough to enable the controls.
     override val ready get() = when {
@@ -263,6 +265,7 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
     }
 
     override fun resume() {
+        if (seekTargetMs != null) seekStartNs = System.nanoTime()
         runCatching { player.controls().play() }
     }
 
@@ -280,6 +283,15 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
     override fun timeMs(): Long {
         // The VLC clock can stay at zero until playback actually advances.
         val time = player.status().time()
+        // While decoding from the previous keyframe VLC can report its
+        // timestamp even after resume. Keep subsequent taps and progress
+        // anchored at the seek target until the clock catches up. Bound the
+        // wait in case the stream cannot seek to the requested point.
+        seekTargetMs?.let { target ->
+            if (player.status().state() == State.PAUSED) return target
+            if (time !in target..target + 2_000 && System.nanoTime() - seekStartNs < 2_000_000_000L) return target
+            seekTargetMs = null
+        }
         if (time > 0) initialTimeMs = 0L
         return if (initialTimeMs > 0) initialTimeMs else time
     }
@@ -290,7 +302,10 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
     override fun seekTo(ms: Long) {
         initialTimeMs = 0L
         runCatching {
-            player.controls().setTime(ms.coerceAtLeast(0L))
+            val target = ms.coerceAtLeast(0L)
+            player.controls().setTime(target)
+            seekTargetMs = target
+            seekStartNs = System.nanoTime()
             if (!audioOnly && player.status().state() == State.PAUSED) player.controls().nextFrame()
         }
     }
