@@ -1,6 +1,7 @@
 package org.siloserver.silo.linux.screens
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -14,6 +15,9 @@ import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.ProfileLaunch
 import org.siloserver.silo.linux.app.ShellTab
 import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.input.LocalTvInputRegistry
+import org.siloserver.silo.linux.playback.nativePlaybackAvailable
+import org.siloserver.silo.network.getOrNull
 import org.siloserver.silo.linux.platform.SCIOPTICON_VERSION
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
@@ -31,6 +35,16 @@ fun SettingsScreen(appState: SiloAppState) {
     var languages by remember { mutableStateOf(false) }
     var general by remember { mutableStateOf(false) }
     var home by remember { mutableStateOf(false) }
+    var guide by remember { mutableStateOf(false) }
+    var diagnostics by remember { mutableStateOf(false) }
+    if (guide) {
+        ControllerGuide { guide = false }
+        return
+    }
+    if (diagnostics) {
+        SystemInformation(appState) { diagnostics = false }
+        return
+    }
     if (home) {
         HomeRows(appState) { home = false }
         return
@@ -63,12 +77,60 @@ fun SettingsScreen(appState: SiloAppState) {
         TvOption("Languages and subtitles") { languages = true },
         TvOption("Display and startup") { general = true },
         TvOption("Home rows") { home = true },
+        TvOption("Controller guide") { guide = true },
+        TvOption("System information") { diagnostics = true },
         TvOption("Sign out") { appState.signOut() },
         TvOption("Back") { appState.back() },
     )
     val hint = listOfNotNull(profile?.name, server?.displayName, server?.url).joinToString("   ·   ") +
         "\nSciopticon $SCIOPTICON_VERSION"
     TvOptionList("Settings", actions, { appState.back() }, hint, focus = focus)
+}
+
+@Composable
+private fun ControllerGuide(onBack: () -> Unit) {
+    InformationPage("Controller guide", null, listOf(
+        "{Move}" to "Move through menus and titles.",
+        "{Select}  {Back}" to "Select or go back.",
+        "{SeekBack}  {SeekForward}" to "Switch tabs. During playback, tap to skip or hold to seek.",
+        "{PlayPause}" to "Play the highlighted title, pause or resume.",
+        "{Options}" to "Open options for a title or a library. During playback, skip a marked segment.",
+        "{Menu}" to "Open the profile menu. During playback, pause and open options.",
+        "{Left}  {Right}" to "Tap to skip. Hold to preview the timeline, then release to seek.",
+        "{Down}" to "Show Up Next when another episode is available.",
+    ), onBack)
+}
+
+@Composable
+private fun SystemInformation(app: SiloAppState, onBack: () -> Unit) {
+    val controller = when (val type = LocalTvInputRegistry.current.controller?.type) {
+        null -> "Keyboard"
+        "ps4" -> "DualShock 4"
+        "ps5" -> "DualSense"
+        "xbox360" -> "Xbox 360"
+        "xboxone" -> "Xbox One"
+        "steamdeck" -> "Steam Deck"
+        "switchpro" -> "Switch Pro"
+        else -> type
+    }
+    val gamescope = !System.getenv("GAMESCOPE_WAYLAND_DISPLAY").isNullOrEmpty()
+    val player = remember { if (nativePlaybackAvailable()) "mpv" else "VLC" }
+    var server by remember { mutableStateOf("Checking…") }
+    LaunchedEffect(Unit) {
+        val capabilities = app.settings.contractCapabilities().getOrNull()
+        server = capabilities?.let { "Settings API ${it.apiVersion} · Revision ${it.manifestRevision}" } ?: "Unavailable"
+        app.trace("system-info:player=$player:gamescope=$gamescope:server=${capabilities != null}")
+    }
+    InformationPage("System information", "This screen omits account and server addresses. No report is uploaded.", listOf(
+        "Sciopticon" to "$SCIOPTICON_VERSION · ${if (app.updates.enabled) "Managed updates" else "Manual updates"}",
+        "System" to "Linux ${System.getProperty("os.arch")} · Java ${Runtime.version().feature()}",
+        "Display" to if (gamescope) "Gamescope" else "Desktop",
+        "Button icons" to controller,
+        "Video player" to player,
+        "Last decoder" to (app.lastVideoDecoder ?: "No video played this session"),
+        "Saved session" to if (app.preferences.persistent) "Encrypted on this device" else "Memory only",
+        "Server" to server,
+    ), onBack)
 }
 
 @Composable

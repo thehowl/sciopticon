@@ -97,7 +97,7 @@ internal fun InformationPage(
             }
             facts.forEach { (label, text) ->
                 Row(Modifier.fillMaxWidth()) {
-                    Text(label, Modifier.width(206.dp), color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyLarge)
+                    PromptText(label, Modifier.width(206.dp), color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyLarge)
                     Text(text, color = TvColors.OnSurface, style = MaterialTheme.typography.bodyLarge)
                 }
             }

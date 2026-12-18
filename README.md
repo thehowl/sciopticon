@@ -42,6 +42,11 @@ The **0.2.7** Electron client can install the native package from its Start menu
 
 ## Controller
 
+Open **Settings → Controller guide** to see actions with the icons for
+your current input device. **System information** shows the prompt set,
+player, last decoder, session storage and server settings support. It
+doesn’t send logs or reports.
+
 On-screen icons follow the last device you used. For example, selecting a
 title shows a cross on a DualShock 4 and the south face button on a Steam
 Deck. The table uses Xbox names for the default Gamepad layout.

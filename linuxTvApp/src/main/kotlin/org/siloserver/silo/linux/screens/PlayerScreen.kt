@@ -466,6 +466,7 @@ private fun PlayerAttempt(
                     appState.trace("video-engine:${video.name}:decoder=${video.decoder()}")
                     loading = false
                     if (session.audio == null) {
+                        appState.lastVideoDecoder = listOf(video.name, video.decoder()).distinct().joinToString(" · ")
                         remote?.restore(video)
                         remote?.available = true
                     }

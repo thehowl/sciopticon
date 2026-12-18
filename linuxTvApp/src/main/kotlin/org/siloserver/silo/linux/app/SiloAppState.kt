@@ -222,6 +222,7 @@ class SiloAppState(
     val notifications: NotificationsRepository = koin.get()
     internal val parties = DesktopParties(koin, scope)
     internal val updates = AppUpdates(scope)
+    internal var lastVideoDecoder: String? = null
     val requests: RequestsRepository = koin.get()
     val subtitles: SubtitlesRepository = koin.get()
     val requestsFeature: RequestsFeatureStore = koin.get()
@@ -705,6 +706,7 @@ class SiloAppState(
         pendingPinProfile = null
         requestsFeature.reset()
         viewing.clear()
+        lastVideoDecoder = null
         shuffles.reset()
         translationFeature.reset()
         parties.reset()
