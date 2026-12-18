@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,6 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -86,6 +90,7 @@ import org.siloserver.silo.linux.playback.absoluteUrl
 import org.siloserver.silo.linux.playback.nextEpisode
 import org.siloserver.silo.linux.playback.replan
 import org.siloserver.silo.linux.playback.startDesktopPlayback
+import org.siloserver.silo.linux.ui.BackdropCard
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.MediaIcon
@@ -96,6 +101,8 @@ import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.playback.ShufflePlayback
 import org.siloserver.silo.model.playback.PlaybackDelivery
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
+import org.siloserver.silo.model.catalog.isAudiobookItemType
+import org.siloserver.silo.model.section.SectionItem
 import org.siloserver.silo.model.settings.SeekIntervalPair
 import org.siloserver.silo.model.settings.SeekMedia
 import uk.co.caprica.vlcj.player.base.State
@@ -607,6 +614,26 @@ private fun PlayerAttempt(
         }
     }
 
+    var onDeck by remember { mutableStateOf(emptyList<SectionItem>()) }
+    LaunchedEffect(activeSession?.contentId, loading) {
+        val current = activeSession ?: return@LaunchedEffect
+        if (loading || party != null || shuffle != null || current.audio != null) return@LaunchedEffect
+        val repository = appState.sectionRepository
+        val owner = repository.captureHomeAuthority() ?: return@LaunchedEffect
+        val screen = appState.route
+        repository.loadScopedHomeSections(owner, { appState.route === screen }) { rows ->
+            val audio = appState.viewing.showAudio
+            onDeck = rows.asSequence()
+                .filter { it.sectionType in listOf("continue_watching", "in_progress", "next_up") }
+                .flatMap { it.items }
+                .filter { it.contentId.isNotBlank() && (it.type == "movie" || it.type == "episode" ||
+                    (audio && isAudiobookItemType(it.type))) }
+                .filter { it.contentId != current.contentId && (current.seriesId == null || it.seriesId != current.seriesId) }
+                .distinctBy { it.contentId }.take(12).toList()
+            appState.trace("on-deck:count=${onDeck.size}")
+        }
+    }
+
     LaunchedEffect(activeSession?.sessionId, stopped) {
         val current = activeSession ?: return@LaunchedEffect
         while (isActive && !stopped) {
@@ -731,7 +758,7 @@ private fun PlayerAttempt(
                         return@RegisterTimedTvInput
                     }
                     showControls()
-                    if (party != null) partyMenu = true else showNext = next != null
+                    if (party != null) partyMenu = true else showNext = next != null || onDeck.isNotEmpty()
                 }
                 TvAction.Back -> Unit // handled before loading and playback states
             }
@@ -858,6 +885,13 @@ private fun PlayerAttempt(
                     autoplay = autoplay && !sleepExpired,
                     next = next,
                     onNext = ::playNext,
+                    onDeck = onDeck,
+                    onChooseTitle = { item ->
+                        // Approval follows the next episode, never an unrelated title.
+                        remote?.revoke()
+                        remote?.available = false
+                        appState.replace(AppRoute.Player(item.contentId, null, titleHint = item.title))
+                    },
                     gated = viewing.autoplayLimit > 0 && automaticStarts >= viewing.autoplayLimit,
                     shuffle = shuffle?.scopeLabel?.text { season -> "Season ${season ?: ""}" },
                     shuffling = shuffling,
@@ -875,7 +909,8 @@ private fun PlayerAttempt(
                     },
                 )
             } else if (controlsVisible) {
-                PlayerHud(session, globalMs, audio?.durationMs ?: durationMs, isPlaying, next != null, taps, ::togglePlayback, ::seekBy)
+                PlayerHud(session, globalMs, audio?.durationMs ?: durationMs, isPlaying,
+                    next != null || onDeck.isNotEmpty(), taps, ::togglePlayback, ::seekBy)
             }
             SeekPreview(appState, session, gesture?.preview, Modifier.align(Alignment.BottomCenter).padding(bottom = 174.dp))
             if (!obscured && pill.isVisible) {
@@ -943,6 +978,8 @@ private fun PlaybackChoices(
     autoplay: Boolean,
     next: Upcoming?,
     onNext: (Boolean) -> Unit,
+    onDeck: List<SectionItem>,
+    onChooseTitle: (SectionItem) -> Unit,
     gated: Boolean,
     shuffle: String?,
     shuffling: Boolean,
@@ -952,7 +989,9 @@ private fun PlaybackChoices(
     onDismiss: () -> Unit,
 ) {
     var index by remember(ended, next != null) { mutableStateOf(0) }
-    var countdown by remember(ended, autoplay) { mutableStateOf(if (ended && autoplay && next != null && !gated) 5 else 0) }
+    var card by remember { mutableIntStateOf(-1) }
+    val single = !ended && next == null
+    var countdown by remember(ended, autoplay) { mutableStateOf(if (ended && autoplay && next != null && !gated && card < 0) 5 else 0) }
     LaunchedEffect(ended, next, autoplay) {
         while (countdown > 0) {
             delay(1000)
@@ -960,6 +999,7 @@ private fun PlaybackChoices(
         }
     }
     val first = when {
+        single -> "Keep watching"
         countdown > 0 -> "Play next in ${countdown}s"
         next != null -> "Play next"
         else -> "Replay"
@@ -981,19 +1021,30 @@ private fun PlaybackChoices(
             else -> onDismiss()
         }
     }
+    fun pick(item: SectionItem) {
+        countdown = 0
+        onChooseTitle(item)
+    }
     RegisterTvInput(priority = 10) { action ->
         countdown = 0
+        val lastButton = if (canShuffle) 3 else if (single) 0 else 1
         when (action) {
-            TvAction.Left, TvAction.Up -> index = (index - 1).coerceAtLeast(0)
-            TvAction.Right, TvAction.Down -> index = (index + 1).coerceAtMost(if (canShuffle) 3 else 1)
-            TvAction.Select -> choose(index)
+            TvAction.Left -> if (card >= 0) card = (card - 1).coerceAtLeast(0) else index = (index - 1).coerceAtLeast(0)
+            TvAction.Right -> if (card >= 0) card = (card + 1).coerceAtMost(onDeck.lastIndex) else index = (index + 1).coerceAtMost(lastButton)
+            TvAction.Up -> if (card >= 0) card = -1 else index = (index - 1).coerceAtLeast(0)
+            TvAction.Down -> if (onDeck.isNotEmpty()) card = card.coerceAtLeast(0) else index = (index + 1).coerceAtMost(lastButton)
+            TvAction.Select -> if (card >= 0) onDeck.getOrNull(card)?.let(::pick) else choose(index)
             TvAction.Back, TvAction.Options, TvAction.Menu -> onDismiss()
             else -> Unit
         }
     }
     Box(
         Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.46f), Color.Black))
+            Brush.verticalGradient(
+                0f to Color.Transparent,
+                (if (onDeck.isEmpty()) 0.7f else 0.32f) to Color.Black.copy(alpha = 0.78f),
+                1f to Color.Black,
+            )
         ).padding(horizontal = 54.dp, vertical = 46.dp),
         contentAlignment = Alignment.BottomStart,
     ) {
@@ -1004,6 +1055,7 @@ private fun PlaybackChoices(
                     gated && autoplay && next != null -> "Still watching?"
                     shuffle != null -> "Shuffling   /   $shuffle"
                     next != null -> "Up next   /   ${session.title}"
+                    single -> "Now playing"
                     else -> "Finished"
                 },
                 color = TvColors.SecondaryText,
@@ -1018,11 +1070,24 @@ private fun PlaybackChoices(
             )
             Spacer(Modifier.height(2.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                TvActionButton(first, focused = index == 0) { choose(0) }
-                TvActionButton(second, focused = index == 1) { choose(1) }
+                TvActionButton(first, focused = card < 0 && index == 0) { choose(0) }
+                if (!single) TvActionButton(second, focused = card < 0 && index == 1) { choose(1) }
                 if (canShuffle) {
                     TvActionButton("Pick another", focused = index == 2) { choose(2) }
                     TvActionButton("Stop shuffling", focused = index == 3) { choose(3) }
+                }
+            }
+            if (onDeck.isNotEmpty()) {
+                val scroll = rememberLazyListState()
+                LaunchedEffect(card) { if (card >= 0) scroll.animateScrollToItem((card - 1).coerceAtLeast(0)) }
+                PromptText(if (card < 0) "{Down} On deck" else "On deck    ·    {Select} Play     {Up} Return",
+                    Modifier.padding(top = 12.dp), color = TvColors.OnSurface, style = MaterialTheme.typography.titleMedium)
+                LazyRow(state = scroll, contentPadding = PaddingValues(10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    itemsIndexed(onDeck, key = { _, item -> item.contentId }) { i, item ->
+                        BackdropCard(item.seriesTitle?.takeIf { it.isNotBlank() } ?: item.title,
+                            item.artwork(wide = true), focused = card == i,
+                            caption = item.caption(), progress = item.progressFraction(), width = 242.dp, onClick = { pick(item) })
+                    }
                 }
             }
         }

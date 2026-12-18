@@ -1391,14 +1391,14 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
     }
 }
 
-private fun SectionItem.progressFraction(): Float? {
+internal fun SectionItem.progressFraction(): Float? {
     val position = positionSeconds ?: return null
     val duration = durationSeconds ?: return null
     if (duration <= 0.0) return null
     return (position / duration).toFloat().coerceIn(0f, 1f).takeIf { it > 0.005f }
 }
 
-private fun SectionItem.caption(): String? = buildList {
+internal fun SectionItem.caption(): String? = buildList {
     if (year > 0) add(year.toString())
     if (episodeNumber != null && seasonNumber != null && type == "episode") {
         add(String.format("S%02dE%02d", seasonNumber, episodeNumber))
@@ -1411,7 +1411,7 @@ private fun SectionItem.episodeBadge(): String? {
 }
 
 @Composable
-private fun SectionItem.artwork(wide: Boolean = false): String? {
+internal fun SectionItem.artwork(wide: Boolean = false): String? {
     val prefs = LocalSpoilers.current
     val unwatched = type == "episode" && EpisodeSpoilers.isUnwatched(this)
     val poster = posterUrl?.takeUnless { prefs.hidesImage(unwatched, posterIsEpisodeStill) } ?: seriesPosterUrl

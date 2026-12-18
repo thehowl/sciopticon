@@ -58,7 +58,7 @@ Deck. The table uses Xbox names for the default Gamepad layout.
 | X / Space | Play the Home selection or toggle playback, even with controls hidden. |
 | B / Escape | Go back or dismiss a panel. |
 | Up / Start / M during playback | Pause and open playback options. Closing them resumes a previously playing video. |
-| Down | Open Up Next during episode playback when a successor is available. |
+| Down | Open Up Next. Move down again for other titles on deck. |
 | Y during playback | Skip the current marked intro, recap, preview or credits. Otherwise open Up Next. |
 | L1 / R1 or Page Up / Page Down | Switch main tabs, including Search. Seek during playback. |
 | Y | Open options for the focused episode or Home title, library filters or matching people in Search. |
@@ -74,6 +74,11 @@ It scales with the title length so you can cross a whole film in under
 During playback Sciopticon asks Steam or the desktop to keep the screen
 awake, even with no controller input. Pausing, stopping or finishing playback
 releases the request. This leaves your system power settings unchanged.
+
+**On deck** lets you resume a different title from **Up Next**. It skips
+the current title and series, and includes audiobooks when Audio is visible.
+Choosing another title ends phone control. Watch Party and shuffle keep
+their own queues.
 
 In playback options, **Chapters** jumps to a chapter when the file has
 them. **Playback speed** remembers the rate for solo video on this device.

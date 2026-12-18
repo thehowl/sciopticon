@@ -54,14 +54,16 @@ internal class VideoRemote(private val app: SiloAppState, private val key: Strin
     fun toggle() {
         enabled = !enabled
         app.preferences.edit().putBoolean(key, enabled).apply()
-        if (!enabled) {
-            connected?.allowed = false
-            pending?.allowed = false
-            connected = null
-            pending = null
-        }
+        if (!enabled) revoke()
         status = "Starting…"
         trace("enabled:$enabled")
+    }
+
+    fun revoke() {
+        connected?.allowed = false
+        pending?.allowed = false
+        connected = null
+        pending = null
     }
 
     fun request(phone: Phone) {
