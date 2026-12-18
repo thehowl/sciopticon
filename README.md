@@ -129,9 +129,14 @@ outside the scope of this receiver.
 For a TV, set `SILO_FULLSCREEN=1`. **Find servers** checks the local network
 for Silo servers. Choose one to review its address, then select **Connect**
 only if you recognize it. If discovery is off or your server is on another
-network, enter its address. A bare domain uses HTTPS. Type `http://`
-explicitly for an HTTP server. At first connection, an HTTP server requires
-approval for that host and port. Use HTTPS whenever possible.
+network, enter its address. **Protocol and port** lets you change either
+without retyping a long address.
+
+A bare address uses **Auto**. It tries HTTPS first. If the connection fails,
+Sciopticon can look for a public Silo identity over HTTP on the specified port
+or on ports 80 and 8090. The probe sends no credentials or server path.
+Choose **HTTPS** or enter `https://` to require encryption. An HTTP connection
+requires approval for that host and port. Use HTTPS whenever possible.
 
 Sciopticon encrypts the saved server, profile and session tokens
 in `state.enc`. On a new installation it tries the desktop keyring first.

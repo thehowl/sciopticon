@@ -155,7 +155,8 @@ watchlist, favorite and S01E06 watched choices on success. Manual app data is se
 The discovery suite advertises five services on loopback. It checks that
 duplicate deployments collapse into one result, mismatched and oversized
 identities and redirects are rejected, and anonymous probes carry no session
-or device headers. It also checks cancellation and approval before setup.
+or device headers. It also checks cancellation, protocol and port editing,
+preservation of the base path and HTTP approval before setup.
 
 The server features suite creates a loopback-only container from a locally
 available `ghcr.io/silo-server/silo-server:latest` image (`SILO_RIG_IMAGE`

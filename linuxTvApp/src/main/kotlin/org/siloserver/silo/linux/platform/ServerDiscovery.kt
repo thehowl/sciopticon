@@ -102,6 +102,17 @@ internal object ServerDiscovery {
         return null
     }
 
+    // A bare host may be a Silo HTTP listener. Probe only the public identity
+    // route; never send the user's path, setup request or credentials here.
+    suspend fun findHttpOrigin(host: String, port: Int): String? = withContext(probes) {
+        val candidates = if (port == -1) listOf("http://$host", "http://$host:8090")
+            else listOf("http://$host:$port")
+        candidates.firstOrNull {
+            currentCoroutineContext().ensureActive()
+            read(it + DefaultServerIdentityApi.IDENTITY_PATH, "server_id") != null
+        }
+    }
+
     // A separate client sends no session headers, cookies or device metadata.
     private fun read(url: String, key: String): String? = try {
         val request = Request.Builder().url(url).header("User-Agent", "Sciopticon").build()

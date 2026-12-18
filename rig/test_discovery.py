@@ -57,9 +57,14 @@ def discover(servers):
     wait_log("server-setup:ready")
     wait_screen(.65)
     rig.shot("setup")
-    actions("Right Right Select Back")
+    actions("Right Right Select")
+    wait_log("nearby:searching")
+    actions("Back")
+    wait_log("nearby:closed")
     assert "nearby:count=" not in read_log()
+    mark = len(read_log())
     actions("Select")
+    wait_log("nearby:searching", after=mark)
     wait_log("nearby:count=1", 25)
     wait_screen(.55)
     rig.shot("nearby")
@@ -84,6 +89,43 @@ def discover(servers):
     wait_log("navigate:SetupAdmin", after=mark)
     assert sum(path.endswith("/system/setup") for s in servers[:2] for path, _ in s.requests) == 1
     print("PASS a selected server uses the consent flow, performs no setup on cancel and connects after approval")
+
+
+def address(server):
+    drive.reset_pad()
+    rig.start_app("127.0.0.1/silo%20tv")
+    wait_screen(.65)
+    drive.tap("Y", .45)
+    actions("Right Back")
+    drive.tap("Y", .45)
+    actions("Right Down Select")
+    rig.enter_text("65536")
+    rig.shot("invalid-port")
+    actions("Select")
+    rig.enter_text(str(server.server_port))
+    rig.shot("protocol")
+    actions("Down Select Select")
+    wait_log("http-approval-required", 6)
+    actions("Right Select")
+    wait_log("navigate:SetupAdmin")
+    paths = [path for path, _ in server.requests if path.endswith("/system/setup")]
+    assert paths == ["/silo%20tv/api/v2/system/setup"], paths
+    print("PASS protocol changes cancel, invalid ports are rejected and applying preserves the server base path")
+
+
+def automatic(server):
+    drive.reset_pad()
+    rig.start_app(f"127.0.0.1:{server.server_port}/silo")
+    wait_screen(.65)
+    actions("Select")
+    wait_log("http-approval-required", 18)
+    assert [path for path, _ in server.requests] == ["/api/v2/system/identity"]
+    assert not any(key.lower().startswith(("authorization", "cookie", "x-profile", "x-silo"))
+                   for key in server.requests[0][1])
+    actions("Right Select")
+    wait_log("navigate:SetupAdmin")
+    assert server.requests[1][0] == "/silo/api/v2/system/setup"
+    print("PASS bare host tried HTTPS, checked the HTTP identity anonymously and waited for consent")
 
 
 if __name__ == "__main__":
@@ -112,3 +154,15 @@ if __name__ == "__main__":
             finally:
                 rig.stop_app()
                 ad.stdin.close()
+        rig.DATA = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=rig.STATE)))
+        servers[0].requests.clear()
+        try:
+            address(servers[0])
+        finally:
+            rig.stop_app()
+        rig.DATA = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=rig.STATE)))
+        servers[1].requests.clear()
+        try:
+            automatic(servers[1])
+        finally:
+            rig.stop_app()

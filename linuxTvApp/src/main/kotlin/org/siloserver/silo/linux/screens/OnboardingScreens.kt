@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.net.URI
 import kotlinx.coroutines.launch
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.ShellTab
@@ -174,6 +176,7 @@ private fun NearbyServers(app: SiloAppState, close: () -> Unit, choose: (String)
     var attempt by remember { mutableStateOf(0) }
     var found by remember(attempt) { mutableStateOf<List<NearbyServer>?>(null) }
     LaunchedEffect(attempt) {
+        app.trace("nearby:searching")
         val rows = ServerDiscovery.find()
         found = rows
         app.trace("nearby:count=${rows.size}")
@@ -196,6 +199,38 @@ private fun NearbyServers(app: SiloAppState, close: () -> Unit, choose: (String)
 }
 
 @Composable
+private fun AddressOptions(uri: URI, automatic: Boolean, close: () -> Unit, apply: (String) -> Unit) {
+    val focus = remember { mutableIntStateOf(0) }
+    val protocols = listOf("Auto", "HTTP", "HTTPS")
+    var protocol by remember { mutableIntStateOf(if (automatic) 0 else protocols.indexOf(uri.scheme.uppercase())) }
+    var port by remember { mutableStateOf(uri.port.takeIf { it > 0 }) }
+    var editing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val prefix = if (protocol == 0) "" else protocols[protocol].lowercase() + "://"
+    val address = "$prefix${uri.host}${port?.let { ":$it" }.orEmpty()}${uri.rawPath}"
+    fun cycle(step: Int) { protocol = (protocol + step).mod(protocols.size) }
+    val actions = listOf(
+        TvOption("Protocol    ·    ${protocols[protocol]}") { cycle(1) },
+        TvOption("Port    ·    ${port ?: "Default"}") { editing = true },
+        TvOption("Apply") { apply(address) },
+        TvOption("Cancel", close),
+    )
+    val hint = if (protocol == 0) "$address\nAuto tries HTTPS first. HTTP needs your approval." else address
+    TvOptionList("Server address", actions, close, hint, error, focus = focus, adjust = {
+        if (focus.intValue == 0) cycle(it)
+    })
+    if (editing) TvTextEntry("Port", "Leave blank for the default port.", port?.toString().orEmpty(),
+        onSubmit = { value ->
+            val number = value.trim().toIntOrNull()
+            if (value.isBlank() || number != null && number in 1..65535) {
+                port = number
+                error = null
+            } else error = "Enter a port between 1 and 65535."
+            editing = false
+        }, onCancel = { editing = false })
+}
+
+@Composable
 fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
     var approval by remember { mutableStateOf<String?>(null) }
     val existing = appState.serverRegistry.activeEntry.value?.url
@@ -207,28 +242,34 @@ fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    fun submit() {
+    val parsed = remember(url) {
+        runCatching { URI(normalizeServerInput(url)) }.getOrNull()?.takeIf {
+            it.host != null && it.scheme?.lowercase() in listOf("https", "http") &&
+                it.userInfo == null && it.query == null && it.fragment == null &&
+                (it.port == -1 || it.port in 1..65535)
+        }
+    }
+    fun submit(address: String = url) {
         if (loading) return
-        val normalized = normalizeServerInput(url)
+        val normalized = normalizeServerInput(address)
         if (normalized.isBlank()) {
             error = "Enter your Silo server address."
             focused = 0
             return
         }
         val origin = canonicalHttpOrigin(normalized)
-        if (origin == null || normalized.substringBefore(':').lowercase() !in listOf("https", "http") ||
-            '?' in normalized || '#' in normalized) {
+        if (origin == null || parsed == null) {
             error = "Enter an HTTP or HTTPS address without credentials, query, or fragment."
             focused = 0
             return
         }
-        url = normalized
+        val automatic = "://" !in address
         loading = true
         error = null
         scope.launch {
             if (appState.cleartextConsent.requiresApproval(normalized)) {
                 loading = false
-                approval = origin
+                approval = normalized
                 return@launch
             }
             when (val result = appState.authRepository.getSetupStatus(normalized)) {
@@ -247,8 +288,17 @@ fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
                     error = result.displayError("Couldn't connect to that server.")
                 }
                 is ApiResult.NetworkError -> {
+                    // Never downgrade an explicit URL or a certificate failure.
+                    val certError = generateSequence(result.exception) { it.cause }.any {
+                        it is java.security.cert.CertificateException || it is javax.net.ssl.SSLPeerUnverifiedException
+                    }
+                    val fallback = if (automatic && !certError) ServerDiscovery.findHttpOrigin(parsed.host, parsed.port) else null
                     loading = false
-                    error = result.displayError("Couldn't reach that server.")
+                    if (fallback == null) {
+                        error = result.displayError("Couldn't reach that server.")
+                    } else {
+                        approval = fallback + parsed.rawPath
+                    }
                 }
             }
         }
@@ -261,8 +311,8 @@ fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
         fun decide(approved: Boolean) {
             approval = null
             if (approved) {
-                appState.cleartextConsent.approve(pending)
-                submit()
+                appState.cleartextConsent.approve(checkNotNull(canonicalHttpOrigin(pending)))
+                submit(pending)
             } else {
                 appState.trace("http-declined")
             }
@@ -278,7 +328,7 @@ fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
         }
         OnboardingScaffold(
             title = "Use an unencrypted connection?",
-            subtitle = pending,
+            subtitle = canonicalHttpOrigin(pending),
         ) {
             Text(
                 "This server uses HTTP. Other people on the network could see your password and playback activity. " +
@@ -305,10 +355,20 @@ fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
 
     var nearby by remember { mutableStateOf(false) }
     if (nearby) {
-        NearbyServers(appState, { nearby = false }) { address ->
+        NearbyServers(appState, { nearby = false; appState.trace("nearby:closed") }) { address ->
             url = address
             error = null
             nearby = false
+            focused = 1
+        }
+        return
+    }
+    var advanced by remember { mutableStateOf(false) }
+    if (advanced && parsed != null) {
+        AddressOptions(parsed, "://" !in url, { advanced = false }) { address ->
+            url = address
+            error = null
+            advanced = false
             focused = 1
         }
         return
@@ -333,6 +393,7 @@ fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
             TvAction.Up, TvAction.Down -> focused = if (focused == 0) 1 else 0
             TvAction.Select -> activate(focused)
             TvAction.Back -> if (!appState.back()) focused = buttons.lastIndex
+            TvAction.Options -> if (parsed != null) advanced = true
             TvAction.Menu -> if (updates.enabled) menu = true
             else -> Unit
         }
@@ -361,7 +422,9 @@ fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
         }
         ButtonRow(buttons, focused, primaryIndex = 1, onActivate = ::activate)
         PromptText(
-            "{Move} Move  ·  {Select} Select  ·  {Back} Back" + if (updates.enabled) "  ·  {Menu} Updates" else "",
+            "{Move} Move  ·  {Select} Select  ·  {Back} Back" +
+                (if (parsed != null) "  ·  {Options} Protocol and port" else "") +
+                (if (updates.enabled) "  ·  {Menu} Updates" else ""),
             color = TvColors.TertiaryText,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.fillMaxWidth(),
