@@ -92,6 +92,7 @@ import org.siloserver.silo.linux.playback.absoluteUrl
 import org.siloserver.silo.linux.playback.lowerPartyQuality
 import org.siloserver.silo.linux.playback.nextEpisode
 import org.siloserver.silo.linux.playback.replan
+import org.siloserver.silo.linux.playback.serverEnd
 import org.siloserver.silo.linux.playback.startDesktopPlayback
 import org.siloserver.silo.linux.ui.BackdropCard
 import org.siloserver.silo.linux.ui.LoadingView
@@ -320,14 +321,33 @@ private fun PlayerAttempt(
         controlsTick++
     }
 
+    val playerRoute = remember { appState.route }
+    fun leavePlayback(message: String?) {
+        // A sample may finish after Back, a remount or an automatic episode change.
+        if (stopped || appState.route !== playerRoute) return
+        remote?.available = false
+        engine?.pause()
+        stopSession()
+        if (party != null) appState.parties.session.depart()
+        appState.back()
+        appState.playbackNotice = message
+    }
+
+    fun serverEnded(end: DesktopPlaybackResult.Ended) {
+        appState.trace("player-server-end:${end.code}")
+        leavePlayback(end.notice)
+    }
+
+    suspend fun report(session: DesktopPlaybackSession, seconds: Double, paused: Boolean) {
+        appState.playbackRepository.updateProgress(session.sessionId, seconds, paused).serverEnd()?.let(::serverEnded)
+    }
+
     fun sendSample() {
         val session = activeSession ?: return
         val seconds = positionMs / 1000.0
         val paused = !isPlaying
         saveBookPosition()
-        appState.scope.launch {
-            appState.playbackRepository.updateProgress(session.sessionId, seconds, paused)
-        }
+        appState.scope.launch { report(session, seconds, paused) }
     }
 
     fun togglePlayback() {
@@ -412,7 +432,9 @@ private fun PlayerAttempt(
         scope.launch {
             val result = session.replan(appState, positionMs / 1000.0, quality, tracks, failure, adjustment,
                 buffering.throughput(), roomOffer)
+            if (stopped) return@launch
             when (result) {
+                is DesktopPlaybackResult.Ended -> serverEnded(result)
                 is DesktopPlaybackResult.Ready -> {
                     buffering.adapting = adjustment != null
                     stopped = true // The replacement owns the session from here.
@@ -476,11 +498,11 @@ private fun PlayerAttempt(
         }
         appState.awaitPlaybackStop()
         val result = replacement?.let { DesktopPlaybackResult.Ready(it) } ?: startDesktopPlayback(appState, route)
-        if (result is DesktopPlaybackResult.Failed) {
-            fail(result.message)
-            return@LaunchedEffect
+        val session = when (result) {
+            is DesktopPlaybackResult.Ended -> return@LaunchedEffect serverEnded(result)
+            is DesktopPlaybackResult.Failed -> return@LaunchedEffect fail(result.message)
+            is DesktopPlaybackResult.Ready -> result.session
         }
-        val session = (result as DesktopPlaybackResult.Ready).session
         activeSession = session
         val relay = runCatching {
             StreamProxy(session.streamUrl, session.headers,
@@ -682,8 +704,8 @@ private fun PlayerAttempt(
         while (isActive && !stopped) {
             delay(5_000)
             if (!loading && !stopped && !changing && positionMs > 0 && party?.preparing != true) {
-                appState.playbackRepository.updateProgress(current.sessionId, positionMs / 1000.0, !isPlaying)
-                if (isPlaying) saveBookPosition()
+                report(current, positionMs / 1000.0, !isPlaying)
+                if (!stopped && isPlaying) saveBookPosition()
             }
         }
     }
@@ -1378,7 +1400,7 @@ private fun TransportButton(icon: MediaGlyph, description: String, primary: Bool
 }
 
 @Composable
-private fun HudChip(label: String) {
+internal fun HudChip(label: String) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))

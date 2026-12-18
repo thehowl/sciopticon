@@ -861,6 +861,7 @@ class SiloAppState(
         }
     }
 
+    var playbackNotice by mutableStateOf<String?>(null)
     private var playbackStop: Job? = null
 
     fun stopPlayback(sessionId: String, positionSeconds: Double?, bookProgress: Job? = null, summary: Job? = null) {

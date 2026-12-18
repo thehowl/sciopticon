@@ -57,6 +57,7 @@ import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.AuthScopeSnapshot
 import org.siloserver.silo.network.getOrNull
 import org.siloserver.silo.network.isSameHttpOrigin
+import org.siloserver.silo.playback.ADMIN_ENDED_PLAYBACK_NOTICE
 import org.siloserver.silo.playback.nextEpisodeAfter
 import org.siloserver.silo.playback.resolvePreferredAudioTrackOrdinal
 import org.siloserver.silo.playback.selectPlaybackVersion
@@ -92,6 +93,18 @@ data class DesktopPlaybackSession(
 sealed interface DesktopPlaybackResult {
     data class Ready(val session: DesktopPlaybackSession) : DesktopPlaybackResult
     data class Failed(val message: String) : DesktopPlaybackResult
+    data class Ended(val code: String, val notice: String) : DesktopPlaybackResult
+}
+
+// Only these 410s revoke the session. A transient progress failure can be retried.
+internal fun ApiResult<*>.serverEnd(): DesktopPlaybackResult.Ended? {
+    if (this !is ApiResult.Error || code != 410) return null
+    val notice = when (error) {
+        "playback_session_ended" -> ADMIN_ENDED_PLAYBACK_NOTICE
+        "playback_session_paused_timeout" -> "Playback stopped because it was paused for too long."
+        else -> return null
+    }
+    return DesktopPlaybackResult.Ended(error, notice)
 }
 
 private fun desktopCodecCapabilities(): ClientCodecCapabilities {
@@ -320,7 +333,7 @@ suspend fun startDesktopPlayback(
         allowAlternateVersions = if (route.fileId != null) false else null,
         watchPartyPreparation = route.party?.preparation,
         progressPersistence = if (audio != null) ProgressPersistenceV3.CLIENT else ProgressPersistenceV3.SERVER,
-        clientFeatures = playbackClientFeaturesV3(context, pausedTimeout = true),
+        clientFeatures = playbackClientFeaturesV3(context, pausedTimeout = audio == null),
         capabilities = caps,
         clientPlaybackContext = context,
     )
@@ -377,11 +390,11 @@ suspend fun startDesktopPlayback(
         attemptedKeys = emptyList(),
     )
     val started = session.resolvePlan(appState, validation, resolutionStart)
-    if (started is DesktopPlaybackResult.Failed) {
+    if (started !is DesktopPlaybackResult.Ready) {
         appState.stopPlayback(session.sessionId, null)
         return started
     }
-    if (started !is DesktopPlaybackResult.Ready || audio != null || route.party != null || picks?.subtitleIndex != null) return started
+    if (audio != null || route.party != null || picks?.subtitleIndex != null) return started
 
     // The server inventory includes external tracks the decoder cannot see until mounted.
     // Resolve only at launch: an explicit switch or later quality change must keep its choice.
@@ -418,7 +431,8 @@ suspend fun startDesktopPlayback(
     if (subtitle == tracks.subtitle) return started
     appState.trace("auto-subtitle:index=${subtitle?.index}")
     val changed = current.replan(appState, resolutionStart, tracks = tracks.copy(subtitle = subtitle))
-    return if (changed is DesktopPlaybackResult.Ready) changed else started
+    if (changed is DesktopPlaybackResult.Ended) appState.stopPlayback(session.sessionId, null)
+    return if (changed is DesktopPlaybackResult.Failed) started else changed
 }
 
 private fun PlaybackV3Validation.failure() = DesktopPlaybackResult.Failed(
@@ -517,7 +531,8 @@ suspend fun DesktopPlaybackSession.replan(
     val response = app.playbackRepository.replanPlaybackV3(sessionId, change)
     val decision = when (response) {
         is ApiResult.Success -> response.data
-        is ApiResult.Error -> return DesktopPlaybackResult.Failed(response.message.ifBlank { "The server refused this change." })
+        is ApiResult.Error -> return response.serverEnd()
+            ?: DesktopPlaybackResult.Failed(response.message.ifBlank { "The server refused this change." })
         is ApiResult.NetworkError -> return DesktopPlaybackResult.Failed("Couldn't reach the server to change playback.")
     }
     val validated = decision.validateForMedia3()

@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -15,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -30,6 +32,7 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.core.context.startKoin
 import org.siloserver.silo.di.sharedModules
@@ -54,6 +57,7 @@ import org.siloserver.silo.linux.platform.desktopPlatformModule
 import org.siloserver.silo.linux.screens.AccountsScreen
 import org.siloserver.silo.linux.screens.ForgetScreen
 import org.siloserver.silo.linux.screens.DetailScreen
+import org.siloserver.silo.linux.screens.HudChip
 import org.siloserver.silo.linux.screens.LibraryOptions
 import org.siloserver.silo.linux.screens.LoginScreen
 import org.siloserver.silo.linux.screens.ManageProfiles
@@ -257,6 +261,13 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
             is AppRoute.LibraryOptions -> LibraryOptions(appState, route)
             is AppRoute.Shelf -> key(route) { ShelfScreen(appState, route) }
             is AppRoute.Links -> ShelfLinks(appState, route)
+        }
+        appState.playbackNotice?.let { message ->
+            LaunchedEffect(message, appState.route) {
+                if (appState.route !is AppRoute.Player) delay(5_000)
+                appState.playbackNotice = null
+            }
+            Box(Modifier.align(Alignment.TopCenter).padding(32.dp)) { HudChip(message) }
         }
         // Keep the menu and its selection alive so a failed download can be retried.
         if (appState.updates.installing) {
