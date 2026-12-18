@@ -126,10 +126,14 @@ outside the scope of this receiver.
 
 ## Connecting and browsing
 
-For a TV, set `SILO_FULLSCREEN=1`. A bare domain uses HTTPS. Type
-`http://` explicitly for an HTTP server. At first connection, an HTTP server
-requires explicit approval for that host and port. Use HTTPS whenever
-possible. Sciopticon encrypts the saved server, profile and session tokens
+For a TV, set `SILO_FULLSCREEN=1`. **Find servers** checks the local network
+for Silo servers. Choose one to review its address, then select **Connect**
+only if you recognize it. If discovery is off or your server is on another
+network, enter its address. A bare domain uses HTTPS. Type `http://`
+explicitly for an HTTP server. At first connection, an HTTP server requires
+approval for that host and port. Use HTTPS whenever possible.
+
+Sciopticon encrypts the saved server, profile and session tokens
 in `state.enc`. On a new installation it tries the desktop keyring first.
 If Secret Service is unavailable, as can happen in Gaming Mode, Sciopticon
 saves a random key in `state.key` in the same data directory. Both files

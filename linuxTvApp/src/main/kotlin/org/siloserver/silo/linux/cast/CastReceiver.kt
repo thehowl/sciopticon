@@ -19,29 +19,13 @@ import org.siloserver.silo.cast.SiloCastHello
 import org.siloserver.silo.cast.SiloCastMessage as Message
 import org.siloserver.silo.cast.SiloCastPeerRole
 import org.siloserver.silo.cast.SiloCastProtocol
+import org.siloserver.silo.linux.platform.lanAddress
 import org.siloserver.silo.network.DesktopServerRegistry
-import java.net.Inet4Address
-import java.net.InetAddress
-import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.SocketException
 import java.net.SocketTimeoutException
-import java.nio.file.Files
-import java.nio.file.Path
 import javax.jmdns.JmDNS
 import javax.jmdns.ServiceInfo
-
-// Bind to the Deck's LAN interface, never the wildcard address, VPNs or
-// container bridges. A rig run must never advertise on the real network.
-private fun lanAddress(): InetAddress? {
-    if (System.getenv("SILO_RIG_TRACE") == "1") return InetAddress.getByName("127.0.0.1")
-    return NetworkInterface.networkInterfaces().use { interfaces ->
-        interfaces.filter { it.isUp && it.supportsMulticast() && Files.exists(Path.of("/sys/class/net", it.name, "device")) }
-            .flatMap { it.inetAddresses() }
-            .filter { it is Inet4Address && (it.isSiteLocalAddress || it.isLinkLocalAddress) }
-            .findFirst().orElse(null)
-    }
-}
 
 internal suspend fun listenForPhone(remote: VideoRemote, hello: SiloCastHello) = withContext(Dispatchers.IO) {
     val record = buildMap {

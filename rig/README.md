@@ -55,6 +55,9 @@ SILO_RIG_CLOSE_PLAYER=1 python3 rig/test_linux_tv.py
 # Requires a JDK 21+ on PATH or SILO_JDK and the local server on port 8091.
 python3 rig/test_device_login.py
 
+# Local DNS-SD, HTTP identity, connection consent. Requires a JDK as above.
+python3 rig/test_discovery.py
+
 # Optional: two accounts, Watch Party, subtitles and audiobooks on a separate
 # disposable Silo server with Redis. Requires Docker and FFmpeg.
 python3 rig/test_server_features.py
@@ -148,6 +151,11 @@ subsequent season). The suite accepts a fresh profile or a Continue Watching
 row above the movies. Playback changes
 the disposable profile's server-side history. The suite restores the initial
 watchlist, favorite and S01E06 watched choices on success. Manual app data is separate.
+
+The discovery suite advertises five services on loopback. It checks that
+duplicate deployments collapse into one result, mismatched and oversized
+identities and redirects are rejected, and anonymous probes carry no session
+or device headers. It also checks cancellation and approval before setup.
 
 The server features suite creates a loopback-only container from a locally
 available `ghcr.io/silo-server/silo-server:latest` image (`SILO_RIG_IMAGE`

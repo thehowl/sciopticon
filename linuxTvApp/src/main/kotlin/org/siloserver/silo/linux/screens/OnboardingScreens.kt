@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,6 +42,8 @@ import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
+import org.siloserver.silo.linux.platform.NearbyServer
+import org.siloserver.silo.linux.platform.ServerDiscovery
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.SciopticonLogo
 import org.siloserver.silo.linux.ui.TvOption
@@ -167,6 +170,32 @@ internal fun ButtonRow(
 }
 
 @Composable
+private fun NearbyServers(app: SiloAppState, close: () -> Unit, choose: (String) -> Unit) {
+    var attempt by remember { mutableStateOf(0) }
+    var found by remember(attempt) { mutableStateOf<List<NearbyServer>?>(null) }
+    LaunchedEffect(attempt) {
+        val rows = ServerDiscovery.find()
+        found = rows
+        app.trace("nearby:count=${rows.size}")
+    }
+    val hint = when {
+        found == null -> "Looking for Silo servers on this network…"
+        found.isNullOrEmpty() -> "No servers found. Check your Wi-Fi and server discovery settings, or enter an address manually."
+        else -> "Choose a server to review its address. Connect only to a server you recognize."
+    }
+    val actions = buildList {
+        found?.forEach { server ->
+            add(TvOption("${server.name}    ·    ${server.url.removePrefix("http://")}") { choose(server.url) })
+        }
+        if (found != null) add(TvOption("Search again") { attempt++ })
+        add(TvOption("Back", close))
+    }
+    key(attempt, found != null) {
+        TvOptionList("Nearby servers", actions, close, hint)
+    }
+}
+
+@Composable
 fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
     var approval by remember { mutableStateOf<String?>(null) }
     val existing = appState.serverRegistry.activeEntry.value?.url
@@ -274,14 +303,25 @@ fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
         return
     }
 
-    val buttons = listOf("Edit address", "Connect", "Exit Sciopticon")
+    var nearby by remember { mutableStateOf(false) }
+    if (nearby) {
+        NearbyServers(appState, { nearby = false }) { address ->
+            url = address
+            error = null
+            nearby = false
+            focused = 1
+        }
+        return
+    }
+    val buttons = listOf("Edit address", "Connect", "Find servers", "Exit")
     fun activate(index: Int) {
         if (loading) return
         focused = index
         when (index) {
             0 -> editing = true
             1 -> submit()
-            2 -> onExit()
+            2 -> nearby = true
+            3 -> onExit()
         }
     }
 
@@ -301,7 +341,7 @@ fun ServerSetupScreen(appState: SiloAppState, onExit: () -> Unit) {
     OnboardingScaffold(
         title = "Connect to Silo",
         subtitle = if (appState.preferences.persistent) {
-            "Point this TV at your Silo server to get started."
+            "Enter your server address or find a server on this network."
         } else {
             "Can’t open saved data. Check your keyring or file permissions and reopen Sciopticon.\n" +
                 "New sign-ins will last only until you exit."
