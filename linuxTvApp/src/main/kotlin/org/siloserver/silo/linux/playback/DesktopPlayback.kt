@@ -12,6 +12,10 @@ import org.siloserver.silo.model.catalog.initialSeasonForDisplay
 import org.siloserver.silo.model.playback.AudioPassthroughCapabilities
 import org.siloserver.silo.model.playback.CAPABILITY_EVIDENCE_DECLARED
 import org.siloserver.silo.model.playback.ClientCodecCapabilities
+import org.siloserver.silo.model.playback.AutoSubtitleCandidate
+import org.siloserver.silo.model.playback.AutoSubtitleContext
+import org.siloserver.silo.model.playback.AutoSubtitleResolution
+import org.siloserver.silo.model.playback.AutoSubtitleSource
 import org.siloserver.silo.model.playback.ClientPlaybackContext
 import org.siloserver.silo.model.playback.DELIVERY_CLASS_HLS
 import org.siloserver.silo.model.playback.DELIVERY_CLASS_ORIGINAL_HTTP
@@ -31,11 +35,16 @@ import org.siloserver.silo.model.navigation.MediaMode
 import org.siloserver.silo.model.navigation.tvMediaModeForLibraryType
 import org.siloserver.silo.model.playback.QUALITY_CHANGE_V3_OPERATION
 import org.siloserver.silo.model.playback.QUALITY_ORIGINAL_V3
+import org.siloserver.silo.model.playback.PlaybackTrackIdentityV3
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
 import org.siloserver.silo.model.playback.TRACK_CHANGE_V3_OPERATION
 import org.siloserver.silo.model.playback.PlaybackV3Validation
 import org.siloserver.silo.model.playback.ProgressPersistenceV3
 import org.siloserver.silo.model.playback.SubtitleFidelityPreference
+import org.siloserver.silo.model.playback.autoSubtitleLanguageKey
+import org.siloserver.silo.model.playback.isUnplayableSubtitle
+import org.siloserver.silo.model.playback.resolveAutoSubtitle
+import org.siloserver.silo.model.settings.SettingKeys
 import org.siloserver.silo.model.playback.playbackClientFeaturesV3
 import org.siloserver.silo.model.playback.validateForMedia3
 import org.siloserver.silo.network.ApiResult
@@ -246,12 +255,20 @@ suspend fun startDesktopPlayback(
         )
     val caps = desktopCodecCapabilities()
     val context = desktopPlaybackContext(caps)
+    val settings = appState.viewing
+    val audioTracks = version.audioTracks.orEmpty()
+    val language = autoSubtitleLanguageKey(settings.value(SettingKeys.PLAYBACK_AUDIO_LANGUAGE) ?: profile.language)
+    val audioIndex = if (audio != null || route.party != null || audioTracks.size < 2) null else
+        version.effectiveAudioTrackIndex?.takeIf { it in audioTracks.indices }
+            ?: audioTracks.indexOfFirst { language != null && autoSubtitleLanguageKey(it.language) == language }.takeIf { it >= 0 }
     val request = PlaybackStartRequestV3(
         fileId = version.fileId,
         profileId = profile.id,
         playbackAttemptId = UUID.randomUUID().toString(),
         qualityPreference = if (audio != null) QUALITY_ORIGINAL_V3 else "auto",
         subtitleFidelityPreference = SubtitleFidelityPreference.PRESERVE,
+        audioTrackId = audioIndex?.let { "file:${version.fileId}:audio:$it" },
+        audioTrackIndex = audioIndex,
         startPosition = resolutionStart,
         allowAlternateVersions = if (route.fileId != null) false else null,
         watchPartyPreparation = route.party?.preparation,
@@ -302,8 +319,48 @@ suspend fun startDesktopPlayback(
         attemptedKeys = emptyList(),
     )
     val started = session.resolvePlan(appState, validation, resolutionStart)
-    if (started is DesktopPlaybackResult.Failed) appState.stopPlayback(session.sessionId, null)
-    return started
+    if (started is DesktopPlaybackResult.Failed) {
+        appState.stopPlayback(session.sessionId, null)
+        return started
+    }
+    if (started !is DesktopPlaybackResult.Ready || audio != null || route.party != null) return started
+
+    // The server inventory includes external tracks the decoder cannot see until mounted.
+    // Resolve only at launch: an explicit switch or later quality change must keep its choice.
+    val current = started.session
+    val tracks = current.plan.selectedTracks
+    val inventory = current.plan.subtitle.inventory
+    val candidates = inventory.map { row ->
+        AutoSubtitleCandidate(
+            selectionIndex = row.combinedIndex, language = row.language, codec = row.codec, label = row.label,
+            forced = row.forced, hearingImpaired = row.hearingImpaired, unplayable = row.isUnplayableSubtitle(),
+            needsBurnIn = row.delivery == "burn_in_only",
+            source = when (row.source) {
+                "embedded" -> AutoSubtitleSource.EMBEDDED
+                "downloaded" -> AutoSubtitleSource.DOWNLOADED
+                else -> AutoSubtitleSource.EXTERNAL
+            },
+        )
+    }
+    val choice = resolveAutoSubtitle(candidates, AutoSubtitleContext(
+        preferredLanguage = (watchDetail.effectiveSubtitleLanguage ?: settings.value(SettingKeys.PLAYBACK_SUBTITLE_LANGUAGE)
+            ?: profile.subtitleLanguage)?.takeIf { it.isNotBlank() },
+        mode = watchDetail.effectiveSubtitleMode ?: settings.value(SettingKeys.PLAYBACK_SUBTITLE_MODE) ?: profile.subtitleMode,
+        showForced = watchDetail.effectiveShowForcedSubtitles ?: settings.value(SettingKeys.PLAYBACK_SHOW_FORCED_SUBTITLES)
+            ?.toBooleanStrictOrNull() ?: profile.showForcedSubtitles ?: true,
+        audioLanguage = audioTracks.getOrNull(tracks.audio?.index ?: audioIndex ?: 0)?.language,
+        trackSignature = watchDetail.effectiveSubtitleTrackSignature,
+    ))
+    val subtitle = when (choice) {
+        AutoSubtitleResolution.NoChange -> return started
+        AutoSubtitleResolution.Disable -> null
+        is AutoSubtitleResolution.Select -> inventory.first { it.combinedIndex == choice.candidate.selectionIndex }
+            .let { PlaybackTrackIdentityV3(it.trackId, it.combinedIndex) }
+    }
+    if (subtitle == tracks.subtitle) return started
+    appState.trace("auto-subtitle:index=${subtitle?.index}")
+    val changed = current.replan(appState, resolutionStart, tracks = tracks.copy(subtitle = subtitle))
+    return if (changed is DesktopPlaybackResult.Ready) changed else started
 }
 
 private fun PlaybackV3Validation.failure() = DesktopPlaybackResult.Failed(

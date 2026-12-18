@@ -7,8 +7,12 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 import org.siloserver.silo.domain.player.IntroSkipMode
 import org.siloserver.silo.model.playback.DefaultResumeRewindSeconds
 import org.siloserver.silo.model.settings.EffectiveSettingValue
@@ -16,6 +20,7 @@ import org.siloserver.silo.model.settings.EpisodeSpoilerPrefs
 import org.siloserver.silo.model.settings.EpisodeSpoilers
 import org.siloserver.silo.model.settings.PlaybackSettingsKeys as Keys
 import org.siloserver.silo.model.settings.SettingKeys
+import org.siloserver.silo.model.settings.SubtitleAppearance
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.repository.SettingsRepository
 
@@ -23,21 +28,31 @@ internal val LocalSpoilers = compositionLocalOf { EpisodeSpoilerPrefs.NONE }
 
 /** The server resolves profile/device precedence. Keep a separate local rewind time per viewer. */
 internal class ViewingSettings(private val app: SiloAppState, private val repo: SettingsRepository) {
-    private val keys = listOf(Keys.IntroSkipMode, Keys.AutoSkipCredits, Keys.AutoPlayNext, Keys.NextUpPromptSeconds) +
-        EpisodeSpoilers.KEYS
+    private val keys = listOf(
+        Keys.IntroSkipMode, Keys.AutoSkipCredits, Keys.AutoPlayNext, Keys.NextUpPromptSeconds,
+        Keys.AudioLanguage, SettingKeys.PLAYBACK_SUBTITLE_LANGUAGE, SettingKeys.PLAYBACK_SUBTITLE_MODE,
+        SettingKeys.PLAYBACK_SHOW_FORCED_SUBTITLES, Keys.SubtitleAppearance,
+    ) + EpisodeSpoilers.KEYS
     private var values by mutableStateOf(emptyMap<String, EffectiveSettingValue>())
     private var operation: Job? = null
     private var rewindKey = ""
+    private var limitKey = ""
     private var autoplayKey = ""
     private var localAutoplay by mutableStateOf(false)
     var rewind by mutableStateOf(DefaultResumeRewindSeconds.toInt())
+        private set
+    var autoplayLimit by mutableStateOf(3)
         private set
     var error by mutableStateOf<String?>(null)
         private set
     var busy by mutableStateOf(false)
         private set
 
-    private fun value(key: String) = (values[key]?.value as? JsonPrimitive)?.contentOrNull
+    fun value(key: String) = (values[key]?.value as? JsonPrimitive)?.contentOrNull
+    fun suggestions(key: String) = values[key]?.suggestedValues.orEmpty()
+    val supportsOpacity get() = (values[Keys.SubtitleAppearance]?.value as? JsonObject)
+        ?.containsKey(SubtitleAppearance.TEXT_OPACITY_FIELD) == true
+    val appearance get() = SubtitleAppearance.decode(values[Keys.SubtitleAppearance]?.value?.toString())
     fun supports(key: String) = key in values
     val intro get() = IntroSkipMode.fromWire(value(Keys.IntroSkipMode)) ?: IntroSkipMode.Default
     val skipCredits get() = value(Keys.AutoSkipCredits).toBoolean()
@@ -66,6 +81,8 @@ internal class ViewingSettings(private val app: SiloAppState, private val repo: 
         val profile = app.activeProfile ?: return
         rewindKey = "rewind:${entry.id}:${entry.accountId}:${profile.id}"
         rewind = app.preferences.getInt(rewindKey, DefaultResumeRewindSeconds.toInt()).coerceIn(0, 30)
+        limitKey = "autoplay-limit:${entry.id}:${entry.accountId}:${profile.id}"
+        autoplayLimit = app.preferences.getInt(limitKey, 3)
         autoplayKey = "autoplay:${entry.id}:${profile.id}"
         localAutoplay = app.preferences.getBoolean(autoplayKey)
         refresh()
@@ -80,6 +97,12 @@ internal class ViewingSettings(private val app: SiloAppState, private val repo: 
         }
     }
 
+    fun saveLimit(count: Int) {
+        autoplayLimit = count
+        app.preferences.edit().putInt(limitKey, count).apply()
+        app.trace("autoplay-limit:$count")
+    }
+
     fun saveRewind(seconds: Int) {
         rewind = seconds
         app.preferences.edit().putInt(rewindKey, seconds).apply()
@@ -87,9 +110,14 @@ internal class ViewingSettings(private val app: SiloAppState, private val repo: 
     }
 
     fun refresh() = resolve(null, null)
-    fun save(key: String, value: JsonPrimitive?) = resolve(key, value)
+    fun save(key: String, value: JsonElement?) = resolve(key, value)
 
-    private fun resolve(key: String?, value: JsonPrimitive?) {
+    fun saveAppearance(style: SubtitleAppearance) {
+        val wire = Json.parseToJsonElement(style.toJsonString()).jsonObject
+        save(Keys.SubtitleAppearance, if (supportsOpacity) wire else JsonObject(wire - SubtitleAppearance.TEXT_OPACITY_FIELD))
+    }
+
+    private fun resolve(key: String?, value: JsonElement?) {
         if (busy) return
         busy = true
         error = null

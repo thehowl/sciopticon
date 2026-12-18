@@ -21,6 +21,7 @@ private fun IntroSkipMode.label() = when (this) {
 }
 
 private fun seconds(value: Int, zero: String) = if (value == 0) zero else "$value seconds"
+private fun limit(value: Int) = if (value == 0) "Never" else "After $value autoplay starts"
 
 @Composable
 internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
@@ -28,6 +29,12 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
     var picker by remember { mutableStateOf<String?>(null) }
     val key = picker
     LaunchedEffect(Unit) { app.trace("viewing-options") }
+    if (key == Keys.PassOutThreshold) {
+        TvOptionList("Ask if I’m still watching", listOf(0, 2, 3, 4, 5).map { count ->
+            TvOption(limit(count)) { settings.saveLimit(count); picker = null }
+        }, { picker = null }, "Any playback control resets the count on this device.")
+        return
+    }
     if (key != null) {
         val rewind = key == Keys.ResumeRewindSeconds
         val title = when (key) {
@@ -74,6 +81,7 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         }
         toggle(SettingKeys.CATALOG_HIDE_UNWATCHED_EPISODE_IMAGES, "Hide unwatched episode images", settings.spoilers.hideImages)
         toggle(SettingKeys.CATALOG_HIDE_UNWATCHED_EPISODE_OVERVIEWS, "Hide unwatched descriptions", settings.spoilers.hideOverviews)
+        add(TvOption("Still watching?    ·    ${limit(settings.autoplayLimit)}") { picker = Keys.PassOutThreshold })
         if (settings.overridden(Keys.AutoPlayNext)) add(TvOption("Use profile autoplay") { settings.save(Keys.AutoPlayNext, null) })
         if (settings.overridden(Keys.AutoSkipCredits)) add(TvOption("Use profile credits setting") { settings.save(Keys.AutoSkipCredits, null) })
         add(TvOption("Refresh from server", settings::refresh))

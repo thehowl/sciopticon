@@ -2,6 +2,7 @@ package org.siloserver.silo.linux.playback
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.jetbrains.skia.Bitmap
+import org.siloserver.silo.model.settings.SubtitleAppearance
 import uk.co.caprica.vlcj.factory.MediaPlayerFactory
 import uk.co.caprica.vlcj.player.base.MediaPlayer
 import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
@@ -46,7 +47,7 @@ data class VideoTrackChoice(val id: Int, val label: String)
  * TV playback chrome overlay the full-screen video and auto-hide without
  * fighting heavyweight Swing/AWT interop windows.
  */
-class DesktopVideoEngine(private val hasRetainedFrame: Boolean) : VideoEngine {
+class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleAppearance) : VideoEngine {
     override val name = "vlc"
     private var audioOnly = false
     private var needPosterFrame = false
@@ -70,6 +71,7 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean) : VideoEngine {
 
     private val args: List<String> = buildList {
         add("--no-video-title-show")
+        addAll(style.vlcOptions())
         add("--quiet")
         if (System.getenv("SILO_MUTE_AUDIO") == "1") add("--aout=dummy")
         if (System.getenv("SILO_SOFTWARE_DECODE") != "0") add("--avcodec-hw=none")

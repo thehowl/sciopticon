@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.putJsonArray
 import uk.co.caprica.vlcj.player.base.State
 import org.siloserver.silo.linux.platform.packageRoot
+import org.siloserver.silo.model.settings.SubtitleAppearance
 import java.awt.Window
 import java.io.IOException
 import java.net.StandardProtocolFamily
@@ -83,7 +84,7 @@ fun nativePlaybackAvailable(): Boolean = runCatching {
  * libmpv and AWT both replace the process-wide X11 error handler. The IPC
  * socket is private and the only media URL mpv receives is the local relay.
  */
-class MpvVideoEngine(window: Window) : VideoEngine {
+class MpvVideoEngine(window: Window, private val style: SubtitleAppearance) : VideoEngine {
     override val name = "mpv"
     private val windowId = Native.getWindowID(window)
     private val dir = Files.createTempDirectory("silo-video-")
@@ -126,6 +127,7 @@ class MpvVideoEngine(window: Window) : VideoEngine {
             builder.command().add("--vo=x11")
         }
         if (startPaused) builder.command().add("--pause")
+        if (!audioOnly) builder.command().addAll(style.mpvOptions())
         if (mute) builder.command().add("--ao=null")
         builder.environment().remove("WAYLAND_DISPLAY")
         builder.environment()["XDG_SESSION_TYPE"] = "x11"

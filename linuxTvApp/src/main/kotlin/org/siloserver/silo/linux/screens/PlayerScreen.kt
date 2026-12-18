@@ -166,9 +166,10 @@ private fun PlayerAttempt(
     restart: (AppRoute.Player, Boolean) -> Unit,
 ) {
     val engine = remember {
-        val native = playerWindow?.let { runCatching { MpvVideoEngine(it) }.getOrNull() }
+        val style = appState.viewing.appearance
+        val native = playerWindow?.let { runCatching { MpvVideoEngine(it, style) }.getOrNull() }
         native ?: runCatching {
-            DesktopVideoEngine(hasRetainedFrame = replacement != null && frame.width > 0)
+            DesktopVideoEngine(hasRetainedFrame = replacement != null && frame.width > 0, style = style)
         }.getOrNull()
     }
     var activeSession by remember { mutableStateOf(replacement) }
@@ -185,6 +186,7 @@ private fun PlayerAttempt(
     var isPlaying by remember { mutableStateOf(false) }
     var ended by remember { mutableStateOf(false) }
     val shuffle = route.shuffle
+    var automaticStarts by remember { mutableStateOf(route.automaticStarts) }
     var shuffling by remember { mutableStateOf(false) }
     var next by remember { mutableStateOf<Upcoming?>(null) }
     var showNext by remember { mutableStateOf(false) }
@@ -603,6 +605,7 @@ private fun PlayerAttempt(
 
     RegisterTimedTvInput(onRelease = ::finishSeek) { action, heldMs ->
         if (heldMs != 0L) return@RegisterTimedTvInput
+        automaticStarts = 0
         gesture?.let { finishSeek(it.action, true) }
         when {
             action == TvAction.Back -> {
@@ -645,7 +648,7 @@ private fun PlayerAttempt(
     }
 
     val session = activeSession
-    fun updateShuffle(advance: Boolean) {
+    fun updateShuffle(advance: Boolean, starts: Int = 0) {
         if (shuffle == null || session == null || shuffling) return
         shuffling = true
         scope.launch {
@@ -660,7 +663,7 @@ private fun PlayerAttempt(
                     val pick = result.data.current
                     appState.trace("shuffle-advanced")
                     appState.replace(AppRoute.Player(pick.contentId, route.libraryId, startPosition = 0.0,
-                        titleHint = pick.title, shuffle = shuffle))
+                        titleHint = pick.title, shuffle = shuffle, automaticStarts = starts))
                 }
                 else -> {
                     next = shuffle.upcoming(session.contentId)
@@ -669,10 +672,12 @@ private fun PlayerAttempt(
             }
         }
     }
-    fun playNext() {
+    fun playNext(automatic: Boolean) {
         val pick = next ?: return
-        if (shuffle != null) updateShuffle(true)
-        else appState.replace(AppRoute.Player(pick.contentId, route.libraryId, startPosition = 0.0, titleHint = session?.title))
+        val starts = if (automatic) automaticStarts + 1 else 0
+        if (shuffle != null) updateShuffle(true, starts)
+        else appState.replace(AppRoute.Player(pick.contentId, route.libraryId, startPosition = 0.0,
+            titleHint = session?.title, automaticStarts = starts))
     }
     fun setDelay(delta: Long) {
         if (session == null || engine == null) return
@@ -691,8 +696,9 @@ private fun PlayerAttempt(
                 remote, engine, VideoChoices(session, engine),
                 isPlaying = { isPlaying }, busy = { options || stopped || shuffling || gesture != null }, changing = { changing },
                 positionMs = { positionMs }, durationMs = { durationMs }, delayMs = { subtitleDelayMs },
-                nextTitle = { next?.title }, toggle = ::togglePlayback,
-                seek = { seekBy(it - positionMs) }, stop = ::back, playNext = ::playNext, delay = ::setDelay,
+                nextTitle = { next?.title }, toggle = { automaticStarts = 0; togglePlayback() },
+                seek = { automaticStarts = 0; seekBy(it - positionMs) }, stop = ::back,
+                playNext = { playNext(false) }, delay = ::setDelay,
                 replan = { quality, tracks -> replacePlan(session, quality, tracks) },
             )
             onDispose { remote.player = null }
@@ -754,6 +760,7 @@ private fun PlayerAttempt(
                     autoplay = autoplay,
                     next = next,
                     onNext = ::playNext,
+                    gated = viewing.autoplayLimit > 0 && automaticStarts >= viewing.autoplayLimit,
                     shuffle = shuffle?.scopeLabel?.text { season -> "Season ${season ?: ""}" },
                     shuffling = shuffling,
                     onPick = { updateShuffle(false) },
@@ -771,6 +778,7 @@ private fun PlayerAttempt(
             } else if (controlsVisible) {
                 PlayerHud(session, globalMs, audio?.durationMs ?: durationMs, isPlaying, next != null, ::togglePlayback, ::seekBy)
             }
+            SeekPreview(appState, session, gesture?.preview, Modifier.align(Alignment.BottomCenter).padding(bottom = 174.dp))
             if (marker != null && gesture == null && !ended && !changing && !showNext && !options) {
                 // Leave room for the timeline and transport controls when they're visible.
                 val bottom = if (controlsVisible) 160.dp else 48.dp
@@ -825,7 +833,8 @@ private fun PlaybackChoices(
     ended: Boolean,
     autoplay: Boolean,
     next: Upcoming?,
-    onNext: () -> Unit,
+    onNext: (Boolean) -> Unit,
+    gated: Boolean,
     shuffle: String?,
     shuffling: Boolean,
     onPick: () -> Unit,
@@ -834,11 +843,11 @@ private fun PlaybackChoices(
     onDismiss: () -> Unit,
 ) {
     var index by remember(ended, next != null) { mutableStateOf(0) }
-    var countdown by remember(ended) { mutableStateOf(if (ended && autoplay && next != null) 5 else 0) }
+    var countdown by remember(ended) { mutableStateOf(if (ended && autoplay && next != null && !gated) 5 else 0) }
     LaunchedEffect(ended, next, autoplay) {
         while (countdown > 0) {
             delay(1000)
-            if (countdown > 0 && --countdown == 0 && next != null) onNext()
+            if (countdown > 0 && --countdown == 0 && next != null) onNext(true)
         }
     }
     val first = when {
@@ -856,7 +865,7 @@ private fun PlaybackChoices(
         if (shuffling) return
         countdown = 0
         when {
-            i == 0 && next != null -> onNext()
+            i == 0 && next != null -> onNext(false)
             i == 2 && canShuffle -> onPick()
             i == 3 && canShuffle -> onStop()
             ended && (i == 0 || next != null) -> onReplay()
@@ -883,6 +892,7 @@ private fun PlaybackChoices(
             Text(
                 when {
                     shuffling -> "Updating shuffle…"
+                    gated && autoplay && next != null -> "Still watching?"
                     shuffle != null -> "Shuffling   /   $shuffle"
                     next != null -> "Up next   /   ${session.title}"
                     else -> "Finished"

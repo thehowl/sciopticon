@@ -240,6 +240,20 @@ resumes seven seconds earlier by default once you’ve watched at least
 30 seconds. Hide images and descriptions for unstarted episodes across
 the profile on compatible servers.
 
+After three automatic starts, **Still watching?** waits for you to start
+the next title. Using the playback controls resets the count. Choose a
+different limit or turn the prompt off in **Playback and spoilers**.
+
+**Settings → Audio and subtitles** sets the preferred languages, when to
+show subtitles and how text subtitles look. Changes apply when playback
+starts. A preference saved for a specific series or library takes priority.
+Subtitle position requires mpv. Image subtitles, burned-in captions and
+tracks with their own styling may keep their original appearance.
+
+Hold a seek control to see a thumbnail above the timeline when Silo has
+generated previews for that file. If a thumbnail is missing, the time
+continues to update. Release to jump.
+
 ## Build
 
 Sciopticon uses Compose Multiplatform Desktop and the shared Kotlin domain and network code from [Silo Android](https://github.com/Silo-Server/silo-android/tree/6e1a13ceb). Use a full JDK 21, a C compiler, libc development headers, curl and unzip on x86-64 Linux. Gradle verifies dependency checksums in `gradle/verification-metadata.xml`. The first app build runs `scripts/build-controller-images.sh` to fetch and verify pinned ControllerImage and SDL3 inputs. Subsequent builds can reuse the verified Gradle cache offline.

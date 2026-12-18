@@ -204,6 +204,15 @@ Added desktop platform actuals/sources:
     automatic skips. The player reads device overrides and profile settings
     through the shared settings repository. Spoiler protection uses the
     shared episode watch-state and artwork provenance rules.
+  - Autoplay stops for confirmation after the configured number of
+    consecutive automatic starts. The limit defaults to three, per viewer.
+  - Audio and subtitle preferences use the effective settings for the
+    selected profile and device. The shared automatic subtitle resolver
+    considers the server's full inventory, including external subtitles.
+    mpv and VLC style text tracks at startup; only mpv applies position.
+  - Held seeks use the shared trickplay cache and signed thumbnail sheets.
+    Sheet requests carry no account credentials. Missing previews leave
+    the timeline usable, including after a change of playback file.
   - Both backends can shift subtitle timing locally. The solo player uses
     the shared subtitle repository for provider search, downloads to the
     server, synchronization, AI jobs and cancellation. The language picker

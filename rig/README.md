@@ -64,6 +64,7 @@ python3 rig/test_server_features.py
 python3 rig/test_accounts.py  # invitations and temporary passwords
 python3 rig/test_titles.py    # watched status, grouped encodes, collections, shuffle
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
+python3 rig/test_subtitle_style.py  # saved preferences and rendered subtitle color
 
 # Optional: SDL3 physical and Steam virtual gamepad icons, hotplug, overlay focus and mixed entry (python3-evdev, libXtst, xprop).
 # Starts its own Xvfb to keep the simulated keypresses private.

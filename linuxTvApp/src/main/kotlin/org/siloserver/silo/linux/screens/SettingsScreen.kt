@@ -21,6 +21,11 @@ import org.siloserver.silo.model.server.buildAccountGroups
 @Composable
 fun SettingsScreen(appState: SiloAppState) {
     var viewing by remember { mutableStateOf(false) }
+    var languages by remember { mutableStateOf(false) }
+    if (languages) {
+        LanguageOptions(appState) { languages = false }
+        return
+    }
     if (viewing) {
         ViewingOptions(appState) { viewing = false }
         return
@@ -38,6 +43,7 @@ fun SettingsScreen(appState: SiloAppState) {
         TvOption("Experimental") { appState.navigate(AppRoute.Experimental) },
         TvOption("Accounts and servers") { appState.navigate(AppRoute.Accounts) },
         TvOption("Playback and spoilers") { viewing = true },
+        TvOption("Audio and subtitles") { languages = true },
         TvOption("Sign out") { appState.signOut() },
         TvOption("Back") { appState.back() },
     )

@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Check the Silo device preferences and the text the player actually draws."""
+import os
+import tempfile
+from pathlib import Path
+
+import test_linux_tv as rig
+from test_accounts import connect, fill
+from test_device_login import actions
+from test_linux_tv import drive, read_log, wait_log, wait_screen
+from test_server_features import server
+from test_titles import media, setup
+
+
+def exercise(root, base, password):
+    connect(base, root / "app")
+    fill("owner", password)
+    actions("Select")
+    wait_log("authenticated")
+    wait_screen(.65)
+    actions("Select")
+    wait_log("home-loaded:")
+    wait_log("viewing-settings:")
+    wait_screen(.55)
+    drive.tap("START", .4)
+    actions("Down Select")
+    wait_log("navigate:Settings")
+    actions("Down " * 7 + "Select")
+    wait_log("language-options")
+    rig.shot("languages")
+
+    def change(sequence):
+        mark = len(read_log())
+        actions(sequence)
+        wait_log("viewing-settings:", 5, after=mark)
+
+    change("Down Down Select Down Select")
+    actions("Down " * 4 + "Select")
+    rig.shot("appearance")
+    change("Select Down Down Down Select")
+    change("Down Down Select Down Select")
+    rig.shot("appearance-yellow")
+    rig.stop_app()
+    rig.start_app(None)
+    wait_log("home-loaded:")
+    wait_log("viewing-settings:")
+    wait_screen(.55)
+    drive.tap("RB", .5)
+    wait_log("library-loaded:Movies:")
+    drive.tap("X", .5)
+    log = wait_log("player-started:", 20)
+    assert ":subtitles=1:" in log
+    wait_log("video-state:PLAYING")
+    wait_log("hud-hidden", 10)
+    wait_screen(.55)
+    frame = rig.shot("styled-subtitle")
+    # Pure yellow in the centre of the lower black bar comes from the SRT.
+    yellow = rig.run(["convert", str(frame), "-gravity", "South", "-crop", "30%x25%+0+0",
+                      "-fx", "r>.65&&g>.65&&b<.3?1:0", "-format", "%[fx:mean]", "info:"])
+    assert float(yellow.stdout) > .001, "Yellow subtitle not visible"
+    assert "subtitle-mount-failed" not in read_log()
+    print("PASS automatic external subtitles, saved size and yellow text after restart")
+    if os.environ.get("SILO_RIG_REMOTE") == "1":
+        change_subtitles()
+
+
+def change_subtitles():
+    """Use one approved connection to unmount and remount a sidecar."""
+    import re
+    from remote import phone
+    mark = len(read_log())
+    drive.tap("START", .4)
+    wait_log("playback-menu:Playback:", after=mark)
+    actions("Down Down Down Select")
+    port = int(re.findall(r"remote:listening:(\d+)", wait_log("remote:listening:", 15, after=mark))[-1])
+    actions("Back")
+    with phone(port) as (send, receive, hello):
+        send("hello", **hello)
+        wait_log("remote:request", after=mark)
+        wait_screen(.35)
+        actions("Right Select")
+        state = receive()
+        track = state["selectedSubtitleTrackId"]
+        assert track is not None
+        send("control", name="pause")
+        receive(matches=lambda s: not s["isPlaying"])
+        for target in (None, track):
+            mark = len(read_log())
+            send("control", name="select_subtitle_track", trackId=target)
+            wait_log("player-started:", 15, after=mark)
+            updated = receive(matches=lambda s: s.get("selectedSubtitleTrackId") == target and not s["isLoading"])
+            assert updated["sessionId"] == state["sessionId"] and not updated["isPlaying"]
+        send("control", name="stop")
+        wait_log("remote:stopped", after=mark)
+    print("PASS approved phone and paused session survive subtitle removal and selection")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Run with Python assertions enabled")
+    rig.STATE.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=rig.STATE) as folder:
+        root = Path(folder).resolve()
+        os.environ["DBUS_SESSION_BUS_ADDRESS"] = rig.NO_BUS
+        media(root / "media")
+        for movie in (root / "media/movies").rglob("*.mp4"):
+            movie.with_suffix(".en.srt").write_text("1\n00:00:00,000 --> 00:01:17,000\nHello Silo\n")
+        with server(root / "media") as base:
+            try:
+                exercise(root, base, setup(base)[0])
+            finally:
+                rig.stop_app()
