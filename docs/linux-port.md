@@ -490,6 +490,19 @@ Text goes directly to the focused test window. The main suite connects to
 a local Silo on `127.0.0.1:8091`. Tests that change server settings, media
 or accounts start a disposable Silo instead.
 
+### Packaged checks for 0.3.6
+
+The clean Linux build passed 2,682 shared tests and seven installer checks.
+On the muted controller rig, both mpv and VLC passed 33 disposable server
+checks, including undoing audiobook completion, captions after a paused
+track change and seeking across a two-hour film in 8.43 seconds.
+
+At 1280×720 and 1280×800, the series screen kept the title and episode
+description visible with cast present. Checks covered spoiler protection,
+missing episodes, watched status and navigation in a 22-season series.
+On white artwork, the contrast between the played and remaining portions
+of the progress bar increased from 1.00:1 to 4.05:1.
+
 ### Packaged checks for 0.3.5
 
 The local checks used clean Git archives, JDK 21, the bundled player and

@@ -460,7 +460,11 @@ using that file.
 Select an episode in **Continue Watching** to open the full series with
 that episode selected. The play shortcut on Home starts it directly.
 Browse past the first or last episode to move between seasons, or use
-the season row to jump directly to a different season.
+the season row to jump directly to a different season. Moving along the
+episode row shows the focused episode’s description, subject to your
+spoiler settings. Move back up to see the series description. The season
+row shows numbered seasons and Specials, even when the catalog repeats
+the same name.
 On compatible servers, the season also shows missing and upcoming
 episodes with their air dates. Select a group of missing episodes to
 expand or collapse it. Open an individual missing episode to see if you
