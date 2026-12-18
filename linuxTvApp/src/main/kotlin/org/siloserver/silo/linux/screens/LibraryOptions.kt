@@ -34,17 +34,22 @@ import org.siloserver.silo.network.ApiResult
 @Composable
 internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     val library = route.library
-    var filter by remember { mutableStateOf(app.libraryFilter(library.id)) }
+    var filter by remember { mutableStateOf(app.libraryFilter(route.filterId)) }
     var facets by remember { mutableStateOf(CatalogFiltersResponse()) }
     var sections by remember { mutableStateOf(emptyList<ResolvedSection>()) }
     var collections by remember { mutableStateOf(emptyList<LibraryCollection>()) }
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf(0) }
-    LaunchedEffect(library.id, retry) {
+    LaunchedEffect(route, retry) {
         error = null
-        val owner = app.sectionRepository.captureLibrarySectionAuthority() ?: return@LaunchedEffect
-        val filters = app.catalogRepository.getFilters(library.id, includeTechnical = app.selectedTab != ShellTab.Audio)
+        val filters = app.catalogRepository.getFilters(library?.id, includeTechnical = app.selectedTab != ShellTab.Audio,
+            source = route.source)
         if (filters is ApiResult.Success) facets = filters.data else error = filters.displayError()
+        if (library == null) {
+            app.trace("personal-filters:${route.source}:ok=${error == null}")
+            return@LaunchedEffect
+        }
+        val owner = app.sectionRepository.captureLibrarySectionAuthority() ?: return@LaunchedEffect
         val rows = app.sectionRepository.getLibrarySections(library.id, owner)
         if (rows is ApiResult.Success) {
             sections = rows.data.sections.filter { !it.isCollectionRow && it.hasCards }
@@ -60,8 +65,8 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         return
     }
     val shuffle = rememberShuffle(app)
-    val canShuffle = isShuffleLibraryType(library.type) && shuffle.supports(ShuffleScopeKind.LIBRARY)
-    val bookIndexes = if (isAudiobookLikeLibraryType(library.type))
+    val canShuffle = library != null && isShuffleLibraryType(library.type) && shuffle.supports(ShuffleScopeKind.LIBRARY)
+    val bookIndexes = if (isAudiobookLikeLibraryType(library?.type))
         listOf("Authors" to "author", "Book series" to "series", "Narrators" to "narrator") else emptyList()
     val labels = buildList {
         add("Sort    ·    ${filter.sort.label}")
@@ -85,7 +90,7 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         }
     }
     fun finish(value: LibraryFilter = filter) {
-        app.saveLibraryFilter(library.id, value)
+        app.saveLibraryFilter(route.filterId, value)
         app.back()
     }
     fun select(i: Int) {
@@ -97,21 +102,25 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
             3 -> finish()
             4 -> finish(LibraryFilter())
             else -> {
+                if (library == null) {
+                    retry++
+                    return
+                }
                 bookIndexes.getOrNull(i - 5)?.let { (title, field) ->
-                    app.saveLibraryFilter(library.id, filter)
+                    app.saveLibraryFilter(route.filterId, filter)
                     app.navigate(AppRoute.Links(title, books = BookIndex(library.id, field)))
                     return
                 }
                 val shuffleIndex = 5 + bookIndexes.size
                 if (i == shuffleIndex && canShuffle) {
-                    app.saveLibraryFilter(library.id, filter)
+                    app.saveLibraryFilter(route.filterId, filter)
                     shuffle.play(ShuffleScopeKind.LIBRARY, library.id.toString(), library.id)
                     return
                 }
                 val offset = shuffleIndex + if (canShuffle) 1 else 0
                 val section = sections.getOrNull(i - offset)
                 val collection = collections.getOrNull(i - offset - sections.size)
-                if (section != null || collection != null) app.saveLibraryFilter(library.id, filter)
+                if (section != null || collection != null) app.saveLibraryFilter(route.filterId, filter)
                 when {
                     section != null -> app.navigate(AppRoute.Shelf.Section(section.id, section.title, library.id))
                     collection != null -> app.navigate(AppRoute.Shelf.Collection(
@@ -134,7 +143,7 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     }
     val hint = if (shuffle.starting) "Starting shuffle…" else
         "{Left}{Right} Change sort or match\n{Select} Choose\n{Back} Apply and go back"
-    OptionPanel(library.name, hint, shuffle.error ?: error, labels, selected, ::select)
+    OptionPanel(route.title, hint, shuffle.error ?: error, labels, selected, ::select)
 }
 
 internal fun facetLabel(facet: CatalogFacet, value: String): String = when (facet) {

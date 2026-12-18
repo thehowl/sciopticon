@@ -185,6 +185,10 @@ In an audiobook library, open **Authors**, **Book series** or **Narrators**
 to browse all the books in a group. Your filters stay in place when you
 return to the library.
 
+**For You → Watchlist** and **Favorites** have separate sort and filter
+settings. Open **Sort and filter** from either list. Resetting one list
+leaves the other as it was.
+
 In Search, Y opens matching people.
 On Home, **Explore all** opens the full list at the end of a row.
 In **Settings → Home rows**, show, hide or reorder rows for this profile

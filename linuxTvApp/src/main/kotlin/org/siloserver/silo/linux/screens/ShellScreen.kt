@@ -872,7 +872,14 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
     val section = (appState.browseSection[tab] ?: 0).coerceIn(0, sections.lastIndex.coerceAtLeast(0))
     val library = choices.getOrNull(section)
     val source = if (personal) sections[section].lowercase() else null
-    val filter = remember(tab, library?.id) { library?.let { appState.libraryFilter(it.id) } ?: LibraryFilter() }
+    val options = remember(tab, library, source) {
+        when {
+            library != null -> AppRoute.LibraryOptions(library.name, library)
+            source == "watchlist" || source == "favorites" -> AppRoute.LibraryOptions(sections[section], null)
+            else -> null
+        }
+    }
+    val filter = remember(options) { options?.let { appState.libraryFilter(it.filterId) } ?: LibraryFilter() }
     val type = if (library?.type == "mixed") (if (tab == ShellTab.Movies) "movie" else "series") else null
     val title = if (personal) sections[section] else tab.name
     val discovery = if (source == "discover") remember { RecommendationsViewModel(appState.recommendations) } else null
@@ -971,8 +978,8 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                 appState.navigate(AppRoute.Links("Collections"))
                 return@handler true
             }
-            if (action == TvAction.Options && library != null) {
-                appState.navigate(AppRoute.LibraryOptions(library))
+            if (action == TvAction.Options && options != null) {
+                appState.navigate(options)
                 return@handler true
             }
             if (personal && action == TvAction.Options) {
@@ -1053,16 +1060,16 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
             Text(title, color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall,
                 modifier = Modifier.padding(horizontal = 48.dp, vertical = 10.dp))
         }
-        if (personal) {
-            val hint = if (header || empty) "{PlayPause} Collections" else "{PlayPause} Play"
-            PromptText("$hint    ·    {Options} Next list", color = TvColors.SecondaryText, modifier = Modifier.padding(start = 54.dp, bottom = 8.dp))
-        }
-        if (library != null) {
+        val hint = if (header || empty) "{PlayPause} Collections" else "{PlayPause} Play"
+        if (options != null) {
             val info = (listOf(filter.sort.label) + filter.facets.selections.map { (facet, values) ->
                 "${facet.label}: " + values.joinToString { facetLabel(facet, it) }
             }).joinToString("  ·  ")
-            PromptText("{Options} Filters and sections     ·     $info", color = TvColors.SecondaryText,
+            val label = if (personal) "$hint    ·    {Options} Sort and filter" else "{Options} Filters and sections"
+            PromptText("$label     ·     $info", color = TvColors.SecondaryText,
                 modifier = Modifier.padding(start = 54.dp, bottom = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else if (personal) {
+            PromptText("$hint    ·    {Options} Next list", color = TvColors.SecondaryText, modifier = Modifier.padding(start = 54.dp, bottom = 8.dp))
         }
         when {
             loading -> LoadingView("Loading $title…")
@@ -1073,6 +1080,8 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
             }
             empty -> when {
                 error != null -> EmptyView(MediaGlyph.Stack, "Couldn’t load $title", "$error    ·    {Select} Retry")
+                filter.facets.hasActiveFilters ->
+                    EmptyView(MediaGlyph.Stack, "No matching titles", "{Options} Change or reset filters")
                 source == "discover" -> EmptyView(MediaGlyph.Compass, "No recommendations yet",
                     "Watch or rate a few titles to get suggestions for this profile.")
                 source == "history" -> EmptyView(MediaGlyph.Clock, "No viewing history",
@@ -1081,8 +1090,6 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                     "Select the bookmark on a movie or series to save it for later.")
                 source == "favorites" -> EmptyView(MediaGlyph.Heart, "No favorites yet",
                     "Select the heart on a movie or series to add it here.")
-                library != null && filter.facets.hasActiveFilters ->
-                    EmptyView(MediaGlyph.Stack, "No matching titles", "{Options} Change or reset filters")
                 else -> EmptyView(MediaGlyph.Stack, "No titles here yet", "Try another library or switch profiles.")
             }
             else -> {

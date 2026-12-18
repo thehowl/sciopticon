@@ -93,7 +93,9 @@ sealed interface AppRoute {
     ) : AppRoute {
         var focus by mutableStateOf(0)
     }
-    class LibraryOptions(val library: UserLibrary) : AppRoute {
+    class LibraryOptions(val title: String, val library: UserLibrary?) : AppRoute {
+        val source = if (library == null) title.lowercase() else null
+        val filterId = library?.id?.toString() ?: requireNotNull(source)
         var focus by mutableStateOf(0)
     }
     class Extras(val libraryId: Int?, val entries: List<TrailerRailEntry>) : AppRoute {
@@ -254,13 +256,13 @@ class SiloAppState(
     val browseSection = mutableStateMapOf<ShellTab, Int>()
     var discoverRow by mutableStateOf<String?>(null)
 
-    private fun filterKey(libraryId: Int): String {
+    private fun filterKey(filterId: String): String {
         val server = serverRegistry.activeEntry.value
-        return "library:${server?.id}:${server?.accountId}:${activeProfile?.id}:$libraryId:$selectedTab"
+        return "library:${server?.id}:${server?.accountId}:${activeProfile?.id}:$filterId:$selectedTab"
     }
 
-    fun libraryFilter(libraryId: Int): LibraryFilter {
-        val key = filterKey(libraryId)
+    fun libraryFilter(filterId: String): LibraryFilter {
+        val key = filterKey(filterId)
         val sort = preferences.getString("$key:sort")
         val saved = preferences.getString("$key:filters")
         val facets = if (saved != null) {
@@ -278,9 +280,9 @@ class SiloAppState(
         )
     }
 
-    fun saveLibraryFilter(libraryId: Int, filter: LibraryFilter) {
-        if (filter == libraryFilter(libraryId)) return
-        val key = filterKey(libraryId)
+    fun saveLibraryFilter(filterId: String, filter: LibraryFilter) {
+        if (filter == libraryFilter(filterId)) return
+        val key = filterKey(filterId)
         preferences.edit()
             .putString("$key:sort", filter.sort.takeUnless { it == LibrarySort.Default }?.name)
             .putString("$key:filters", Json.encodeToString(CatalogFilterState.serializer(), filter.facets))
