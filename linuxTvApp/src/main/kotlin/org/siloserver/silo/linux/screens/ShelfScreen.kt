@@ -30,7 +30,6 @@ import org.siloserver.silo.catalog.filter.CatalogFilterQueryBuilder
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.AppRoute.Shelf
 import org.siloserver.silo.linux.app.LocalCards
-import org.siloserver.silo.linux.app.SearchKind
 import org.siloserver.silo.linux.app.ShelfLink
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
@@ -366,11 +365,7 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
                 }
             }
         } else if (route.peopleQuery != null) {
-            val scopes = app.searchKind.mediaType?.let { listOf(it) } ?: buildList {
-                if (app.hasMovieLibrary() || app.hasShowLibrary()) add("video")
-                if (SearchKind.Audiobooks in app.searchKinds) add("audiobook")
-            }
-            app.catalogRepository.searchPeopleResult(route.peopleQuery, scopes).map { people ->
+            app.catalogRepository.searchPeopleResult(route.peopleQuery, app.peopleMediaScopes()).map { people ->
                 people.map { person -> ShelfLink(Shelf.Person(person.id, person.name), person.photoUrl, person.birthplace) }
             }
         } else app.collectionRepository.listCollections().map { groups ->

@@ -34,6 +34,7 @@ import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.personal.UserLibrary
 import org.siloserver.silo.model.profile.Profile
 import org.siloserver.silo.model.profile.authorizedProfileToken
+import org.siloserver.silo.model.request.RequestMediaResult
 import org.siloserver.silo.model.server.AccountEntry
 import org.siloserver.silo.model.server.ServerEntry
 import org.siloserver.silo.network.ApiResult
@@ -71,6 +72,8 @@ import org.siloserver.silo.viewmodel.HomeViewModel
 import org.siloserver.silo.viewmodel.CalendarViewModel
 
 enum class ShellTab { Home, Movies, Shows, Audio, ForYou, Calendar, Search }
+
+enum class SearchArea { Field, Titles, People, Requests }
 
 enum class SearchKind(val label: String, val mediaType: String?) {
     All("All titles", null), Movies("Movies", "movie"), Series("Shows", "series"), Audiobooks("Audiobooks", "audiobook"),
@@ -161,7 +164,7 @@ sealed interface AppRoute {
         var focusedId: String? = null
     }
     data object PairDevice : AppRoute
-    data class Requests(val query: String = "") : AppRoute
+    data class Requests(val query: String = "", val mediaType: String? = null, val detail: RequestMediaResult? = null) : AppRoute
 }
 
 fun UiText.toDisplayString(): String = when (this) {
@@ -398,6 +401,7 @@ class SiloAppState(
     }
 
     var searchQuery by mutableStateOf("")
+        private set
     var searchKind by mutableStateOf(SearchKind.All)
         private set
     val searchKinds get() = buildList {
@@ -411,17 +415,32 @@ class SiloAppState(
         if (searchKind == kind) return
         searchKind = kind
         searchIndex = 0
-        searchZone = 0
+        searchArea = SearchArea.Field
         trace("search-kind:$kind")
         runSearch()
+    }
+
+    fun submitSearch(value: String) {
+        searchQuery = value.trim().take(200)
+        searchIndex = 0
+        searchArea = if (searchQuery.isEmpty()) SearchArea.Field else SearchArea.Titles
+        trace(if (searchQuery.isEmpty()) "search-cleared" else "search-submitted")
+        runSearch()
+    }
+
+    fun peopleMediaScopes() = searchKind.mediaType?.let { listOf(it) } ?: buildList {
+        if (hasMovieLibrary() || hasShowLibrary()) add("video")
+        if (SearchKind.Audiobooks in searchKinds) add("audiobook")
     }
 
     var searchItems by mutableStateOf<List<BrowseItem>>(emptyList())
     var searchLoading by mutableStateOf(false)
     var searchError by mutableStateOf<String?>(null)
-    var searchZone by mutableStateOf(0) // 0 field, 1 results
+    var searchArea by mutableStateOf(SearchArea.Field)
+    var searchMatchKey by mutableStateOf("")
     var searchIndex by mutableStateOf(0)
     var searchTotal by mutableStateOf(0)
+    var searchTotalExact by mutableStateOf(true)
     private var searchGeneration = 0
     private var searchCursor: CatalogContinuationV2? = null
 
@@ -738,6 +757,7 @@ class SiloAppState(
         if (!more) {
             searchItems = emptyList()
             searchCursor = null
+            searchMatchKey = ""
         }
         val generation = ++searchGeneration
         if (query.isEmpty()) {
@@ -768,16 +788,16 @@ class SiloAppState(
                         isEbookLikeLibraryType(it.type) || (!viewing.showAudio && it.type == "audiobook")
                     }
                     searchItems = (searchItems + boxSets + visible).distinctBy { it.contentId }
-                    searchTotal = if (searchCursor == null) searchItems.size else
+                    // Totals for an unfiltered query can include hidden books.
+                    searchTotalExact = searchCursor == null || kind != SearchKind.All && result.data.totalExact == true
+                    searchTotal = if (searchCursor == null || kind == SearchKind.All) searchItems.size else
                         maxOf(searchItems.size, result.data.total + searchItems.count { it.boxSet != null })
                     searchIndex = searchIndex.coerceAtMost((searchItems.size - 1).coerceAtLeast(0))
                     trace("search-results:" + searchItems.size + ":total=" + searchTotal)
                     if (visible.isEmpty() && searchCursor != null) runSearch(more = true)
-                    else if (searchItems.isEmpty()) searchZone = 0
                 }
                 else -> {
                     searchError = result.displayError("Search failed.")
-                    if (searchItems.isEmpty()) searchZone = 0
                     trace("search-failed")
                 }
             }
@@ -860,7 +880,8 @@ class SiloAppState(
         searchKind = SearchKind.All
         searchItems = emptyList()
         searchIndex = 0
-        searchZone = 0
+        searchArea = SearchArea.Field
+        searchMatchKey = ""
         searchTotal = 0
         searchError = null
         searchLoading = false

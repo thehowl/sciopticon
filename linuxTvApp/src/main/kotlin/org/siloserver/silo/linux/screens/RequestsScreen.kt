@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.cancel
+import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.input.RegisterTvInput
@@ -70,10 +71,16 @@ import org.siloserver.silo.viewmodel.discoverCarousels
 
 private enum class RequestTab(val label: String) { Mine("My requests"), Search("Search titles"), Discover("Discover") }
 
-private fun String.isRequestType() = this == RequestMediaType.Movie || this == RequestMediaType.Series
+internal fun String.isRequestType() = this == RequestMediaType.Movie || this == RequestMediaType.Series
 
 private fun RequestMediaResult.card() = RequestTitle(tmdbId, mediaType, title,
     RequestProgress.of(availability, request)?.label() ?: "Available to request", year, posterPath)
+
+internal fun RequestMediaResult.searchCaption(): String {
+    val type = if (mediaType == RequestMediaType.Movie) "Movie" else "Series"
+    val progress = RequestProgress.of(availability, request)?.label()
+    return listOfNotNull(type, progress ?: year?.takeIf { it > 0 }).joinToString(" · ")
+}
 
 private data class RequestTitle(
     val id: Int, val type: String, val title: String, val status: String, val year: Int?, val poster: String?,
@@ -99,10 +106,15 @@ private fun RequestDisplayState.label(): String = when (this) {
 }
 
 @Composable
-internal fun RequestsScreen(app: SiloAppState, initial: String) {
+internal fun RequestsScreen(app: SiloAppState, route: AppRoute.Requests) {
     val enabled by app.requestsFeature.isEnabled.collectAsState()
     LaunchedEffect(enabled) { if (!enabled) app.back() }
     if (!enabled) return
+    if (route.detail != null) {
+        RequestDetail(app, route.detail.card()) { app.back() }
+        return
+    }
+    val initial = route.query
     val mine = remember { MyRequestsViewModel(app.requests, featureStore = app.requestsFeature) }
     val search = remember { RequestSearchViewModel(app.requests) }
     DisposableEffect(Unit) { onDispose { mine.viewModelScope.cancel(); search.viewModelScope.cancel() } }
@@ -123,6 +135,7 @@ internal fun RequestsScreen(app: SiloAppState, initial: String) {
     val list = rememberLazyListState()
     LaunchedEffect(initial) {
         if (initial.isNotBlank()) {
+            search.onMediaTypeChanged(route.mediaType ?: RequestMediaType.All)
             search.onQueryChanged(initial)
             search.search()
         }

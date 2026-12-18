@@ -253,7 +253,7 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
             AppRoute.Connection -> ConnectionScreen(appState)
             is AppRoute.Notifications -> NotificationsScreen(appState, route)
             AppRoute.PairDevice -> PairDeviceScreen(appState)
-            is AppRoute.Requests -> RequestsScreen(appState, route.query)
+            is AppRoute.Requests -> RequestsScreen(appState, route)
             is AppRoute.LibraryOptions -> LibraryOptions(appState, route)
             is AppRoute.Shelf -> key(route) { ShelfScreen(appState, route) }
             is AppRoute.Links -> ShelfLinks(appState, route)

@@ -61,6 +61,8 @@ import org.siloserver.silo.catalog.filter.CatalogFilterQueryBuilder
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.LocalSpoilers
 import org.siloserver.silo.linux.app.LibraryFilter
+import org.siloserver.silo.linux.app.SearchArea
+import org.siloserver.silo.linux.app.SearchKind
 import org.siloserver.silo.linux.app.ShellTab
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
@@ -197,7 +199,7 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
         when (val item = topItems.getOrNull(index)) {
             TopItem.Search -> {
                 appState.selectedTab = ShellTab.Search
-                appState.searchZone = 0
+                appState.searchArea = SearchArea.Field
                 topFocused = false
                 appState.trace("tab:Search")
             }
@@ -1205,110 +1207,105 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
     val requestsEnabled by appState.requestsFeature.isEnabled.collectAsState()
     var editing by remember { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
+    val people = peopleMatches(appState)
+    val requests = requestMatches(appState, requestsEnabled)
+    val area = appState.searchArea
+    val results = appState.searchItems
+    val rows = buildList {
+        add(SearchArea.Field)
+        if (results.isNotEmpty()) add(SearchArea.Titles)
+        if (!people.isNullOrEmpty()) add(SearchArea.People)
+        if (!requests.isNullOrEmpty()) add(SearchArea.Requests)
+    }
+    val matches = if (area == SearchArea.People) people.orEmpty() else requests.orEmpty()
+    val matchIndex = matches.indexOfFirst { it.key == appState.searchMatchKey }.coerceAtLeast(0)
+    val index = appState.searchIndex.coerceIn(0, results.lastIndex.coerceAtLeast(0))
 
-    LaunchedEffect(appState.searchIndex, appState.searchItems.size, columns) {
-        if (appState.searchItems.isNotEmpty()) {
-            if (appState.searchIndex >= appState.searchItems.size - 12) appState.runSearch(more = true)
-            gridState.animateScrollToItem(((appState.searchIndex / columns) * columns).coerceIn(0, appState.searchItems.lastIndex))
+    // Late matches never take focus from an existing result or from the editor.
+    LaunchedEffect(area, rows, appState.searchLoading, people == null, requests == null) {
+        if (area in rows || appState.searchLoading) return@LaunchedEffect
+        if (area == SearchArea.People && people == null || area == SearchArea.Requests && requests == null) return@LaunchedEffect
+        if (rows.size > 1 || people != null && requests != null) {
+            appState.searchArea = rows.getOrNull(1) ?: SearchArea.Field
         }
     }
-
+    LaunchedEffect(index, results.size, columns) {
+        if (results.isNotEmpty()) {
+            if (index >= results.size - 12) appState.runSearch(more = true)
+            gridState.animateScrollToItem(index / columns * columns)
+        }
+    }
+    fun openMatch(match: SearchMatch) {
+        appState.searchArea = if (match.route is AppRoute.Requests) SearchArea.Requests else SearchArea.People
+        appState.searchMatchKey = match.key
+        appState.navigate(match.route)
+    }
+    fun moveRow(delta: Int) {
+        val next = rows.getOrNull(rows.indexOf(area) + delta) ?: return
+        appState.searchArea = next
+        if (next == SearchArea.Titles && area != SearchArea.Field && index / columns != results.lastIndex / columns) {
+            appState.searchIndex = results.lastIndex / columns * columns
+        }
+    }
     SideEffect {
         shellInput.handler = handler@{ action ->
             if (editing) return@handler false
-            if (action == TvAction.PlayPause && appState.searchError != null) {
-                appState.runSearch(more = appState.searchItems.isNotEmpty())
-                return@handler true
-            }
-            if (action == TvAction.PlayPause && requestsEnabled) {
-                appState.navigate(AppRoute.Requests(appState.searchQuery))
-                return@handler true
-            }
-            if (action == TvAction.Options && appState.searchQuery.isNotBlank()) {
-                appState.navigate(AppRoute.Links("People", peopleQuery = appState.searchQuery))
-                return@handler true
-            }
-            if (appState.searchZone == 0) {
-                when (action) {
+            when {
+                action == TvAction.PlayPause && appState.searchError != null ->
+                    appState.runSearch(more = results.isNotEmpty())
+                action == TvAction.PlayPause && requestsEnabled ->
+                    appState.navigate(AppRoute.Requests(appState.searchQuery, appState.searchKind.mediaType?.takeIf { it.isRequestType() }))
+                action == TvAction.Options && appState.searchQuery.isNotBlank() ->
+                    appState.navigate(AppRoute.Links("People", peopleQuery = appState.searchQuery))
+                action == TvAction.Back && area != SearchArea.Field -> appState.searchArea = SearchArea.Field
+                action == TvAction.Back && appState.searchQuery.isNotEmpty() -> appState.submitSearch("")
+                area == SearchArea.Field -> when (action) {
                     TvAction.Left, TvAction.Right -> {
                         val delta = if (action == TvAction.Left) -1 else 1
                         appState.changeSearchKind(kinds[(kinds.indexOf(appState.searchKind) + delta).mod(kinds.size)])
-                        true
                     }
-                    TvAction.Select -> {
-                        editing = true
-                        true
-                    }
-                    TvAction.Down -> {
-                        if (appState.searchItems.isNotEmpty()) {
-                            appState.searchZone = 1
-                            appState.searchIndex = appState.searchIndex.coerceIn(0, appState.searchItems.lastIndex)
-                        }
-                        true
-                    }
-                    TvAction.Up -> false
-                    else -> false
+                    TvAction.Select -> editing = true
+                    TvAction.Down -> moveRow(1)
+                    else -> return@handler false
                 }
-            } else {
-                val results = appState.searchItems
-                if (results.isEmpty()) {
-                    when (action) {
-                        TvAction.Up -> {
-                            appState.searchZone = 0
-                            true
-                        }
-                        TvAction.Select -> {
-                            appState.searchZone = 0
-                            editing = true
-                            true
-                        }
-                        else -> false
+                area == SearchArea.Titles -> when (action) {
+                    TvAction.Left -> if (index % columns > 0) appState.searchIndex = index - 1
+                    TvAction.Right -> if (index < results.lastIndex && index % columns < columns - 1) appState.searchIndex = index + 1
+                    TvAction.Up -> if (index >= columns) appState.searchIndex = index - columns else appState.searchArea = SearchArea.Field
+                    TvAction.Down -> if (index / columns < results.lastIndex / columns) {
+                        appState.searchIndex = (index + columns).coerceAtMost(results.lastIndex)
+                    } else moveRow(1)
+                    TvAction.Select -> results.getOrNull(index)?.let { appState.openCard(it, null) }
+                    else -> return@handler false
+                }
+                else -> when (action) {
+                    TvAction.Up -> moveRow(-1)
+                    TvAction.Down -> moveRow(1)
+                    TvAction.Left, TvAction.Right -> {
+                        val delta = if (action == TvAction.Left) -1 else 1
+                        matches.getOrNull(matchIndex + delta)?.let { appState.searchMatchKey = it.key }
                     }
-                } else {
-                    val index = appState.searchIndex.coerceIn(0, results.lastIndex)
-                    when (action) {
-                        TvAction.Left -> {
-                            if (index % columns > 0) appState.searchIndex = index - 1
-                            true
-                        }
-                        TvAction.Right -> {
-                            if (index < results.lastIndex && index % columns < columns - 1) appState.searchIndex = index + 1
-                            true
-                        }
-                        TvAction.Up -> {
-                            if (index >= columns) appState.searchIndex = index - columns
-                            else appState.searchZone = 0
-                            true
-                        }
-                        TvAction.Down -> {
-                            if (index / columns < results.lastIndex / columns) appState.searchIndex = (index + columns).coerceAtMost(results.lastIndex)
-                            true
-                        }
-                        TvAction.Select -> {
-                            val item = results.getOrNull(index)
-                            if (item != null) appState.openCard(item, null)
-                            true
-                        }
-                        else -> false
-                    }
+                    TvAction.Select -> matches.getOrNull(matchIndex)?.let(::openMatch)
+                    else -> return@handler false
                 }
             }
+            true
         }
     }
 
-    Box(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp)) {
+    Box(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, bottom = 16.dp)) {
         Column(Modifier.fillMaxSize()) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                 Text("Search", color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall)
                 if (kinds.size > 1) {
-                    val arrows = if (appState.searchZone == 0 && !editing) "{Left}{Right} " else ""
+                    val arrows = if (area == SearchArea.Field && !editing) "{Left}{Right} " else ""
                     PromptText(arrows + appState.searchKind.label, color = TvColors.OnSurface)
                 }
                 if (appState.searchQuery.isNotBlank()) PromptText("{Options} People", color = TvColors.SecondaryText)
                 if (requestsEnabled && appState.searchError == null) PromptText("{PlayPause} Requests", color = TvColors.SecondaryText)
             }
             Spacer(Modifier.height(14.dp))
-            val fieldFocused = LocalContentFocused.current && appState.searchZone == 0 && !editing
+            val fieldFocused = LocalContentFocused.current && area == SearchArea.Field && !editing
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1324,13 +1321,17 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                     ) {
-                        appState.searchZone = 0
+                        appState.searchArea = SearchArea.Field
                         editing = true
                     }
                     .padding(horizontal = 18.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
+                if (fieldFocused && appState.searchQuery.isNotEmpty()) {
+                    PromptText("{Back} Clear", Modifier.align(Alignment.CenterEnd), color = TvColors.SecondaryText)
+                }
                 Text(
+                    modifier = Modifier.padding(end = if (fieldFocused) 124.dp else 0.dp),
                     text = appState.searchQuery.ifBlank { "Search ${appState.searchKind.label.lowercase()}" },
                     color = if (appState.searchQuery.isBlank()) TvColors.TertiaryText else TvColors.OnSurface,
                     style = MaterialTheme.typography.titleMedium,
@@ -1344,19 +1345,15 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                     Text("Searching…", color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
                 } else if (appState.searchError != null) {
                     PromptText(appState.searchError!! + "   ·   {PlayPause} Retry", color = TvColors.Error, style = MaterialTheme.typography.bodyMedium)
-                } else if (appState.searchQuery.isNotBlank() && appState.searchItems.isNotEmpty()) {
-                    val suffix = if (appState.searchTotal == 1) "" else "s"
-                    Text(
-                        appState.searchTotal.toString() + " result" + suffix + " for \u201c" + appState.searchQuery + "\u201d",
-                        color = TvColors.SecondaryText,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                } else if (appState.searchQuery.isNotBlank() && !appState.searchLoading) {
-                    Text(
-                        "No matches for \u201c" + appState.searchQuery + "\u201d",
-                        color = TvColors.SecondaryText,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                } else if (appState.searchQuery.isNotBlank()) {
+                    val count = appState.searchTotal
+                    val label = when {
+                        results.isEmpty() -> "No matching library titles"
+                        appState.searchTotalExact -> if (count == 1) "1 library title" else "$count library titles"
+                        appState.searchKind == SearchKind.All -> "${results.size}+ library titles"
+                        else -> "About $count library titles"
+                    }
+                    Text(label, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
                 } else {
                     PromptText(
                         "{Select} Type    ·    {Move} Choose a result",
@@ -1370,13 +1367,13 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
                     state = gridState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 13.dp, bottom = 30.dp),
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     itemsIndexed(appState.searchItems, key = { _, item -> item.contentId }) { index, item ->
-                        val focused = LocalContentFocused.current && appState.searchZone == 1 && appState.searchIndex == index
+                        val focused = LocalContentFocused.current && area == SearchArea.Titles && appState.searchIndex == index
                         PosterCard(
                             title = item.cardTitle(),
                             image = item.artwork(),
@@ -1387,7 +1384,7 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                             progress = item.progressFraction(),
                             overlays = remember(item) { OverlayDataExtractor.fromBrowseItem(item) },
                             onClick = {
-                                appState.searchZone = 1
+                                appState.searchArea = SearchArea.Titles
                                 appState.searchIndex = index
                                 appState.openCard(item, null)
                             },
@@ -1395,6 +1392,8 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                     }
                 }
             }
+            SearchMatchRow(SearchArea.People, people.orEmpty(), if (area == SearchArea.People) matchIndex else -1, ::openMatch)
+            SearchMatchRow(SearchArea.Requests, requests.orEmpty(), if (area == SearchArea.Requests) matchIndex else -1, ::openMatch)
         }
     }
 
@@ -1404,12 +1403,8 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
             subTitle = "Search across your libraries",
             initial = appState.searchQuery,
             onSubmit = { value ->
-                appState.searchQuery = value.trim()
+                appState.submitSearch(value)
                 editing = false
-                appState.trace("search:" + appState.searchQuery)
-                appState.runSearch()
-                appState.searchZone = if (value.isBlank()) 0 else 1
-                appState.searchIndex = 0
             },
             onCancel = { editing = false },
         )

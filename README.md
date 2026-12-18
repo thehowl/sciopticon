@@ -253,8 +253,14 @@ settings. Open **Sort and filter** from either list to narrow it to movies,
 shows or audiobooks. Resetting one list leaves the other as it was.
 
 With the search field focused, move left or right to search all titles,
-movies, shows or audiobooks. **People** uses the same filter on servers
-that support searches by media type.
+movies, shows or audiobooks. Search also shows matching people on servers
+that support searches by media type. For video searches of at least two
+characters, profiles with Requests enabled can see movies and series
+missing from the library. Select one to review it before requesting it.
+Use the shortcuts at the top to open the full People or Requests list.
+Going back from a result focuses the search field. Use **Clear** there
+to remove the query and keep the media filter.
+
 On Home, **Explore all** opens the full list at the end of a row.
 In **Settings → Home rows**, show, hide or reorder rows for this profile
 across devices. On supported servers you can also separate **Next Up** from

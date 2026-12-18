@@ -637,7 +637,7 @@ def main() -> int:
     wait_screen(0.5)
     enter_text("show")
     try:
-        wait_log("[rig] search:show", 8)
+        wait_log("[rig] search-submitted", 8)
         wait_log("[rig] search-results:1:", 12)
         check(True, "Search returns Test Show")
     except TimeoutError as exc:
@@ -653,7 +653,16 @@ def main() -> int:
         wait_log("search-kind:" + kind, after=mark)
         wait_log(f"search-results:{count}:", after=mark)
     check(True, "Search narrows to available media types and back to all")
+    mark = len(read_log())
     drive.action("Down")
+    drive.action("Back")
+    drive.action("Back")
+    wait_log("search-cleared", after=mark)
+    check("search-requests:" not in read_log(), "Search clears without looking up disabled requests")
+    drive.tap("A", .5)
+    enter_text("show")
+    wait_log("search-results:1:", after=mark)
+    wait_screen(.5)
     drive.tap("A")  # first result: Test Show
     try:
         wait_log("[rig] detail-loaded:type=series:title=Test Show", 12)
