@@ -296,7 +296,10 @@ titles across a row with Compact, Standard or Large. The size follows your
 profile across TVs. Turn on **Set size on this device only** before changing
 it to keep a different size here. Turn that option off to use the TV setting
 again. **Show Audio tab** controls the audiobook tab for the current profile
-on this device.
+on this device. **Show title art** uses the title’s logo on detail pages
+when available. **Apply title art to all devices** shares that choice with
+the rest of your profile. Turning it off keeps the current choice here and
+restores the other devices’ own settings.
 
 **Settings → Languages and subtitles** sets the preferred languages, when to
 show subtitles and how text subtitles look. Changes apply when playback

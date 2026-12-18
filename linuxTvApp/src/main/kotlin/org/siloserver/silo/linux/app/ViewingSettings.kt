@@ -15,6 +15,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import org.siloserver.silo.domain.player.IntroSkipMode
 import org.siloserver.silo.domain.settings.ProfileSettingsController
+import org.siloserver.silo.domain.settings.TitleArtController
+import org.siloserver.silo.domain.settings.TitleArtPreference
 import org.siloserver.silo.model.playback.DefaultResumeRewindSeconds
 import org.siloserver.silo.model.settings.CardPresentation
 import org.siloserver.silo.model.settings.EffectiveSettingValue
@@ -45,10 +47,12 @@ internal class ViewingSettings(
         Keys.AudioLanguage, SettingKeys.PLAYBACK_SUBTITLE_LANGUAGE, SettingKeys.PLAYBACK_SUBTITLE_MODE,
         SettingKeys.PLAYBACK_SHOW_FORCED_SUBTITLES, Keys.SubtitleAppearance,
         Keys.PreferredQuality, Keys.MaxBitrateKbps, SettingKeys.CATALOG_METADATA_LANGUAGE,
-        SettingKeys.UI_CARD_PRESENTATION,
+        SettingKeys.UI_CARD_PRESENTATION, TitleArtController.KEY,
     ) + EpisodeSpoilers.KEYS + SeekIntervals.KEYS
     private var values by mutableStateOf(emptyMap<String, EffectiveSettingValue>())
     private var operation: Job? = null
+    var titleArt by mutableStateOf(TitleArtPreference())
+        private set
     private var rewindKey = ""
     private var audioTabKey = ""
     private var audioDelayKey = ""
@@ -102,6 +106,7 @@ internal class ViewingSettings(
         operation?.cancel()
         operation = null
         values = emptyMap()
+        titleArt = TitleArtPreference()
         localAutoplay = false
         error = null
         busy = false
@@ -168,6 +173,32 @@ internal class ViewingSettings(
     fun saveCards(cards: CardPresentation?, deviceOnly: Boolean) =
         resolve(SettingKeys.UI_CARD_PRESENTATION, cards?.toJsonElement(), tvFamily = !deviceOnly)
 
+    fun saveTitleArt(choice: TitleArtPreference) {
+        if (busy || !supports(TitleArtController.KEY)) return
+        busy = true
+        error = null
+        operation = app.scope.launch {
+            try {
+                val owner = app.tokenManager.snapshotCurrentScope()
+                if (owner?.profileId == null) {
+                    error = "Choose a profile to change title art."
+                    return@launch
+                }
+                val controller = TitleArtController(repo)
+                val result = if (choice.appliesToAllDevices != titleArt.appliesToAllDevices) {
+                    controller.setAppliesToAllDevices(choice.appliesToAllDevices, choice.showTitleArt, owner)
+                } else controller.setShowTitleArt(choice.showTitleArt, choice.appliesToAllDevices, owner)
+                if (!isActive) return@launch
+                when (result) {
+                    is TitleArtController.WriteResult.Saved -> titleArt = result.resolved ?: choice
+                    is TitleArtController.WriteResult.Failed -> error = "Couldn't save the title art preference."
+                }
+            } finally {
+                if (isActive) busy = false
+            }
+        }
+    }
+
     private fun resolve(key: String?, value: JsonElement?, tvFamily: Boolean = false) {
         if (busy) return
         busy = true
@@ -209,6 +240,7 @@ internal class ViewingSettings(
                 if (!isActive) return@launch
                 if (result is ApiResult.Success) {
                     values = result.data
+                    titleArt = values[TitleArtController.KEY]?.let(TitleArtController.Companion::preferenceOf) ?: TitleArtPreference()
                     if (key == Keys.AutoPlayNext) app.trace("autoplay:$autoplay")
                     app.trace("viewing-settings:count=${values.size}:intro=${intro.wireValue}:credits=$skipCredits" +
                         ":next=$nextPrompt:autoplay=$autoplay:images=${spoilers.hideImages}:overviews=${spoilers.hideOverviews}" +

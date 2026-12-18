@@ -1,5 +1,6 @@
 package org.siloserver.silo.linux.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -53,6 +54,7 @@ import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.playback.playTarget
 import org.siloserver.silo.linux.playback.resumeSeconds
 import org.siloserver.silo.linux.ui.BackdropCard
+import org.siloserver.silo.linux.ui.ImageCache
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.MediaIcon
@@ -497,6 +499,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail) {
             }
             item != null -> DetailHero(
                 item = item,
+                showTitleArt = appState.viewing.titleArt.showTitleArt,
                 titleHint = titleHint,
                 isSeries = isSeries,
                 seasons = seasons,
@@ -637,6 +640,7 @@ private fun EpisodeOptions(
 @Composable
 private fun DetailHero(
     item: ItemDetail,
+    showTitleArt: Boolean,
     titleHint: String?,
     isSeries: Boolean,
     seasons: List<Season>,
@@ -663,7 +667,12 @@ private fun DetailHero(
     val unwatched = item.type == "episode" && EpisodeSpoilers.isUnwatched(item.userData)
     val heroUrl = item.backdropUrl?.takeUnless { spoilers.hidesImage(unwatched, item.backdropIsEpisodeStill) }
         ?: item.posterUrl?.takeUnless { spoilers.hidesImage(unwatched, item.posterIsEpisodeStill) }
-        ?: item.seriesBackdropUrl ?: item.logoUrl
+        ?: item.seriesBackdropUrl
+    val logo = item.logoUrl?.trim()?.takeIf { showTitleArt && it.isNotEmpty() }
+    var artwork by remember(logo) { mutableStateOf(logo?.let(ImageCache::cached)) }
+    LaunchedEffect(logo) {
+        if (logo != null && artwork == null) artwork = ImageCache.load(logo)
+    }
     Box(Modifier.fillMaxSize()) {
         RemoteImage(
             url = heroUrl,
@@ -723,8 +732,13 @@ private fun DetailHero(
                 verticalArrangement = Arrangement.Center,
             ) {
                 Spacer(Modifier.height(16.dp))
-                Text(
-                    text = item.title.ifBlank { titleHint ?: "" },
+                val title = item.title.ifBlank { titleHint ?: "" }
+                val image = artwork
+                if (image != null) {
+                    Image(image, contentDescription = title, modifier = Modifier.width(520.dp).height(100.dp),
+                        alignment = Alignment.CenterStart, contentScale = ContentScale.Fit)
+                } else Text(
+                    text = title,
                     color = TvColors.OnSurface,
                     style = MaterialTheme.typography.displayMedium,
                     maxLines = 2,

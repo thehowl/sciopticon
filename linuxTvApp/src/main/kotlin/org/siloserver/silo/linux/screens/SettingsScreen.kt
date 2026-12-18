@@ -188,6 +188,15 @@ private fun GeneralOptions(app: SiloAppState, onBack: () -> Unit) {
         if (app.librariesFor(ShellTab.Audio).isNotEmpty()) {
             add(TvOption("Show Audio tab    ·    ${if (settings.showAudio) "On" else "Off"}", settings::toggleAudioTab))
         }
+        if (settings.supports(SettingKeys.UI_TITLE_ART)) {
+            val art = settings.titleArt
+            add(TvOption("Show title art    ·    ${if (art.showTitleArt) "On" else "Off"}") {
+                settings.saveTitleArt(art.copy(showTitleArt = !art.showTitleArt))
+            })
+            add(TvOption("Apply title art to all devices    ·    ${if (art.appliesToAllDevices) "On" else "Off"}") {
+                settings.saveTitleArt(art.copy(appliesToAllDevices = !art.appliesToAllDevices))
+            })
+        }
         add(TvOption("Back", onBack))
     }
     TvOptionList("Display and startup", options, onBack,
