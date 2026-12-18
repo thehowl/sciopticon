@@ -74,3 +74,15 @@ private fun playbackEdition(
 }
 
 fun List<PlaybackEdition>.hasEditionChoices(): Boolean = size > 1
+
+/** Multiple encodes of one part share progress. Each part of a split film has its own clock. */
+fun PlaybackEdition.canResume(file: FileVersion, lastFile: FileVersion?): Boolean {
+    if (lastFile == null || lastFile.fileId == file.fileId) return true
+    // With playback variants only first parts are offered, even when the
+    // individual files don't carry their presentation metadata.
+    if (lastFile.fileId in fileIds && versions.none { it.fileId == lastFile.fileId }) return false
+    if ((lastFile.presentationPartIndex ?: 1) != (file.presentationPartIndex ?: 1)) return false
+    fun FileVersion.isPart() = (presentationPartTotal ?: 1) > 1 || (presentationPartIndex ?: 1) > 1
+    if (lastFile.isPart() != file.isPart()) return false
+    return !file.isPart() || lastFile.presentationGroupKey == file.presentationGroupKey
+}

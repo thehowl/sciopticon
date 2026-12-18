@@ -23,6 +23,7 @@ import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.FileVersion
 import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.catalog.Season
+import org.siloserver.silo.model.catalog.canResume
 import org.siloserver.silo.model.catalog.isSpecialsForDisplay
 import org.siloserver.silo.model.catalog.normalizedEditionKey
 import org.siloserver.silo.model.catalog.playbackEditions
@@ -167,11 +168,14 @@ internal fun Versions(app: SiloAppState, id: String, libraryId: Int?, onBack: ()
         val detail = result.data
         val progress = detail.userData
         val editions = playbackEditions(detail.versions, detail.playbackVariants)
+        val lastFile = detail.versions.firstOrNull { it.fileId == progress?.lastFileId }
         val lastEdition = editions.firstOrNull { progress?.lastFileId in it.fileIds }?.id
             ?: normalizedEditionKey(progress?.lastEditionKey)
         options = editions.flatMap { edition ->
-            val resume = if (lastEdition == edition.id) progress.resumeSeconds() else 0.0
             edition.versions.mapIndexed { index, file ->
+                val resume = if (lastEdition == edition.id && edition.canResume(file, lastFile)) {
+                    progress.resumeSeconds()
+                } else 0.0
                 val label = buildList {
                     add(edition.label + if (edition.versions.size > 1) " ${index + 1}" else "")
                     file.resolution?.let { add(it) }

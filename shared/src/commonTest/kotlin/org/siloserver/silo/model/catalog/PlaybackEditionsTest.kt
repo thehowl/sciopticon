@@ -37,6 +37,23 @@ class PlaybackEditionsTest {
         // First-part files in the server's version order.
         assertEquals(listOf(20, 10), edition.versions.map { it.fileId })
         assertEquals(setOf(10, 20, 30), edition.fileIds)
+        assertFalse(edition.canResume(files[1], files[0]))
+        assertTrue(edition.canResume(files[1], files[2]))
+    }
+
+    @Test
+    fun savedPositionStaysWithTheSamePartAndPresentation() {
+        val first = FileVersion(1, presentationPartIndex = 1, presentationPartTotal = 2, presentationGroupKey = "a")
+        val last = first.copy(fileId = 2, presentationPartIndex = 2)
+        val alternate = last.copy(fileId = 3)
+        val other = last.copy(fileId = 4, presentationGroupKey = "b")
+        val single = FileVersion(5)
+        val edition = playbackEditions(listOf(first, last, alternate, other, single)).single()
+        assertTrue(edition.canResume(last, last))
+        assertTrue(edition.canResume(alternate, last))
+        assertFalse(edition.canResume(first, last))
+        assertFalse(edition.canResume(other, last))
+        assertFalse(edition.canResume(single, first))
     }
 
     @Test

@@ -298,6 +298,8 @@ it if possible. After you finish the set, it starts again with the first
 film. You can also pick any film below. You can mark a movie, season or
 series watched or unwatched. Confirming clears the affected resume points.
 Use **Play a version** on a movie or episode to choose an edition and file.
+Encodes of the same cut can share a resume point. Each part of a split
+movie has its own playback time.
 Highlight a version and follow the **Audio and subtitles** prompt to
 choose tracks before starting. The choices apply to this playback only.
 **Automatic** follows your saved settings. **Off** disables subtitles
