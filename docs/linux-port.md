@@ -121,6 +121,9 @@ Added desktop platform actuals/sources:
   - The shoulder controls switch tabs. Home shows the active controller's
     shortcut for title options.
   - Top menu with Search, Home, Movies, Shows, Audio, For You, Calendar and profile avatar.
+    The profile menu opens History in For You and the account picker directly.
+    Its header uses the profile picture and distinguishes multiple saved
+    logins on the active server.
   - Poster size follows Silo's `ui.card_presentation` for this profile on TVs,
     with an optional device override. Browsing rows scale their cards, and
     the library, shelf and search grids change both layout and focus movement.
@@ -137,9 +140,13 @@ Added desktop platform actuals/sources:
     titles and episode codes readable. Once focus settles on a card, the
     preview can add a title logo, air date, cast names and a sharper backdrop.
     It shows the source resolution, dynamic range, audio codec and channel
-    layout when supplied. Audiobook covers stay square in previews, grids
-    and audiobook group links.
-    Discover uses the same preview. Both surfaces match the selected row
+    layout when supplied. Audiobook tiles and previews fit the full cover
+    inside a square frame. A poster repeated as a backdrop stays a cover.
+    A distinct wide backdrop still uses the full preview.
+    Discover uses the same preview. While browsing, both views fetch logos
+    and the first three cast portraits for up to two titles either side
+    and the landing card in each adjoining row. Moving outside that window
+    cancels pending work. Both surfaces match the selected row
     and card by ID after a refresh, falling back to the nearest position if
     either disappears. Automatic description translation requires a featured
     row, a full second of focus and a live check of the profile's target language. Hidden
@@ -159,9 +166,16 @@ Added desktop platform actuals/sources:
     For You opens the active profile's Watchlist, Favorites, paged viewing
     history and Discover rows. Watchlist and Favorites remember media type,
     sort and filter choices separately. Detail actions and episode favorites
-    use the shared membership writer.
+    use the shared membership writer. Home, Discover, library sections and
+    movie and series grids share a card menu. In the grids a half-second
+    hold opens it; a tap opens the title. Changing tabs cancels the hold.
+    Only movies and series with a known profile mark
+    and an available server capability offer **Not interested**. A confirmed
+    mark hides a recommendation while keeping the title in ordinary rows.
   - **More → About this title** opens a scrollable description, credits,
-    ratings and release information. Audiobooks have a direct **About**
+    ratings and release information. Moving up from the title actions
+    focuses the description only when the text overflows. Selecting it
+    opens the same information. Audiobooks have a direct **About**
     action. Episode descriptions follow the profile's spoiler preferences.
   - Calendar follows the system time zone. Browse days, move between weeks,
     return to today, and filter releases by Following, Trending or All.
@@ -174,7 +188,11 @@ Added desktop platform actuals/sources:
     request's media type and TMDB ID on return. Optional box sets have
     a bounded wait before the first page of titles appears.
   - Home includes collection rows and Explore all pages. Credits link
-    to people, biographies and filmographies.
+    to people, biographies and filmographies. Progress rows on Home,
+    in Explore all and in library sections use the shared Home dismissal
+    contract. Use the exact progress timestamp when available, otherwise
+    the series ID for Next Up. A confirmed episode dismissal hides the
+    show across pages. Books and movies leave individually.
   - Requests opens from Search and the profile menu after the active profile
     passes the server's status check. Server-defined discovery rows and
     movie/series search lead to credits, recommendations and download progress.
@@ -206,7 +224,8 @@ Added desktop platform actuals/sources:
     and offers chapters, speed, encrypted local bookmarks and a sleep timer.
     The saved narration speed is local to the viewer. Tap intervals follow
     the profile independently for audiobooks and video.
-  - Settings shows the server, profile and app version. While browsing in the
+  - Settings groups related actions and explains the current choice next
+    to the server, profile and app version. While browsing in the
     foreground, the shared inbox updates the unread badge over Silo events.
     Older pages load as focus moves down. Live inserts preserve the selected
     delivery, and episode alerts open the series on the requested episode.
@@ -220,11 +239,18 @@ Added desktop platform actuals/sources:
     follow server limits and transfer no credentials to another origin.
 - **Detail**
   - Hero/full-bleed artwork fallback, metadata line, overview, Play /
-    Resume / Start Over actions.
+    Resume / Start Over actions. If the settings manifest includes
+    `catalog.show_advisory_age`, the viewer can show suggested ages
+    alongside content ratings and in **About this title**. This follows
+    the active profile and leaves access restrictions unchanged.
   - Configurable title art and opt-in theme music. On supported servers,
     catalog descriptions can be translated on demand or automatically.
     Local extras start at zero with their own file ID. External trailers
-    open on another device via a QR code.
+    open on another device via a QR code. On servers that allow it, a
+    movie or series menu can request a trailer search. A single POST
+    queues the search. The client checks for results under the original
+    profile for up to two minutes or until the viewer leaves. When new
+    videos arrive, the first playable addition receives focus.
   - Scrollable season and episode shelves with progress bars, text fallbacks
     for missing artwork and focus restored to the last episode played.
     The episode rail spans the selected season and its immediate neighbors.
@@ -234,13 +260,21 @@ Added desktop platform actuals/sources:
     `EpisodeGapsController`. Only playable rows reach Play, Watch Party or
     watched-status actions. Shared videos show the full episode range.
   - Resume and Start Over use the same progress rules as the player, including
-    partially watched repeats of titles already marked watched.
+    partially watched repeats of titles already marked watched. A shaded
+    portion of Resume shows how much of the selected episode, movie or
+    audiobook has played. Without a known duration the time stands alone.
   - Title options cover similar recommendations, watched changes for an
-    entire season or series, and manual collection membership. Owned
+    entire season or series, and manual collection membership. The
+    collection picker also opens from a movie or series card. It keeps
+    edits bound to the profile that opened it, checks the list after an
+    uncertain write and falls back to catalog membership on older servers. Owned
     collections can be created, renamed or deleted in For You. Renames
     and deletes use the server's edit token. The version picker groups
-    files by edition and pins the chosen file through playback replans.
-    A viewer can choose audio and subtitles for one play. The client
+    files by edition and shows sizes side by side with the source format.
+    It previews the server's preferred audio track when supplied. Choosing
+    a version pins the file through playback replans. Encodes of the same
+    cut can share a resume point, but parts of a split film have separate
+    timelines. A viewer can choose audio and subtitles for one play. The client
     checks the file's track list again before starting. Subtitle selection
     uses the server's combined index, with external tracks first. Explicit
     Off omits the track from the start request and bypasses auto-selection.
@@ -248,10 +282,14 @@ Added desktop platform actuals/sources:
     the same shuffle across picks and playback changes and releases it on
     exit. The server chooses the next title and handles Pick another.
 - **Playback**
-  - Opt-in SiloCast v2 receiver for Android Remote Control during solo video.
-    It advertises via mDNS on the local network and requires local approval
-    before sharing playback state or accepting commands. An approved phone
-    stays attached through track and quality changes and the next episode.
+  - SiloCast v2 advertises solo video to Android Remote Control after the
+    first frame. Discovery defaults to on. Settings and the playback menu
+    share the same per-server, account and profile preference on this device.
+    Playback advertises its server ID over local mDNS and adds the verified
+    deployment identity when available. A slow identity probe can hold up
+    the first announcement for at most a second. Each phone needs local
+    approval before receiving the title, playback state or control. An approved
+    phone stays attached through track and quality changes and the next episode.
   - Starts real Silo playback protocol v3 sessions through
     `PlaybackRepository.startPlaybackV3` with server capabilities/context, then
     plays the delivered stream through a local relay.
@@ -269,9 +307,11 @@ Added desktop platform actuals/sources:
     session.
   - Windowed playback, non-composited displays and `SILO_VIDEO_BACKEND=vlc`
     use **libvlc via VLCJ**. VLC copies RV32 frames into a reusable byte
-    array. Only the UI thread updates the Skia bitmap. The client stops
-    VLC before releasing the player and keeps the video surface and its
-    callbacks reachable until native shutdown. Both players hide
+    array. Only the UI thread updates the Skia bitmap. Fit and Zoom use
+    the selected track's display aspect ratio, including pixel shape and
+    rotation. The RV32 buffer may be taller or wider than the source.
+    The client stops VLC before releasing the player and keeps the video
+    surface and its callbacks reachable until native shutdown. Both players hide
     the controls after 4.2 seconds.
   - `StreamProxy` is a loopback HTTP relay that attaches Silo headers
     (`Authorization`, `X-Profile-Id`, `X-Profile-Token`), handles Range/HEAD, and
@@ -301,27 +341,59 @@ Added desktop platform actuals/sources:
     negotiated `seek_reanchor` operation. The replacement must retain the
     same session, plan, file, tracks and delivery route. A paused timeline
     keeps the requested time even if the decoder lands on a nearby frame.
+    While VLC decodes from a keyframe it can briefly report that earlier
+    timestamp after resume. The player holds the seek target for up to
+    two seconds of playback while the clock catches up.
+    The preview stops when the gesture ends, including when a frame is
+    already queued. Both video timelines use source time for chapter
+    boundaries and for each intro, recap, credits and preview range.
+    The finish time uses the selected playback speed and the local clock.
+    It follows a seek preview and keeps updating during a pause.
     With video options open, the same shoulder controls switch between
     Audio, Subtitles and Playback above the timeline. Video options
     show the decoder and source information. Chapter images come from
     the file's metadata or the same thumbnail sheets used during seeks.
     Browsing chapters leaves the playhead in place. The solo playback rate
     follows the viewer across plans and episodes. An approved phone sees it too.
-    Local changes set the device default. The phone's speed and both
-    controllers' video sizing changes are temporary.
+    Changing the speed on the Deck sets the device default. Changes
+    made from the phone and video sizing changes during playback are
+    temporary. Default video sizing uses `player.video_gravity` for this
+    profile on this device when the server supports it. Fit is the fallback.
+    With mpv, an approved phone can reposition text captions
+    for this playback session. Changing the position on the Deck takes
+    precedence. While the next episode loads, SiloCast sends its session
+    and clock but withholds track IDs until playback is ready.
+    The controller and approved phone share the same temporary episode
+    choices. Sciopticon matches a manually selected version by resolution
+    first, then matches audio and captions by language and track metadata.
+    It resolves track numbers separately for each file. A missing or
+    ambiguous match uses the usual defaults for that episode. The choices
+    expire on leaving playback or changing series, account or profile.
   - Up Next uses shared `nextEpisodeAfter` to resolve the
     successor within the season and then in the next regular season. The
     viewer can enable a cancellable five-second countdown for automatic
-    playback. On Deck draws other titles from the current profile's Home
-    rows. Choosing one ends the previous session and revokes phone approval.
+    playback. When a server advertises `playback.next_up_enabled`, the
+    profile or a device override can close regular episodes at the end.
+    Turning it off leaves manual access, shuffle and room playback intact.
+    On Deck draws other titles from the current profile's Home
+    rows. Moving up from the shelf returns to the choices, then to the
+    video with its previous pause state. Choosing another title ends the
+    previous session and revokes phone approval.
     Back returns to detail even after several episodes.
   - Opening playback options pauses solo video. The quality list comes from
     the current server plan. Quality and server track changes replan the
     existing session; invalid plans and decoder errors have bounded recovery.
-    Marker prompts use the shared skip controller with a timed undo for
-    automatic skips. The player reads device overrides and profile settings
-    through the shared settings repository. Spoiler protection uses the
-    shared episode watch-state and artwork provenance rules.
+    Automatic intro and credit skips offer a timed undo. An automatic
+    recap skip resolves each occurrence once so the viewer can rewind
+    to watch it. Watch Party keeps all marker skips manual.
+    The player reads device overrides and profile settings through the
+    shared settings repository. The playback reset intersects Android’s
+    `PlaybackResetDeviceSettings` with this profile’s effective
+    `profile_device` values. It pins the deletes to one session and reads
+    the settings back after a partial failure. Reset remains selected
+    for a retry, even if some menu entries disappear. Subtitles, theme
+    music, local settings and profile-wide choices stay intact. Spoiler protection
+    uses the shared episode watch-state and artwork provenance rules.
   - Autoplay stops for confirmation after the configured number of
     consecutive automatic starts. The limit defaults to three, per viewer.
   - Video starts use the shared file selector and this device’s effective
@@ -334,6 +406,19 @@ Added desktop platform actuals/sources:
   - Audio and subtitle preferences use the effective settings for the
     selected profile and device. The shared automatic subtitle resolver
     considers the server's full inventory, including external subtitles.
+    For selected Matroska audio on Original HTTP, both players start
+    paused, match the source ordinal against the complete decoder inventory
+    and confirm the selected ID. A mismatch requests a recovery plan with
+    `audio_track_selection_failed`. For growing HLS, mpv sets FFmpeg's
+    `live_start_index=0`; VLC uses a one-millisecond start when opening at
+    the beginning so it seeks away from the live edge.
+    Subtitle edits stay on this device unless the viewer opts into
+    profile changes. Switching to the profile clears local overrides for
+    appearance, brightness and timing (timing from settings revision 19).
+    Switching back seeds the effective style and all advertised brightness
+    ranges. Phone adjustments stay temporary in either mode. A subtitle
+    picker previews the focused value and opens at the current choice,
+    including custom colors and percentages from another client.
     Both players apply text styles and SDR brightness. The bundled mpv
     also supports position changes and editing during playback. It lifts
     bottom captions above the timeline while the controls are visible.
@@ -367,18 +452,18 @@ Text goes directly to the focused test window. The main suite connects to
 a local Silo on `127.0.0.1:8091`. Tests that change server settings, media
 or accounts start a disposable Silo instead.
 
-### Packaged checks during 0.3.4 development
+### Packaged checks for 0.3.5
 
 The local checks used clean Git archives, JDK 21, the bundled player and
-the installer. The table shows representative runs during development.
-The shared suite passed **2,643 tests** and the installer passed **seven
+the installer. Both players ran from the same package.
+The shared suite passed **2,681 tests** and the installer passed **seven
 checks**. Both controller runs used the unpacked
 Linux bundle at 1280×800 with `SILO_RIG_REMOTE=1`.
 
 | Player | Controller checks | Disposable server checks | Two-hour seek |
 |---|---:|---:|---:|
-| mpv | 94/94 | 25/25 | 8.53 s |
-| VLC | 94/94 | 25/25 | 8.52 s |
+| mpv | 102/102 | 27/27 | 8.43 s |
+| VLC | 102/102 | 27/27 | 8.43 s |
 
 The mpv controller run uses headless Gamescope and requires a hardware
 decoder. It samples composited frames to catch black video behind working
@@ -386,8 +471,19 @@ controls. VLC and both disposable server runs use Xvfb. The two controller
 runs check HTTP consent, sign-in, session restore, navigation, personal
 lists, episode actions, ratings, Calendar and controller exit. Playback
 coverage includes direct HTTP, HLS quality changes, pause, replay, Up Next
-across seasons and a simulated SiloCast phone. The rig checks stop
-acknowledgements against the playback journal.
+across seasons and a simulated SiloCast phone. The phone resolves the
+advertised port over loopback mDNS. The rig checks stop acknowledgements
+against the playback journal.
+
+A separate check replayed the original mDNS datagrams in an isolated
+Android 16 emulator. Android’s system discovery service and Silo’s
+`SiloCastNsdBrowser` resolved **Sciopticon · Playing now** with the correct
+server identity. On loopback, Silo’s Kotlin phone client connected over
+TLS and controlled playback after approval. Checks also covered a slow
+identity response, another address for the same server, an explicit
+opt-out across an upgrade and withdrawal after playback. Neither player
+advertised during Watch Party or audiobooks. Multicast and direct
+connections on a physical Wi-Fi network still need a device check.
 
 The server checks use a two-hour movie, an external subtitle and a
 two-part audiobook. They cover Watch Party hosting and guest transport,
@@ -410,10 +506,21 @@ of a manual pause.
   suites check account and profile changes, the inbox, Calendar focus,
   movie versions, one-time track choices, shuffle, preferences, badges
   and profile isolation.
+- Title checks cover short and truncated descriptions, moving and
+  selecting within one frame and navigating while versions load. A loopback
+  server varies trailer permissions, delays new results and simulates lost
+  responses. The rig checks that leaving cancels further reads and that
+  the selected trailer's QR code contains the new video ID.
+- In Search, quick moves from a result to the media filter can arrive
+  within one frame. Tests also vary when the people and requests rows
+  arrive and check that focus returns to the same person or request.
+  The controller checks hold a movie or series to open its menu, edit
+  Favorites in Search and return to the same title.
 - Search and browsing combine disposable server data with loopback
   responses for translations, Requests and mixed libraries. They check
-  reordered rows, server and personal groups, profile overrides, and
-  media filters. The large-poster layout was checked at 1280×720 and
+  adjacent logo and portrait requests, reordered rows, collection groups,
+  profile overrides, recommendation changes and media filters.
+  The large-poster layout was checked at 1280×720 and
   1280×800.
 - The buffering suite throttles playback and checks a lower HLS plan
   and restoration of the original stream. Connection tests verify the
@@ -421,17 +528,34 @@ of a manual pause.
   when the file changes, the single-stream measurement, four-reader
   comparison and isolation of credentials on redirects. Subtitle tests
   sample the rendered text with mpv and VLC after a restart.
-- Resumed HLS checks sample short subtitle cues and seek back before the
-  first segment during a manual pause. Session control tests cover server
+- Resumed HLS checks measure the picture height of a 16:9 test pattern,
+  sample short subtitle cues and seek back before the first segment
+  during a manual pause. Additional headless runs compared the finish
+  time at normal and double speed against a local clock, checked both
+  12- and 24-hour formats and measured marker positions before and
+  after a live update. Session control tests cover server
   messages, pause, resume, stop, updated markers, and expiry while paused.
   Separate checks dropped the socket, sent a stale command on reconnect
   and tested guest transport restrictions in a host-only room.
+- In two Matroska episodes, both the Italian audio and captions moved
+  from the second stream to the first. An approved phone chose them
+  and selected the next episode. A separate four-episode controller
+  check covered a missing dub, automatic fallback, restoring the original
+  selections, captions off through autoplay and a fresh start.
+  With mpv the phone also changed subtitle position during a pause
+  and playback. The app declined position changes while the next video
+  was loading and on VLC.
+- Both players started a 1080p HEVC Main 10 Matroska episode with the
+  second audio track (English 5.1) and English SDH subtitles on a local
+  Silo server. The checks covered pause, seeking, resume and switching
+  quality. A generated HEVC sample exercises growing HLS playlists.
 - An unattended headless Gamescope check kept the screensaver inhibited
   through ten minutes of playback and released the request on pause,
   stop and exit.
 
-The local server lacks `party_upgrades`. A separate loopback fixture
-checked host permissions and automatic advancement. Provider-dependent
+The local server lacks `party_upgrades` and `playback.next_up_enabled`.
+Separate loopback fixtures checked host permissions, room advancement
+and closing regular episodes with automatic Up Next disabled. Provider-dependent
 subtitle, translation and request flows also used controlled responses.
 No external transcription or translation service was used.
 
