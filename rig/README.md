@@ -69,6 +69,7 @@ python3 rig/test_alerts.py    # realtime inbox, calendar, exact episode and retu
 python3 rig/test_playback_control.py  # live session commands, markers and pause expiry
 python3 rig/test_search.py    # featured translation, scoped people and request results
 python3 rig/test_titles.py    # watched status, grouped encodes, collections, shuffle
+python3 rig/test_detail_actions.py  # description focus, trailer permissions and delayed results
 python3 rig/test_remux.py     # start a growing HLS playlist with alternate audio
 python3 rig/test_remote_episode.py  # approved phone while the next video opens (Python 3.13+)
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
@@ -211,6 +212,11 @@ choices, pause and requested time on the timeline. The suite also checks
 watched state, collection edits and shuffle. With VLC it starts a second
 JVM using the app's classes (JDK 21+ on PATH or `SILO_JDK`). It forces garbage
 collection during 12 early exits and fails if a native callback is lost.
+
+The detail actions suite uses a loopback proxy to vary description length,
+trailer permissions, search responses and the trailers on a title. It
+checks cancellation and decodes the selected trailer's QR code in memory
+without opening YouTube.
 
 The buffering suite creates its own server. A loopback proxy throttles a
 generated video after startup. The test checks the measured throughput, the

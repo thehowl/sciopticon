@@ -324,7 +324,10 @@ choose tracks before starting. The choices apply to this playback only.
 **Automatic** follows your saved settings. **Off** disables subtitles
 even when your settings normally turn them on.
 **Trailers and extras** plays bonus videos stored on your server. For
-YouTube trailers, scan the QR code to watch on another device.
+YouTube trailers, scan the QR code to watch on another device. If a
+movie or series is missing a trailer, choose **Find trailers** in its
+title options when your server offers it. Sciopticon opens new results
+as they arrive. Going back stops checking for results.
 
 Choose **My collections** in title options or from a movie or series
 card on Home, in Discover or in a library section. You can create a

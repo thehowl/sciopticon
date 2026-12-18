@@ -29,7 +29,7 @@ sealed interface TrailerRailEntry {
     val thumbhash: String?
 
     data class Remote(val video: ItemVideo) : TrailerRailEntry {
-        override val key = "remote:${video.site}:${video.siteKey}"
+        override val key = "remote:${video.site.lowercase()}:${video.siteKey}"
         override val title = video.name?.trim()?.takeIf { it.isNotEmpty() }?.let(UiText::Raw)
             ?: extraKindLabel(video.kind)
         override val kind = video.kind

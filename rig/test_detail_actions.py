@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Check synopsis focus and profile-bound trailer searches on a disposable server."""
+import http.server
+import json
+import os
+import tempfile
+import threading
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import test_linux_tv as rig
+from test_buffering import SlowLink
+from test_device_login import actions, decode_qr, qr_classpath
+from test_linux_tv import drive, read_log, wait_log, wait_screen
+from test_playback_control import login
+from test_server_features import api, server
+from test_titles import media, setup
+
+
+class Actions(SlowLink):
+    def end_headers(self):
+        # This HTTP/1.0 fixture closes each socket. Single-attempt requests cannot retry a stale one.
+        self.send_header("Connection", "close")
+        super().end_headers()
+
+    def reply(self, body, status=200):
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        link = self.server
+        path = urlsplit(self.path).path
+        if path.endswith("/capabilities/trailers"):
+            return self.reply(dict(state="available", allowed=link.allowed, supported_types=["movie"]))
+        if path.endswith("/catalog/items/" + link.movie):
+            item = dict(link.item, overview=link.overview)
+            item.pop("user_state", None)
+            existing = dict(site="YouTube", kind="trailer", name="Original trailer", site_key="Abcdef12345")
+            item["videos"] = [existing]
+            if link.queued:
+                link.polls.append((self.headers.get("X-Profile-Id"), parse_qs(urlsplit(self.path).query).get("library_id")))
+                # The provider name is case-insensitive, but the video ID is not.
+                video = dict(site="youtube", kind="trailer", name="New trailer", site_key="abcdef12345")
+                item["videos"] = [dict(existing, site="youtube"), dict(video, site_key="broken"), dict(video, site="unsupported")]
+                if len(link.polls) > 1:
+                    item["videos"].append(video)
+            return self.reply(item)
+        return super().dispatch()
+
+    def do_POST(self):
+        link = self.server
+        if urlsplit(self.path).path.endswith("/catalog/items/" + link.movie + "/trailers/refresh"):
+            link.requests.append(self.headers.get("X-Profile-Id"))
+            link.queued = link.receipt == "queued"
+            if link.receipt == "lost":
+                return self.reply({}, 503)
+            if link.receipt == "limited":
+                return self.reply({}, 429)
+            return self.reply(dict(status=link.receipt), 202 if link.queued else 200)
+        return super().dispatch()
+
+
+def exercise(root, link):
+    password, headers, link.movie, _ = setup(link.origin)
+    profile = headers["X-Profile-Id"]
+    library = next(lib["id"] for lib in api(link.origin, "user/libraries", headers=headers)["items"]
+                   if lib["type"] == "movies")
+    link.item = api(link.origin, "catalog/items/" + link.movie, headers=headers)
+    link.requests, link.polls = [], []
+    link.queued = link.allowed = False
+    link.overview = "A short film about a cinema."
+    login(root / "app", f"http://127.0.0.1:{link.server_port}", password)
+    actions("Select")
+    wait_log("detail-actions:")
+    mark = len(read_log())
+    actions("Up Select")
+    wait_log("player-started:", 20, after=mark)
+    actions("Back")
+    wait_log("acknowledged=true", after=mark)
+    wait_log("detail-actions:", after=mark)
+    print("PASS a short description takes no controller focus")
+    link.overview = "After the last screening, the audience stayed to talk for hours. " * 56
+    actions("Back")
+    wait_log("back:Shell", after=mark)
+    wait_screen(.65)
+    mark = len(read_log())
+    actions("Select")
+    wait_log("detail-actions:", after=mark)
+    wait_screen(.45)
+    actions("Up")
+    rig.shot("highlight")
+    actions("Select")
+    rig.shot("expanded")
+    actions("Down Down Down")
+    wait_screen(.4)
+    rig.shot("scrolled")
+    assert "navigate:Player" not in read_log()[mark:]
+    actions("Back Down")
+    drive.tap("Y", .45)
+    wait_log("trailer-search:available=false", after=mark)
+    assert not link.requests
+    print("PASS a truncated description opens and scrolls, and a denied trailer search stays hidden")
+
+    actions("Back")
+    link.allowed = True
+    mark = len(read_log())
+    drive.tap("Y", .45)
+    wait_log("trailer-search:available=true", after=mark)
+    actions("Down " * 9 + "Up")
+    rig.shot("find-trailers")
+    link.receipt = "queued"
+    mark = len(read_log())
+    actions("Select")
+    wait_log("trailer-refresh:Queued", after=mark)
+    actions("Back")
+    wait_log("title-options:movie", after=mark)
+    wait_screen(3.5)  # Past the first scheduled read.
+    assert link.requests == [profile] and not link.polls
+    print("PASS leaving a queued trailer search cancels the next read")
+    for receipt in ("cooldown", "disabled", "limited", "lost", "queued"):
+        link.receipt = receipt
+        mark = len(read_log())
+        actions("Select")
+        expected = "failed" if receipt in ("lost", "limited") else receipt.capitalize()
+        wait_log("trailer-refresh:" + expected, after=mark)
+        wait_screen(.45)
+        rig.shot(receipt)
+        if receipt != "queued":
+            actions("Back")
+            assert not link.polls
+    wait_log("title-extras:", 15, after=mark)
+    assert link.requests == [profile] * 6
+    assert link.polls == [(profile, [str(library)])] * 2, len(link.polls)
+    assert "title-extras:2" in read_log()[mark:]
+    wait_screen(.45)
+    rig.shot("found")
+    actions("Select")
+    assert decode_qr(qr_classpath()).strip() == "https://youtu.be/abcdef12345"
+    print("PASS cooldown, disabled, rate limited and lost responses issue no repeat POST")
+    print("PASS search retains the library and profile and focuses the new playable trailer with the correct QR code")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Run with Python assertions enabled")
+    rig.STATE.mkdir(parents=True, exist_ok=True)
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = rig.NO_BUS
+    with tempfile.TemporaryDirectory(dir=rig.STATE) as folder:
+        root = Path(folder).resolve()
+        media(root / "media")
+        with server(root / "media") as base, http.server.ThreadingHTTPServer(("127.0.0.1", 0), Actions) as link:
+            link.origin, link.media, link.changes = base, None, []
+            threading.Thread(target=link.serve_forever, daemon=True).start()
+            try:
+                exercise(root, link)
+            finally:
+                rig.stop_app()
+                link.shutdown()

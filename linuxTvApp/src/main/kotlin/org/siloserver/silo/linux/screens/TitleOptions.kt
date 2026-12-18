@@ -27,12 +27,12 @@ import org.siloserver.silo.model.catalog.canResume
 import org.siloserver.silo.model.catalog.isSpecialsForDisplay
 import org.siloserver.silo.model.catalog.normalizedEditionKey
 import org.siloserver.silo.model.catalog.playbackEditions
-import org.siloserver.silo.model.catalog.TrailerRailEntry
-import org.siloserver.silo.model.catalog.trailerRailEntries
 import org.siloserver.silo.model.playback.buildPlaybackSubtitleChoices
 import org.siloserver.silo.model.shuffle.ShuffleScopeKind
 import org.siloserver.silo.model.shuffle.canShuffleSeason
 import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.network.AuthScopeSnapshot
+import org.siloserver.silo.network.getOrNull
 
 internal data class WatchedChange(val id: String, val name: String, val watched: Boolean) {
     val label = when {
@@ -83,6 +83,19 @@ internal fun TitleOptions(
     var versions by remember { mutableStateOf(false) }
     var collections by remember { mutableStateOf(false) }
     val focus = remember { mutableIntStateOf(0) }
+    var trailerOwner by remember(item.contentId) { mutableStateOf<AuthScopeSnapshot?>(null) }
+    var finding by remember(item.contentId) { mutableStateOf(false) }
+    LaunchedEffect(item.contentId) {
+        if (item.type != "movie" && item.type != "series") return@LaunchedEffect
+        val owner = app.profileRepository.captureIdentityScope() ?: return@LaunchedEffect
+        if (owner.profileId.isNullOrBlank()) return@LaunchedEffect
+        if (app.catalogRepository.canRefreshTrailers(item.type, owner).getOrNull() == true) trailerOwner = owner
+        app.trace("trailer-search:available=${trailerOwner != null}")
+    }
+    if (finding) {
+        FindTrailers(app, item, libraryId, requireNotNull(trailerOwner)) { finding = false }
+        return
+    }
     var information by remember { mutableStateOf(false) }
     if (information) {
         TitleInformation(item) { information = false }
@@ -105,14 +118,7 @@ internal fun TitleOptions(
 
     val shuffle = rememberShuffle(app)
     val interest = recommendationOption(app, item.contentId, item.type, item.userState?.notInterested, onChanged)
-    val extras = remember(item.extras, item.videos) {
-        trailerRailEntries(item).filter { entry ->
-            when (entry) {
-                is TrailerRailEntry.Local -> entry.extra.contentId.isNotBlank()
-                is TrailerRailEntry.Remote -> entry.video.siteKey.matches(Regex("[A-Za-z0-9_-]{11}"))
-            }
-        }
-    }
+    val extras = remember(item.extras, item.videos) { item.playableExtras() }
     val actions = buildList {
         fun watched(id: String, name: String, played: Boolean?) {
             val choice = WatchedChange(id, name, played != true)
@@ -142,6 +148,7 @@ internal fun TitleOptions(
         })
         translation?.let { add(it) }
         add(TvOption("About this title") { information = true })
+        if (trailerOwner != null) add(TvOption("Find trailers") { finding = true })
         interest?.let { add(it) }
         add(TvOption("Back", onBack))
     }
