@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonPrimitive
 import org.siloserver.silo.domain.player.BufferingQualityMode
 import org.siloserver.silo.domain.player.IntroSkipMode
@@ -71,9 +72,30 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
     val settings = app.viewing
     val focus = remember { mutableIntStateOf(0) }
     var picker by remember { mutableStateOf<String?>(null) }
+    var confirmingReset by remember { mutableStateOf(false) }
+    var resetRequested by remember { mutableStateOf(false) }
     val key = picker
     LaunchedEffect(Unit) { app.trace("viewing-options") }
-    if (key == SettingKeys.PLAYBACK_NEXT_UP_ENABLED) {
+    LaunchedEffect(resetRequested, settings.busy) {
+        if (resetRequested && !settings.busy) {
+            delay(4_000)
+            resetRequested = false
+        }
+    }
+    if (confirmingReset) {
+        TvOptionList("Reset playback on this device?", listOf(
+            TvOption("Cancel") { confirmingReset = false },
+            TvOption("Reset playback") {
+                settings.resetPlayback()
+                resetRequested = true
+                confirmingReset = false
+                focus.intValue = 0
+            },
+        ), { confirmingReset = false },
+            "Restore playback defaults for this profile here. Subtitles, theme music and other devices stay as they are.")
+        return
+    }
+    if (key == Keys.NextUpEnabled) {
         val choices = buildList {
             for (show in listOf(true, false)) {
                 val label = if (show) "On" else "Off"
@@ -171,10 +193,10 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
             })
         }
         if (settings.supports(Keys.IntroSkipMode)) add(TvOption("Intros    ·    ${settings.intro.label()}") { picker = Keys.IntroSkipMode })
-        toggle(SettingKeys.PLAYBACK_AUTO_SKIP_RECAP, "Skip recaps", settings.skipRecap)
+        toggle(Keys.AutoSkipRecap, "Skip recaps", settings.skipRecap)
         toggle(Keys.AutoSkipCredits, "Skip credits", settings.skipCredits)
-        if (settings.supports(SettingKeys.PLAYBACK_NEXT_UP_ENABLED)) {
-            add(TvOption("Up Next for episodes    ·    ${enabled(settings.showNextUp)}") { picker = SettingKeys.PLAYBACK_NEXT_UP_ENABLED })
+        if (settings.supports(Keys.NextUpEnabled)) {
+            add(TvOption("Up Next for episodes    ·    ${enabled(settings.showNextUp)}") { picker = Keys.NextUpEnabled })
         }
         val autoplay = if (settings.showNextUp) "Play next automatically" else "Autoplay in shuffle"
         add(TvOption("$autoplay    ·    ${enabled(settings.autoplay)}") { settings.setAutoplay(!settings.autoplay) })
@@ -195,8 +217,8 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
             if (settings.supports(id)) add(TvOption("$label    ·    ${settings.tapSeconds(id)} seconds") { picker = id })
         }
         if (settings.overridden(Keys.AutoPlayNext)) add(TvOption("Use profile autoplay") { settings.save(Keys.AutoPlayNext, null) })
-        if (settings.overridden(SettingKeys.PLAYBACK_AUTO_SKIP_RECAP)) add(TvOption("Use profile recap setting") {
-            settings.save(SettingKeys.PLAYBACK_AUTO_SKIP_RECAP, null)
+        if (settings.overridden(Keys.AutoSkipRecap)) add(TvOption("Use profile recap setting") {
+            settings.save(Keys.AutoSkipRecap, null)
         })
         if (settings.overridden(Keys.AutoSkipCredits)) add(TvOption("Use profile credits setting") { settings.save(Keys.AutoSkipCredits, null) })
         toggle(Keys.ThemeMusicEnabled, "Theme music on detail pages", settings.themeMusic)
@@ -210,10 +232,14 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         if (settings.supports(Keys.BufferingQualityMode)) add(TvOption("Lower quality when buffering    ·    ${settings.bufferingMode.label()}") {
             picker = Keys.BufferingQualityMode
         })
+        if (settings.playbackOverrides.isNotEmpty()) {
+            add(TvOption("Reset playback for this device…") { confirmingReset = true })
+        }
         add(TvOption("Refresh from server", settings::refresh))
         add(TvOption("Back", onBack))
     }
     TvOptionList("Playback and spoilers", options, onBack,
-        "Skip intervals and spoiler settings follow your profile. Other playback changes apply to this device.",
+        if (resetRequested && settings.error == null && settings.playbackOverrides.isEmpty()) "Playback reset for this profile on this device."
+        else "Skip intervals and spoiler settings follow your profile. Other playback changes apply to this device.",
         error = settings.error, busy = settings.busy, focus = focus)
 }

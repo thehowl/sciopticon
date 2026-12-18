@@ -240,6 +240,29 @@ def exercise(root, base, password, headers, movie, series):
     remember_sort(True)
     print("PASS disabling saved filters keeps this session's sort and clears it on a profile switch")
 
+    mark = len(read_log())
+    drive.tap("START", .4)
+    actions("Down Select")
+    wait_log("navigate:Settings", after=mark)
+    actions("Down " * 6 + "Select")
+    wait_log("viewing-options", after=mark)
+    if has_next_up:
+        actions("Down " * 3 + "Select Down Select")
+        wait_log(":next_up=false", after=mark)
+    # Reset is just above Refresh and Back, regardless of optional settings.
+    actions("Down " * 25 + "Up Up Select")
+    rig.shot("confirm-reset")
+    actions("Select")
+    assert "playback-reset:" not in read_log()[mark:]
+    actions("Select Down Select")
+    wait_log(f"playback-reset:requested={5 if has_next_up else 4}:confirmed=true", after=mark)
+    wait_log("buffering-mode:always:supported=true", after=mark)
+    wait_log("credits=false:next=30:autoplay=false:images=true:overviews=true", after=mark)
+    wait_log(":next_up=true", after=mark)
+    wait_screen(.45)
+    rig.shot("reset")
+    print("PASS reset defaults to cancel, then clears only playback overrides and preserves profile spoilers")
+
 
 if __name__ == "__main__":
     if not __debug__:

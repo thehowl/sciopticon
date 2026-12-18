@@ -122,14 +122,14 @@ internal class ViewingSettings(
         tapSeconds(SeekIntervals.key(media, SeekDirection.Forward)),
     )
     val intro get() = IntroSkipMode.fromWire(value(Keys.IntroSkipMode)) ?: IntroSkipMode.Default
-    val skipRecap get() = value(SettingKeys.PLAYBACK_AUTO_SKIP_RECAP).toBoolean()
+    val skipRecap get() = value(Keys.AutoSkipRecap).toBoolean()
     val skipCredits get() = value(Keys.AutoSkipCredits).toBoolean()
     val themeMusic get() = value(Keys.ThemeMusicEnabled).toBoolean()
     val loopThemes get() = value(Keys.ThemeMusicLoop).toBoolean()
     val videoSpeed get() = PlaybackSpeedRange.normalize(value(Keys.PlaybackSpeed)?.toDoubleOrNull() ?: 1.0)
     val timerMinutes get() = value(Keys.SleepTimerDefaultMinutes)?.toIntOrNull()?.coerceIn(0, 240) ?: 30
     val subtitleDelayMs get() = value(Keys.SubtitleSyncMs)?.toLongOrNull()?.coerceIn(-10000, 10000) ?: 0L
-    val showNextUp get() = value(SettingKeys.PLAYBACK_NEXT_UP_ENABLED)?.toBooleanStrictOrNull() ?: true
+    val showNextUp get() = value(Keys.NextUpEnabled)?.toBooleanStrictOrNull() ?: true
     val nextPrompt get() = value(Keys.NextUpPromptSeconds)?.toIntOrNull()?.coerceIn(0, 120) ?: 30
     // Keep an untouched Sciopticon installation opt-in. Honor an explicit server preference.
     val autoplay get() = if (values[Keys.AutoPlayNext]?.scope == null) localAutoplay
@@ -220,6 +220,9 @@ internal class ViewingSettings(
     fun refresh() = resolve(null, null)
     fun save(key: String, value: JsonElement?) = resolve(key, value)
 
+    val playbackOverrides get() = Keys.PlaybackResetDeviceSettings.filter(::overridden)
+    fun resetPlayback() = resolve(null, null, reset = playbackOverrides)
+
     fun rememberSpeed(speed: Double) {
         rememberPlayback(Keys.PlaybackSpeed, JsonPrimitive(speed))
     }
@@ -272,7 +275,7 @@ internal class ViewingSettings(
         }
     }
 
-    private fun resolve(key: String?, value: JsonElement?, tvFamily: Boolean = false) {
+    private fun resolve(key: String?, value: JsonElement?, tvFamily: Boolean = false, reset: List<String> = emptyList()) {
         if (busy) return
         busy = true
         error = null
@@ -282,6 +285,12 @@ internal class ViewingSettings(
                 if (owner?.profileId == null) {
                     error = "Choose a profile to change viewing preferences."
                     return@launch
+                }
+                // Deletes are independent. Re-read even after a lost response so a
+                // retry only clears the overrides that are still on this device.
+                for (id in reset) {
+                    if (repo.clearProfileDeviceValue(id, owner) !is ApiResult.Success) break
+                    if (!isActive) return@launch
                 }
                 if (key == SettingKeys.CATALOG_METADATA_LANGUAGE) {
                     // This write also invalidates cached descriptions in the old language.
@@ -312,10 +321,11 @@ internal class ViewingSettings(
                 }
                 // Older servers reject the entire batch if they don't know a key.
                 val mode = Keys.BufferingQualityMode
-                val manifest = if (key == null) app.settingsApi.contractKeys() else null
+                val refresh = key == null && reset.isEmpty()
+                val manifest = if (refresh) app.settingsApi.contractKeys() else null
                 if (!isActive) return@launch
                 val extras = (badgeKeys + mode + Keys.SubtitleBrightness + SettingKeys.CATALOG_SHOW_ADVISORY_AGE +
-                    SettingKeys.PLAYBACK_AUTO_SKIP_RECAP + SettingKeys.PLAYBACK_NEXT_UP_ENABLED).filter { id ->
+                    Keys.AutoSkipRecap + Keys.NextUpEnabled).filter { id ->
                     if (manifest is ApiResult.Success) id in manifest.data else supports(id)
                 }
                 val available = mode in extras
@@ -323,6 +333,11 @@ internal class ViewingSettings(
                 if (!isActive) return@launch
                 if (result is ApiResult.Success) {
                     values = result.data.settings.associateBy { it.key }
+                    if (reset.isNotEmpty()) {
+                        val confirmed = reset.all { supports(it) && !overridden(it) }
+                        app.trace("playback-reset:requested=${reset.size}:confirmed=$confirmed")
+                        if (!confirmed) error = "Some playback settings couldn’t be reset. Try again."
+                    }
                     if (available || manifest is ApiResult.Success) {
                         bufferingMode = BufferingQualityMode.fromWire(this@ViewingSettings.value(mode)) ?: BufferingQualityMode.Default
                         app.preferences.edit().putString(modeKey, bufferingMode.wireValue.takeIf { available }).apply()
@@ -333,11 +348,11 @@ internal class ViewingSettings(
                     if (key == Keys.AutoPlayNext) app.trace("autoplay:$autoplay")
                     app.trace("viewing-settings:count=${values.size}:intro=${intro.wireValue}:credits=$skipCredits" +
                         ":next=$nextPrompt:autoplay=$autoplay:images=${spoilers.hideImages}:overviews=${spoilers.hideOverviews}" +
-                        ":resolution=$resolution:bitrate=$bitrate:recap=$skipRecap")
+                        ":resolution=$resolution:bitrate=$bitrate:recap=$skipRecap:next_up=$showNextUp")
                     app.trace("description-language:${this@ViewingSettings.value(SettingKeys.CATALOG_METADATA_LANGUAGE) ?: "library"}")
                     app.trace("cards:${cards.posterSize.raw}:${cardScope ?: "default"}")
                     if (badgeKeys.any(::supports)) {
-                        if (key == null || badgeConfig == null) {
+                        if (refresh || badgeConfig == null) {
                             val config = repo.overlayConfig()
                             if (!isActive) return@launch
                             if (config is ApiResult.Success) badgeConfig = config.data

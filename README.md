@@ -437,6 +437,11 @@ After three automatic starts, **Still watching?** waits for you to start
 the next title. Using the playback controls resets the count. Choose a
 different limit or turn the prompt off in **Playback and spoilers**.
 
+**Reset playback for this device** clears the current profile’s playback
+overrides stored by Silo for this device, including video quality, audio
+language, speed, sleep timer, skips and Up Next. It keeps subtitles, theme
+music, profile-wide choices and local settings such as resume rewind.
+
 The same menu lets you set separate resolution and bitrate limits for
 video on this device. Choosing a specific quality during playback uses
 that stream’s bitrate. Choose **Auto** to restore your saved bitrate limit.
