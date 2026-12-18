@@ -33,6 +33,7 @@ import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.ebook.MediaRelatedItem
+import org.siloserver.silo.model.playback.formatPlaybackQualityBitrate
 import kotlin.math.roundToInt
 
 internal fun ItemDetail.bookTitle() = AudiobookDetailFormatting.cleanTitle(title, audiobook?.series?.name)
@@ -131,6 +132,7 @@ internal fun BookContents(
     }
     val title = page
     val books = sections[title]
+    val partFiles = if (title == "Parts") remember(item) { item.versions.associateBy { it.fileId } } else emptyMap()
     fun play(seconds: Double) {
         // Pass a whole-book offset. The player resolves the part and its local time.
         app.openPlayer(item.contentId, route.libraryId, startPosition = seconds, titleHint = item.title)
@@ -138,13 +140,17 @@ internal fun BookContents(
     val options = buildList {
         if (title == "Chapters") {
             timeline?.chapters?.forEach { chapter ->
-                add(TvOption(chapter.optionLabel(progress.current?.index)) { play(chapter.startSeconds) })
+                add(TvOption(chapter.optionLabel(progress.current?.index, showPart = !timeline.isSingle)) {
+                    play(chapter.startSeconds)
+                })
             }
         } else if (title == "Parts") {
             timeline?.tracks?.forEach { part ->
-                add(TvOption("Part ${part.index + 1}    ·    ${formatPlayerTime((part.startOffsetSeconds * 1000).toLong())}") {
-                    play(part.startOffsetSeconds)
-                })
+                val file = partFiles[part.fileId]
+                val name = file?.fileName?.trim()?.takeIf { it.isNotEmpty() }
+                val label = "Part ${part.index + 1}" + name?.let { "  ·  $it" }.orEmpty()
+                val start = formatPlayerTime((part.startOffsetSeconds * 1000).toLong())
+                add(TvOption("$label    ·    $start") { play(part.startOffsetSeconds) })
             }
         } else if (books != null) {
             books.forEachIndexed { index, entry ->
@@ -182,7 +188,18 @@ internal fun BookContents(
         app.trace("book-contents:page=${title ?: "Book"}:count=${options.size}:focus=${selection.intValue}")
     }
     val heading = if (title == "In this series") book?.series?.name?.ifBlank { null } ?: title else title
+    val part = if (title == "Parts") timeline?.tracks?.getOrNull(selection.intValue) else null
     val hint = when {
+        part != null -> {
+            val file = partFiles[part.fileId]
+            val details = listOfNotNull(
+                "Duration ${formatPlayerTime((part.durationSeconds * 1000).toLong())}",
+                file?.codecAudio?.trim()?.takeIf { it.isNotEmpty() }?.uppercase(),
+                file?.container?.trim()?.takeIf { it.isNotEmpty() }?.uppercase(),
+                file?.bitrate?.let { formatPlaybackQualityBitrate(it / 1000) },
+            ).distinct().joinToString("  ·  ")
+            "$details\n{Select} Play part     {Back} Back"
+        }
         title == "More like this" && books == null && similar == null -> "Looking for similar books…"
         title != null && options.isEmpty() -> "No books are available here."
         else -> "{Select} Select     {Back} Back"

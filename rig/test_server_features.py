@@ -602,6 +602,7 @@ def audiobook():
     rig.shot("book-chapters")
     actions("Back Down Select")
     wait_log("book-contents:page=Parts:count=2")
+    rig.shot("book-parts")
     actions("Down Select")
     wait_log("audio-ready:part=2:chapters=2:offset_ms=18000")
     mark = len(read_log())
@@ -625,9 +626,16 @@ def audiobook():
     wait_log("player-play:", after=again)
     print("PASS About this book restores focus and keeps playback paused until the menu closes")
 
-    actions("Up Down Select Right Right Right Right Right Down Select")
-    wait_log("audio-rate:1.25")
-    wait_log("narration-default:1.25")
+    mark = len(read_log())
+    actions("Up Down Select " + "Down " * 5 + "Select")
+    wait_log("audio-rate:1.25", after=mark)
+    actions("Right")
+    wait_log("audio-rate:1.3", after=mark)
+    assert "player-play:" not in read_log()[mark:] and "player-seek:" not in read_log()[mark:]
+    assert "narration-default:" not in read_log()[mark:]
+    actions("Left Down Select")
+    wait_log("narration-default:1.25", after=mark)
+    print("PASS narration preset stays open for fine adjustment until the default is saved")
     actions("Up Down Down Select Select")
     wait_log("bookmarks:count=1")
     mark = len(read_log())

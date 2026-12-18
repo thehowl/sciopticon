@@ -242,8 +242,10 @@ Added desktop platform actuals/sources:
     book. **Chapters** on the book page and in **Explore book** both open
     on the saved chapter. Selecting one plays it from the start; **Resume**
     continues at the saved position. **Explore book** also links to other
-    narrations, recommendations and parts. The player stitches audiobook
-    parts with the shared timeline. Marking a book finished or
+    narrations, recommendations and parts. Multipart chapter lists on the
+    book page identify each part. **Parts** shows file names and start times;
+    highlighting a file shows its length and available audio details.
+    The player stitches parts with the shared timeline. Marking a book finished or
     unfinished asks for confirmation before clearing its resume point.
     The player reports whole-book progress separately from per-file sessions
     and offers chapters, speed, encrypted local bookmarks and a sleep timer.
@@ -257,8 +259,9 @@ Added desktop platform actuals/sources:
     remaining, even while playback is paused.
     When a description is available, **Listening → About this book** shows
     the full text and credits without leaving the player.
-    The saved narration speed is local to the viewer. Tap intervals follow
-    the profile independently for audiobooks and video. On older servers
+    Speed presets stay open for fine adjustment in 0.05× steps. Saving a
+    default applies it to this viewer’s audiobooks on this device. Tap intervals
+    follow the profile independently for audiobooks and video. On older servers
     without these settings, **Listening** saves audiobook intervals for
     the current profile on this device. Both directions default to ten seconds.
   - Settings groups related actions and explains the current choice next

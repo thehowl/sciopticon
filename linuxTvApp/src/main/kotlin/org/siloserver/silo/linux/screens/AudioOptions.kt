@@ -109,10 +109,11 @@ internal fun AudioPlaybackChapter.heading(count: Int): String {
     return "Chapter ${index + 1} of $count" + label?.let { "    ·    $it" }.orEmpty()
 }
 
-internal fun AudioPlaybackChapter.optionLabel(currentIndex: Int?): String {
+internal fun AudioPlaybackChapter.optionLabel(currentIndex: Int?, showPart: Boolean = false): String {
     val time = formatPlayerTime((startSeconds * 1000).toLong())
-    val status = if (index == currentIndex) "Current  ·  $time" else time
-    return "$displayTitle    ·    $status"
+    val status = (if (index == currentIndex) "Current  ·  " else "") +
+        (if (showPart) "Part ${trackIndex + 1}  ·  " else "")
+    return "$displayTitle    ·    $status$time"
 }
 
 private val AudiobookBookmark.label: String
@@ -237,7 +238,6 @@ internal fun AudioOptions(
                 listOf(.5f, .75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f).forEach { speed ->
                     add(TvOption("$speed×" + if (speed == listening.rate) "    ·    Selected" else "") {
                         listening.setRate(speed)
-                        dismiss()
                     })
                 }
             }
