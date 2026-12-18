@@ -35,7 +35,7 @@ def exercise(root, base, password):
         wait_log("viewing-settings:", 5, after=mark)
 
     change("Down Down Select Down Select")
-    actions("Down " * 4 + "Select")
+    actions("Down Down Select")
     rig.shot("appearance")
     change("Select Down Down Down Select")
     change("Down Down Select Down Select")

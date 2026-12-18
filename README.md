@@ -165,10 +165,14 @@ bookmarks. Bookmarks stay on this device for the current server and profile.
 
 On Home, a preview follows the focused card. Press Y to change watchlist,
 favorite or watched status, or remove a card from Continue Watching or Next Up.
-In Movies or Shows, press Y for sorting, genre and rating filters, library
-sections and collections. B and **Show results** both apply your changes.
-Sciopticon remembers them on this device for each profile and library.
-**Reset filters** restores the server order and shows all genres and ratings.
+Open library options to sort titles, filter the library or browse sections
+and collections. **Filter titles** includes watch status, decade and the
+categories available for this library, such as genre, rating, language
+or narrator. Pick several values in a category to include any of them.
+**Match** controls whether all categories or any one of them must match.
+Going back from library options or choosing **Show results** applies
+your changes. Sciopticon remembers them on this device for each profile
+and library. **Reset filters** clears every category and restores server order.
 In Search, Y opens matching people.
 On Home, **Explore all** opens the full list at the end of a row.
 

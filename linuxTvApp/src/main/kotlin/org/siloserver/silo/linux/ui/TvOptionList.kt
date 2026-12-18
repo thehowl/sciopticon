@@ -1,8 +1,11 @@
 package org.siloserver.silo.linux.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -14,10 +17,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.siloserver.silo.linux.input.RegisterTvInput
@@ -34,13 +41,10 @@ internal fun TvOptionList(
     error: String? = null,
     busy: Boolean = false,
     busyLabel: String = "Saving…",
+    focus: MutableIntState = remember { mutableIntStateOf(0) },
 ) {
-    var position by remember { mutableStateOf(0) }
+    var position by focus
     val focused = position.coerceIn(0, items.lastIndex.coerceAtLeast(0))
-    val scroll = rememberLazyListState()
-    LaunchedEffect(focused, items.size) {
-        if (focused >= 0) scroll.scrollToItem((focused - 2).coerceAtLeast(0))
-    }
     fun activate(i: Int) {
         if (busy) return
         position = i
@@ -55,19 +59,62 @@ internal fun TvOptionList(
             else -> Unit
         }
     }
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = 120.dp, vertical = 42.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+    OptionPanel(title, if (busy) busyLabel else hint, error, items.map { it.label }, focused, ::activate)
+}
+
+@Composable
+internal fun OptionPanel(
+    title: String,
+    hint: String,
+    error: String?,
+    labels: List<String>,
+    focused: Int,
+    activate: (Int) -> Unit,
+) {
+    val scroll = rememberLazyListState()
+    LaunchedEffect(focused, labels.size) {
+        val layout = scroll.layoutInfo
+        val row = layout.visibleItemsInfo.firstOrNull { it.index == focused }
+        if (row == null || row.offset < 0 || row.offset + row.size > layout.viewportEndOffset - layout.afterContentPadding) {
+            scroll.scrollToItem((focused - 3).coerceAtLeast(0))
+        }
+    }
+    Row(
+        Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(TvColors.SurfaceElevated, TvColors.Background)))
+            .padding(horizontal = 72.dp, vertical = 44.dp),
+        horizontalArrangement = Arrangement.spacedBy(56.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-        PromptText(if (busy) busyLabel else hint, color = TvColors.SecondaryText,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
-        error?.let { Text(it, color = TvColors.Error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-        LazyColumn(state = scroll, contentPadding = PaddingValues(vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            itemsIndexed(items) { i, item ->
-                TvPillButton(item.label, i == focused, { activate(i) }, modifier = Modifier.fillMaxWidth())
+        Column(Modifier.weight(.37f), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Text(title, color = TvColors.OnSurface, style = MaterialTheme.typography.displayMedium,
+                maxLines = 4, overflow = TextOverflow.Ellipsis)
+            PromptText(hint, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyLarge,
+                maxLines = 7, overflow = TextOverflow.Ellipsis)
+            error?.let { Text(it, color = TvColors.Error, maxLines = 5, overflow = TextOverflow.Ellipsis) }
+            if (labels.size > 10) Text("${focused + 1} / ${labels.size}",
+                color = TvColors.SecondaryText, style = MaterialTheme.typography.labelLarge)
+        }
+        LazyColumn(Modifier.weight(.63f), state = scroll, contentPadding = PaddingValues(vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            itemsIndexed(labels) { i, label ->
+                val active = i == focused
+                Row(
+                    Modifier.fillMaxWidth().clip(TvCardShape)
+                        .background(if (active) TvColors.FocusedContainer else TvColors.SubtleSurface)
+                        .clickable { activate(i) }.padding(horizontal = 22.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val parts = label.split("    ·    ", limit = 2)
+                    val color = if (active) TvColors.FocusedContent else TvColors.OnSurface
+                    Text(parts.first(), Modifier.weight(1f), color = color, style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (parts.size == 2) {
+                        Text(parts.last(), Modifier.fillMaxWidth(.48f), color = if (active) color else TvColors.SecondaryText,
+                            style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
         }
     }

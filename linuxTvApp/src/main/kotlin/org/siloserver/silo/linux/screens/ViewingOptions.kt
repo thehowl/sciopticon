@@ -3,6 +3,7 @@ package org.siloserver.silo.linux.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -26,6 +27,7 @@ private fun limit(value: Int) = if (value == 0) "Never" else "After $value autop
 @Composable
 internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
     val settings = app.viewing
+    val focus = remember { mutableIntStateOf(0) }
     var picker by remember { mutableStateOf<String?>(null) }
     val key = picker
     LaunchedEffect(Unit) { app.trace("viewing-options") }
@@ -89,5 +91,5 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
     }
     TvOptionList("Playback and spoilers", options, onBack,
         "Playback changes apply to this device. Spoiler settings follow this profile across devices.",
-        error = settings.error, busy = settings.busy)
+        error = settings.error, busy = settings.busy, focus = focus)
 }

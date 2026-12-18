@@ -1,34 +1,27 @@
 package org.siloserver.silo.linux.screens
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import org.siloserver.silo.catalog.filter.BrowseFacetMediaType
+import org.siloserver.silo.catalog.filter.CatalogFacet
+import org.siloserver.silo.catalog.filter.CatalogFilterState
+import org.siloserver.silo.catalog.filter.facetOptionPairs
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.LibraryFilter
 import org.siloserver.silo.linux.app.LibrarySort
+import org.siloserver.silo.linux.app.ShellTab
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
-import org.siloserver.silo.linux.ui.PromptText
-import org.siloserver.silo.linux.ui.TvColors
-import org.siloserver.silo.linux.ui.TvPillButton
+import org.siloserver.silo.linux.ui.OptionPanel
+import org.siloserver.silo.linux.ui.TvOption
+import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.catalog.CatalogFiltersResponse
 import org.siloserver.silo.model.section.LibraryCollection
 import org.siloserver.silo.model.section.ResolvedSection
@@ -45,11 +38,10 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     var collections by remember { mutableStateOf(emptyList<LibraryCollection>()) }
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf(0) }
-    val scroll = rememberLazyListState()
     LaunchedEffect(library.id, retry) {
         error = null
         val owner = app.sectionRepository.captureLibrarySectionAuthority() ?: return@LaunchedEffect
-        val filters = app.catalogRepository.getFilters(library.id)
+        val filters = app.catalogRepository.getFilters(library.id, includeTechnical = app.selectedTab != ShellTab.Audio)
         if (filters is ApiResult.Success) facets = filters.data else error = filters.displayError()
         val rows = app.sectionRepository.getLibrarySections(library.id, owner)
         if (rows is ApiResult.Success) {
@@ -59,28 +51,31 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         if (groups is ApiResult.Success) collections = groups.data else error = groups.displayError()
         app.trace("library-options:sections=${sections.size}:collections=${collections.size}")
     }
-    val genres = listOf<String?>(null) + facets.genres
-    val ratings = listOf<String?>(null) + facets.contentRatings
+    var editing by remember { mutableStateOf(false) }
+    if (editing) {
+        val type = if (app.selectedTab == ShellTab.Audio) BrowseFacetMediaType.Audiobook else BrowseFacetMediaType.Video
+        LibraryFacets(type, facets, filter.facets, { filter = filter.copy(facets = it) }) { editing = false }
+        return
+    }
     val shuffle = rememberShuffle(app)
     val canShuffle = isShuffleLibraryType(library.type) && shuffle.supports(ShuffleScopeKind.LIBRARY)
     val labels = buildList {
-        add("Sort    ${filter.sort.label}")
-        add("Genre    ${filter.genre ?: "All"}")
-        add("Rating    ${filter.rating ?: "All"}")
+        add("Sort    ·    ${filter.sort.label}")
+        val count = filter.facets.activeFacetCount
+        add("Filter titles    ·    " + if (count > 0) "$count active" else "All titles")
+        add("Match    ·    " + if (filter.facets.matchAll) "All filters" else "Any filter")
         add("Show results")
         add("Reset filters")
         if (canShuffle) add("Shuffle entire library")
-        sections.forEach { add("Section    ${it.title}") }
-        collections.forEach { add("Collection    ${it.name}") }
+        sections.forEach { add("Section    ·    ${it.title}") }
+        collections.forEach { add("Collection    ·    ${it.name}") }
         if (error != null) add("Retry")
     }
     val selected = route.focus.coerceIn(0, labels.lastIndex)
-    LaunchedEffect(selected) { scroll.animateScrollToItem((selected - 2).coerceAtLeast(0)) }
     fun step(i: Int, delta: Int) {
         filter = when (i) {
             0 -> filter.copy(sort = LibrarySort.entries[(filter.sort.ordinal + delta).mod(LibrarySort.entries.size)])
-            1 -> filter.copy(genre = genres[(genres.indexOf(filter.genre) + delta).mod(genres.size)])
-            2 -> filter.copy(rating = ratings[(ratings.indexOf(filter.rating) + delta).mod(ratings.size)])
+            2 -> filter.copy(facets = filter.facets.copy(matchAll = !filter.facets.matchAll))
             else -> filter
         }
     }
@@ -92,7 +87,8 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         if (shuffle.starting) return
         route.focus = i
         when (i) {
-            0, 1, 2 -> step(i, 1)
+            0, 2 -> step(i, 1)
+            1 -> editing = true
             3 -> finish()
             4 -> finish(LibraryFilter())
             else -> {
@@ -125,15 +121,59 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
             else -> Unit
         }
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 100.dp, vertical = 38.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(library.name, color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall)
-        PromptText("{Left}{Right} Change filter      {Select} Choose      {Back} Apply and go back", color = TvColors.SecondaryText)
-        if (shuffle.starting) Text("Starting shuffle…", color = TvColors.OnSurface)
-        (shuffle.error ?: error)?.let { Text(it, color = TvColors.Error) }
-        LazyColumn(state = scroll, contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            itemsIndexed(labels) { i, label ->
-                TvPillButton(label, focused = selected == i, onClick = { select(i) }, modifier = Modifier.fillMaxWidth())
+    val hint = if (shuffle.starting) "Starting shuffle…" else
+        "{Left}{Right} Change sort or match\n{Select} Choose\n{Back} Apply and go back"
+    OptionPanel(library.name, hint, shuffle.error ?: error, labels, selected, ::select)
+}
+
+internal fun facetLabel(facet: CatalogFacet, value: String): String = when (facet) {
+    CatalogFacet.WatchStatus -> if (value == "inProgress") "In progress" else value.replaceFirstChar { it.uppercase() }
+    CatalogFacet.DynamicRange -> if (value == "hdr") "HDR" else "Dolby Vision"
+    CatalogFacet.Decade -> "${value}s"
+    CatalogFacet.AudioLanguage, CatalogFacet.SubtitleLanguage, CatalogFacet.OriginalLanguage ->
+        if (value == "und") "Unknown" else language(value)
+    else -> value
+}
+
+@Composable
+private fun LibraryFacets(
+    type: BrowseFacetMediaType,
+    options: CatalogFiltersResponse,
+    filters: CatalogFilterState,
+    update: (CatalogFilterState) -> Unit,
+    close: () -> Unit,
+) {
+    val focus = remember { mutableIntStateOf(0) }
+    var active by remember { mutableStateOf<CatalogFacet?>(null) }
+    val choices = remember(type, options) {
+        CatalogFacet.available(type).associateWith { facet -> facetOptionPairs(facet, options).map { it.first } }
+    }
+    val facet = active
+    if (facet != null) {
+        val values = filters.valuesFor(facet)
+        val rows = buildList {
+            add(TvOption(if (values.isEmpty()) "All    ·    Selected" else "All") { update(filters.clear(facet)); active = null })
+            for (value in (choices.getValue(facet) + values).distinct()) {
+                val label = facetLabel(facet, value) + if (value in values) "    ·    Selected" else ""
+                add(TvOption(label) {
+                    update(filters.toggle(facet, value))
+                    if (facet == CatalogFacet.WatchStatus) active = null
+                })
             }
         }
+        TvOptionList(facet.label, rows, { active = null }, "{Select} Change selection     {Back} Done")
+        return
     }
+    val rows = buildList {
+        for ((key, optionsForKey) in choices) {
+            val selected = filters.valuesFor(key)
+            if (optionsForKey.isEmpty() && selected.isEmpty()) continue
+            val summary = selected.joinToString { facetLabel(key, it) }.ifEmpty { "All" }
+            add(TvOption("${key.label}    ·    $summary") { active = key })
+        }
+        add(TvOption("Clear all filters") { update(filters.resetFilters()) })
+        add(TvOption("Done", close))
+    }
+    TvOptionList("Filter titles", rows, close, "Select a category to change it. Titles can match any value within a category.",
+        focus = focus)
 }

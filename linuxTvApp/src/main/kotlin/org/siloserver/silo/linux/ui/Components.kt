@@ -344,6 +344,20 @@ fun BackdropCard(
 }
 
 @Composable
+internal fun EmptyView(icon: MediaGlyph, title: String, hint: String) {
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 54.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+    ) {
+        MediaIcon(icon, TvColors.SecondaryText, Modifier.size(56.dp), fill = 0f)
+        Text(title, style = MaterialTheme.typography.headlineLarge, color = TvColors.OnSurface)
+        PromptText(hint, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyLarge,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+@Composable
 fun LoadingView(label: String = "Loading…") {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {

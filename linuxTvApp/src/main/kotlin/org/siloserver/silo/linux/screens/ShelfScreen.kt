@@ -30,7 +30,9 @@ import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.playback.EpisodeLocation
+import org.siloserver.silo.linux.ui.EmptyView
 import org.siloserver.silo.linux.ui.LoadingView
+import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.PosterCard
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
@@ -260,8 +262,9 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
         }
         when {
             loading -> LoadingView()
-            links.isEmpty() -> PromptText(error?.let { "$it   ·   {Select} Retry" }
-                ?: if (personal) "Save movies and series here from their title options." else "No matching titles.",
+            links.isEmpty() && error == null && personal -> EmptyView(MediaGlyph.Stack, "Create your first collection",
+                "Add movies and series from My collections in title options.")
+            links.isEmpty() -> PromptText(error?.let { "$it   ·   {Select} Retry" } ?: "No matching titles.",
                 color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp))
             else -> LazyVerticalGrid(
                 columns = GridCells.Fixed(6), state = scroll,

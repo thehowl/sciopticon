@@ -44,9 +44,9 @@ def exercise(root, base, password, headers, movie, series):
     wait_log("autoplay:true", 5)
     actions("Down Select Down Select")
     wait_log(":next=5:autoplay=true", 5)
-    actions("Down " * 4 + "Select Down Select")
+    actions("Down Select Down Select")
     wait_log("resume-rewind:3", 5)
-    actions("Down " * 5 + "Select")
+    actions("Down Select")
     wait_log("images=true:overviews=false", 5)
     actions("Down Select")
     wait_log("images=true:overviews=true", 5)
@@ -129,6 +129,19 @@ def exercise(root, base, password, headers, movie, series):
     actions("Back Back")
     print("PASS removing an intro override restores the profile default")
 
+    def check_filter(button, library, sort):
+        mark = len(read_log())
+        drive.tap(button, .48)
+        wait_log(f"library-loaded:{library}:count=1:sort={sort}", after=mark)
+
+    check_filter("LB", "Movies", "Default")
+    mark = len(read_log())
+    drive.tap("Y", .45)
+    wait_log("library-options:", after=mark)
+    actions("Right Back")
+    wait_log("library-loaded:Movies:count=1:sort=Title", after=mark)
+    check_filter("RB", "Shows", "Default")
+
     def change_profile(selection, name, prefs):
         mark = len(read_log())
         drive.tap("START", .35)
@@ -143,8 +156,11 @@ def exercise(root, base, password, headers, movie, series):
 
     api(base, "profiles", {"name": "Viewer"}, headers)
     change_profile("Right Select", "Viewer", "credits=false:next=30:autoplay=false:images=false:overviews=false")
+    check_filter("RB", "Movies", "Default")
     change_profile("Select", "Test", "credits=true:next=5:autoplay=true:images=true:overviews=true")
+    check_filter("RB", "Movies", "Title")
     print("PASS switching profiles isolates device preferences and spoiler settings")
+    print("PASS library sort stays with the original library and profile")
 
 
 if __name__ == "__main__":

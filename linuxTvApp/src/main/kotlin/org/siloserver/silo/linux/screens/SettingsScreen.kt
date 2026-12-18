@@ -3,6 +3,7 @@ package org.siloserver.silo.linux.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -20,6 +21,7 @@ import org.siloserver.silo.model.server.buildAccountGroups
 
 @Composable
 fun SettingsScreen(appState: SiloAppState) {
+    val focus = remember { mutableIntStateOf(0) }
     var viewing by remember { mutableStateOf(false) }
     var languages by remember { mutableStateOf(false) }
     if (languages) {
@@ -48,8 +50,8 @@ fun SettingsScreen(appState: SiloAppState) {
         TvOption("Back") { appState.back() },
     )
     val hint = listOfNotNull(profile?.name, server?.displayName, server?.url).joinToString("   ·   ") +
-        "\nSciopticon $SCIOPTICON_VERSION    ·    mpv or VLC    ·    Silo playback v3    ·    Gamepad or keyboard"
-    TvOptionList("Settings", actions, { appState.back() }, hint)
+        "\nSciopticon $SCIOPTICON_VERSION"
+    TvOptionList("Settings", actions, { appState.back() }, hint, focus = focus)
 }
 
 @Composable

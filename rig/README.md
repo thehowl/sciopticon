@@ -161,6 +161,12 @@ chapter navigation, bookmarks, speed and whole-book resume. The test server
 inherits the driver's CPU affinity and has a one-core CPU quota. The database
 and generated media are discarded when the test ends.
 
+The viewing suite covers a profile switch, library filter isolation, clearing
+a device override, saved rewind time, skip and undo, and early Up Next. The
+subtitle style suite checks the color of a rendered sidecar after restarting.
+Set `SILO_RIG_REMOTE=1` to also switch subtitles off and on from an approved
+loopback phone while paused.
+
 Useful environment switches:
 
 - `SILO_RIG_REMOTE=1` runs the SiloCast phone checks on loopback during the

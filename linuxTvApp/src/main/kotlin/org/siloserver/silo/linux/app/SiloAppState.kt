@@ -11,6 +11,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import org.siloserver.silo.catalog.filter.CatalogFacet
+import org.siloserver.silo.catalog.filter.CatalogFilterState
 import org.koin.core.Koin
 import org.siloserver.silo.common.i18n.SharedString
 import org.siloserver.silo.common.i18n.UiText
@@ -71,8 +74,7 @@ enum class LibrarySort(val label: String, val field: String? = null, val order: 
 
 data class LibraryFilter(
     val sort: LibrarySort = LibrarySort.Default,
-    val genre: String? = null,
-    val rating: String? = null,
+    val facets: CatalogFilterState = CatalogFilterState(),
 )
 
 data class ShelfLink(val page: AppRoute.Shelf, val poster: String?, val caption: String?)
@@ -137,6 +139,7 @@ fun UiText.toDisplayString(): String = when (this) {
         SharedString.RequestTimeout -> "The server took too long to respond."
         SharedString.HomeSignedOut -> "You are signed out."
         SharedString.HomeLoadFailed -> "Couldn't load Home."
+        SharedString.RecommendationsLoadFailed -> "Couldn't load recommendations. Check your connection."
         else -> key.name.replace(Regex("([a-z])([A-Z])"), "$1 $2")
     }
     is UiText.Res -> args.joinToString(" ") { it.toString() }
@@ -232,10 +235,19 @@ class SiloAppState(
     fun libraryFilter(libraryId: Int): LibraryFilter {
         val key = filterKey(libraryId)
         val sort = preferences.getString("$key:sort")
+        val saved = preferences.getString("$key:filters")
+        val facets = if (saved != null) {
+            runCatching { Json.decodeFromString(CatalogFilterState.serializer(), saved) }.getOrDefault(CatalogFilterState())
+        } else {
+            val old = buildMap {
+                preferences.getString("$key:genre")?.let { put(CatalogFacet.Genre, setOf(it)) }
+                preferences.getString("$key:rating")?.let { put(CatalogFacet.ContentRating, setOf(it)) }
+            }
+            CatalogFilterState(selections = old)
+        }
         return LibraryFilter(
             LibrarySort.entries.firstOrNull { it.name == sort } ?: LibrarySort.Default,
-            preferences.getString("$key:genre"),
-            preferences.getString("$key:rating"),
+            facets,
         )
     }
 
@@ -244,8 +256,9 @@ class SiloAppState(
         val key = filterKey(libraryId)
         preferences.edit()
             .putString("$key:sort", filter.sort.takeUnless { it == LibrarySort.Default }?.name)
-            .putString("$key:genre", filter.genre)
-            .putString("$key:rating", filter.rating)
+            .putString("$key:filters", Json.encodeToString(CatalogFilterState.serializer(), filter.facets))
+            .putString("$key:genre", null)
+            .putString("$key:rating", null)
             .apply()
         browseFocus[selectedTab] = 0
     }

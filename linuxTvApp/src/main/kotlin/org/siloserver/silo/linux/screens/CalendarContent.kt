@@ -27,7 +27,9 @@ import kotlinx.coroutines.cancel
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.input.TvAction
+import org.siloserver.silo.linux.ui.EmptyView
 import org.siloserver.silo.linux.ui.LoadingView
+import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.PosterCard
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
@@ -126,7 +128,8 @@ internal fun CalendarContent(app: SiloAppState, input: ShellContentInput) {
         when {
             state.isLoading -> LoadingView("Loading calendar…")
             state.error != null -> PromptText("${state.error?.toDisplayString()}   ·   {Select} Retry", color = TvColors.Error)
-            titles.isEmpty() -> Text("No releases on this day.", color = TvColors.SecondaryText, style = MaterialTheme.typography.titleLarge)
+            titles.isEmpty() -> EmptyView(MediaGlyph.Calendar, "No releases on ${LocalDate.parse(state.selectedDay).format(date)}",
+                "Choose another day or change the calendar filter.")
             else -> LazyRow(state = list, horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(10.dp)) {
                 itemsIndexed(titles) { i, item ->
                     val caption = item.episodeTitle ?: item.airTime

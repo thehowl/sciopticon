@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import org.siloserver.silo.catalog.filter.CatalogFilterQueryBuilder
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.LocalSpoilers
 import org.siloserver.silo.linux.app.LibraryFilter
@@ -68,7 +69,9 @@ import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.playback.EpisodeLocation
 import org.siloserver.silo.linux.ui.BackdropCard
+import org.siloserver.silo.linux.ui.EmptyView
 import org.siloserver.silo.linux.ui.LoadingView
+import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.PosterCard
 import org.siloserver.silo.linux.ui.RemoteImage
 import org.siloserver.silo.linux.ui.SciopticonLogo
@@ -892,7 +895,9 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
         }
         return appState.catalogRepository.browse(
             source = source, libraryId = library?.id, mediaType = type, continuation = continuation, limit = 60,
-            sort = filter.sort.field, order = filter.sort.order, genre = filter.genre, contentRating = filter.rating,
+            sort = filter.sort.field, order = filter.sort.order,
+            queryGroups = CatalogFilterQueryBuilder.buildGroups(filter.facets),
+            match = filter.facets.takeIf { it.hasActiveFilters }?.let(CatalogFilterQueryBuilder::matchParam),
         )
     }
     fun focusNow() = appState.browseFocus[tab] ?: 0
@@ -1045,7 +1050,9 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
             PromptText("$hint    ·    {Options} Next list", color = TvColors.SecondaryText, modifier = Modifier.padding(start = 54.dp, bottom = 8.dp))
         }
         if (library != null) {
-            val info = listOfNotNull(filter.sort.label, filter.genre, filter.rating).joinToString("  ·  ")
+            val info = (listOf(filter.sort.label) + filter.facets.selections.map { (facet, values) ->
+                "${facet.label}: " + values.joinToString { facetLabel(facet, it) }
+            }).joinToString("  ·  ")
             PromptText("{Options} Filters and sections     ·     $info", color = TvColors.SecondaryText,
                 modifier = Modifier.padding(start = 54.dp, bottom = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -1056,14 +1063,19 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                 setFocus(col)
                 appState.openHomeCard(row.items[col], null)
             }
-            empty -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val message = when (source) {
-                    "discover" -> "No recommendations yet. Watch or rate a few titles, then check back."
-                    "history" -> "Titles you watch with this profile will appear here."
-                    else -> "$title is empty"
-                }
-                PromptText(error?.let { "$it   ·   {Select} Retry" } ?: message,
-                    color = TvColors.SecondaryText, style = MaterialTheme.typography.headlineSmall)
+            empty -> when {
+                error != null -> EmptyView(MediaGlyph.Stack, "Couldn’t load $title", "$error    ·    {Select} Retry")
+                source == "discover" -> EmptyView(MediaGlyph.Compass, "No recommendations yet",
+                    "Watch or rate a few titles to get suggestions for this profile.")
+                source == "history" -> EmptyView(MediaGlyph.Clock, "No viewing history",
+                    "Movies and episodes you watch with this profile will appear here.")
+                source == "watchlist" -> EmptyView(MediaGlyph.Bookmark, "Your watchlist is empty",
+                    "Select the bookmark on a movie or series to save it for later.")
+                source == "favorites" -> EmptyView(MediaGlyph.Heart, "No favorites yet",
+                    "Select the heart on a movie or series to add it here.")
+                library != null && filter.facets.hasActiveFilters ->
+                    EmptyView(MediaGlyph.Stack, "No matching titles", "{Options} Change or reset filters")
+                else -> EmptyView(MediaGlyph.Stack, "No titles here yet", "Try another library or switch profiles.")
             }
             else -> {
                 error?.let { Text(it, color = TvColors.Error, modifier = Modifier.padding(horizontal = 48.dp)) }

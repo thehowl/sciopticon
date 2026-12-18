@@ -114,8 +114,10 @@ Added desktop platform actuals/sources:
     rows, a preview of the focused item and per-card actions. The desktop
     artwork loader bounds its request concurrency and Skia pixel cache.
   - Movies/Shows grids switch between libraries and fetch additional pages
-    with catalog continuation tokens. Y opens sorting, genre and rating
-    filters, sections and collections. For You opens the active profile's
+    with catalog continuation tokens. Library options use shared catalog
+    filters for video and audiobooks, with multiple selections, all/any
+    matching, and saved sort and filter choices for each profile and library.
+    For You opens the active profile's
     Watchlist, Favorites, paged viewing history and Discover rows. Detail
     actions and episode favorites use the shared membership writer.
   - Calendar follows the system time zone. Browse days, move between weeks,

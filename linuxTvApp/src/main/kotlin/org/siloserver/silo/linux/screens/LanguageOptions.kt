@@ -3,6 +3,7 @@ package org.siloserver.silo.linux.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -24,7 +25,7 @@ private const val subtitleLanguage = SettingKeys.PLAYBACK_SUBTITLE_LANGUAGE
 private const val subtitleMode = SettingKeys.PLAYBACK_SUBTITLE_MODE
 private const val forced = SettingKeys.PLAYBACK_SHOW_FORCED_SUBTITLES
 
-private fun language(tag: String?) = tag?.let {
+internal fun language(tag: String?) = tag?.takeIf { it.isNotBlank() }?.let {
     Locale.forLanguageTag(it).getDisplayName(Locale.ENGLISH).ifBlank { it }
 } ?: "No preference"
 
@@ -33,6 +34,7 @@ private val modes = mapOf("auto" to "Auto", "always" to "Always on", "off" to "O
 @Composable
 internal fun LanguageOptions(app: SiloAppState, onBack: () -> Unit) {
     val settings = app.viewing
+    val focus = remember { mutableIntStateOf(0) }
     var picker by remember { mutableStateOf<String?>(null) }
     val key = picker
     LaunchedEffect(Unit) { app.trace("language-options") }
@@ -74,7 +76,7 @@ internal fun LanguageOptions(app: SiloAppState, onBack: () -> Unit) {
     }
     TvOptionList("Audio and subtitles", options, onBack,
         "Applies on this device when you start playback. Library and series preferences take priority.",
-        error = settings.error, busy = settings.busy)
+        error = settings.error, busy = settings.busy, focus = focus)
 }
 
 private val colors = linkedMapOf(
@@ -84,6 +86,7 @@ private val colors = linkedMapOf(
 
 @Composable
 private fun SubtitleOptions(settings: ViewingSettings, onBack: () -> Unit) {
+    val focus = remember { mutableIntStateOf(0) }
     var picker by remember { mutableStateOf<Pair<String, List<TvOption>>?>(null) }
     val page = picker
     if (page != null) {
@@ -129,5 +132,5 @@ private fun SubtitleOptions(settings: ViewingSettings, onBack: () -> Unit) {
     }
     TvOptionList("Subtitle appearance", options, onBack,
         "Applies to text subtitles on this device. Position requires mpv. Styled and image subtitles may keep their own layout.",
-        error = settings.error, busy = settings.busy)
+        error = settings.error, busy = settings.busy, focus = focus)
 }
