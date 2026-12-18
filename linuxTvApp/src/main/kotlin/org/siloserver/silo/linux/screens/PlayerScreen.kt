@@ -162,7 +162,7 @@ internal fun PlayerScreen(
     val starts = remember { mutableIntStateOf(route.automaticStarts) }
     val scope = rememberCoroutineScope()
     val buffering = remember { DesktopBuffering(appState, scope) }
-    val sizing = remember { mutableStateOf(VideoSizing.Fit) }
+    val sizing = remember { mutableStateOf(appState.viewing.videoSizing) }
     val subtitleDelay = remember { mutableStateOf<Long?>(null) }
     // Keep the last VLC frame on screen across a paused track/quality change.
     val frame = remember { VlcFrame() }

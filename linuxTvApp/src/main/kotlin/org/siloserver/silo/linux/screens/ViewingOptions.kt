@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.siloserver.silo.domain.player.BufferingQualityMode
 import org.siloserver.silo.domain.player.IntroSkipMode
 import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.playback.VideoSizing
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.playback.formatPlaybackQualityBitrate
@@ -102,6 +103,19 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         TvOptionList("Up Next for episodes", choices, { picker = null },
             "Off closes the player at the end of an episode. You can still open Up Next yourself. Shuffle keeps its queue.",
             focus = remember { mutableIntStateOf(if (settings.showNextUp) 0 else 1) })
+        return
+    }
+    if (key == Keys.VideoGravity) {
+        val current = settings.videoSizing
+        val choices = VideoSizing.entries.map { mode ->
+            TvOption(mode.name + if (mode == current) "    ·    Selected" else "") {
+                settings.save(key, JsonPrimitive(mode.wire))
+                picker = null
+            }
+        }
+        TvOptionList("Default video sizing", choices, { picker = null },
+            "Fit shows the whole picture. Zoom crops the edges. Stretch fills the screen by changing the picture’s shape.",
+            focus = remember { mutableIntStateOf(current.ordinal) })
         return
     }
     if (key == Keys.BufferingQualityMode) {
@@ -225,6 +239,9 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         })
         if (settings.supports(Keys.BufferingQualityMode)) add(TvOption("Lower quality when buffering    ·    ${settings.bufferingMode.label()}") {
             picker = Keys.BufferingQualityMode
+        })
+        if (settings.supports(Keys.VideoGravity)) add(TvOption("Default video sizing    ·    ${settings.videoSizing.name}") {
+            picker = Keys.VideoGravity
         })
         if (settings.playbackOverrides.isNotEmpty()) add(resetOption)
         add(TvOption("Refresh from server", settings::refresh))

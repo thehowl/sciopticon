@@ -466,9 +466,12 @@ ask first or stay at the current quality. An automatic reduction offers
 **Restore quality** for 15 seconds. If you picked a specific quality,
 Sciopticon asks before lowering it. These controls apply to solo video.
 
-**Video sizing** starts on **Fit** for each title. Choose **Zoom** to
-crop the edges or **Stretch** to fill the display without cropping.
-The selection survives quality and track changes during playback.
+**Video sizing** starts on **Fit**. Choose **Zoom** to crop the edges
+or **Stretch** to fill the display by changing the picture’s shape.
+Choices made during playback last through quality and track changes.
+To start new videos in a different mode, use **Settings → Playback and
+spoilers → Default video sizing**. Silo saves it for this profile on this
+device.
 
 Open **Sleep timer** during solo playback to pause after 15, 30, 45, 60
 or 90 minutes. The timer continues across episodes, shuffled titles and

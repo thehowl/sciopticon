@@ -16,6 +16,7 @@ from test_titles import media, setup
 def exercise(root, base, password, headers, movie, series):
     keys = {item["key"] for item in api(base, "settings/contract", headers=headers)["definitions"]}
     has_next_up = "playback.next_up_enabled" in keys
+    has_sizing = "player.video_gravity" in keys
 
     def detail():
         return api(base, f"catalog/items/{movie}", headers=headers)
@@ -68,6 +69,9 @@ def exercise(root, base, password, headers, movie, series):
     rig.shot("device-settings")
     actions("Down " * 9 + "Select Up Up Select")
     wait_log("buffering-mode:never:supported=true")
+    if has_sizing:
+        actions("Down Select Down Select")
+        wait_log(":sizing=Zoom")
     rig.stop_app()
     rig.start_app(None)
     wait_log("home-loaded:")
@@ -75,6 +79,9 @@ def exercise(root, base, password, headers, movie, series):
     wait_log(":recap=true")
     wait_log("resolution=1080p:bitrate=6000")
     wait_log("buffering-mode:never:supported=true")
+    if has_sizing:
+        wait_log(":sizing=Zoom")
+        print("PASS the device's default video sizing survives relaunch")
     wait_screen(.55)
     print("PASS device overrides and profile spoiler settings survive relaunch")
     drive.tap("RB", .5)
@@ -209,6 +216,8 @@ def exercise(root, base, password, headers, movie, series):
         wait_screen(.65)
         actions(selection)
         wait_log("profile-selected:" + name, after=mark)
+        if has_sizing:
+            wait_log(":sizing=" + ("Zoom" if name == "Test" else "Fit"), after=mark)
         wait_log("home-loaded:", after=mark)
         wait_log(prefs, after=mark)
         wait_screen(.5)
@@ -255,7 +264,10 @@ def exercise(root, base, password, headers, movie, series):
     actions("Select")
     assert "playback-reset:" not in read_log()[mark:]
     actions("Select Down Select")
-    wait_log(f"playback-reset:requested={5 if has_next_up else 4}:confirmed=true", after=mark)
+    expected = 4 + int(has_next_up) + int(has_sizing)
+    wait_log(f"playback-reset:requested={expected}:confirmed=true", after=mark)
+    if has_sizing:
+        wait_log(":sizing=Fit", after=mark)
     wait_log("buffering-mode:always:supported=true", after=mark)
     wait_log("credits=false:next=30:autoplay=false:images=true:overviews=true", after=mark)
     wait_log(":next_up=true", after=mark)

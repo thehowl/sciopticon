@@ -18,6 +18,7 @@ import org.siloserver.silo.domain.player.IntroSkipMode
 import org.siloserver.silo.domain.settings.ProfileSettingsController
 import org.siloserver.silo.domain.settings.TitleArtController
 import org.siloserver.silo.domain.settings.TitleArtPreference
+import org.siloserver.silo.linux.playback.VideoSizing
 import org.siloserver.silo.linux.ui.overlays.CardOverlayUiState
 import org.siloserver.silo.model.playback.DefaultResumeRewindSeconds
 import org.siloserver.silo.model.settings.CardPresentation
@@ -126,6 +127,7 @@ internal class ViewingSettings(
     val skipCredits get() = value(Keys.AutoSkipCredits).toBoolean()
     val themeMusic get() = value(Keys.ThemeMusicEnabled).toBoolean()
     val loopThemes get() = value(Keys.ThemeMusicLoop).toBoolean()
+    val videoSizing get() = VideoSizing.entries.find { it.wire == value(Keys.VideoGravity) } ?: VideoSizing.Fit
     val videoSpeed get() = PlaybackSpeedRange.normalize(value(Keys.PlaybackSpeed)?.toDoubleOrNull() ?: 1.0)
     val timerMinutes get() = value(Keys.SleepTimerDefaultMinutes)?.toIntOrNull()?.coerceIn(0, 240) ?: 30
     val subtitleDelayMs get() = value(Keys.SubtitleSyncMs)?.toLongOrNull()?.coerceIn(-10000, 10000) ?: 0L
@@ -325,7 +327,7 @@ internal class ViewingSettings(
                 val manifest = if (refresh) app.settingsApi.contractKeys() else null
                 if (!isActive) return@launch
                 val extras = (badgeKeys + mode + Keys.SubtitleBrightness + SettingKeys.CATALOG_SHOW_ADVISORY_AGE +
-                    Keys.AutoSkipRecap + Keys.NextUpEnabled).filter { id ->
+                    Keys.AutoSkipRecap + Keys.NextUpEnabled + Keys.VideoGravity).filter { id ->
                     if (manifest is ApiResult.Success) id in manifest.data else supports(id)
                 }
                 val available = mode in extras
@@ -343,7 +345,7 @@ internal class ViewingSettings(
                         app.preferences.edit().putString(modeKey, bufferingMode.wireValue.takeIf { available }).apply()
                     }
                     app.trace("buffering-mode:${bufferingMode.wireValue}:supported=$available")
-                    app.trace("playback-defaults:speed=$videoSpeed:timer=$timerMinutes:subtitle_ms=$subtitleDelayMs")
+                    app.trace("playback-defaults:speed=$videoSpeed:timer=$timerMinutes:subtitle_ms=$subtitleDelayMs:sizing=$videoSizing")
                     titleArt = values[TitleArtController.KEY]?.let(TitleArtController.Companion::preferenceOf) ?: TitleArtPreference()
                     if (key == Keys.AutoPlayNext) app.trace("autoplay:$autoplay")
                     app.trace("viewing-settings:count=${values.size}:intro=${intro.wireValue}:credits=$skipCredits" +
