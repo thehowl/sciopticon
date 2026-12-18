@@ -26,6 +26,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -109,12 +111,18 @@ private class SeekGesture(val action: TvAction, val origin: Long, val duration: 
 }
 
 @Composable
-internal fun PlayerScreen(appState: SiloAppState, route: AppRoute.Player, playerWindow: Window?, remote: VideoRemote? = null) {
+internal fun PlayerScreen(
+    appState: SiloAppState,
+    route: AppRoute.Player,
+    playerWindow: Window?,
+    remote: VideoRemote? = null,
+    listening: ListeningState = remember { ListeningState() },
+) {
     var request by remember { mutableStateOf(route) }
     var attempt by remember { mutableStateOf(0) }
     var replacement by remember { mutableStateOf<DesktopPlaybackSession?>(null) }
     var paused by remember { mutableStateOf(false) }
-    val listening = remember { ListeningState() }
+    val starts = remember { mutableIntStateOf(route.automaticStarts) }
     // Keep the last VLC frame on screen across a paused track/quality change.
     val frame = remember { Bitmap() }
     DisposableEffect(frame) { onDispose { frame.close() } }
@@ -122,7 +130,7 @@ internal fun PlayerScreen(appState: SiloAppState, route: AppRoute.Player, player
     // A replacement plan keeps its session; Replay starts a new one.
     key(attempt) {
         PlayerAttempt(
-            appState, request, replacement, paused, playerWindow.takeIf { useNative }, listening, frame, remote,
+            appState, request, replacement, paused, playerWindow.takeIf { useNative }, listening, starts, frame, remote,
             fallback = { session ->
                 useNative = false
                 replacement = session
@@ -134,6 +142,7 @@ internal fun PlayerScreen(appState: SiloAppState, route: AppRoute.Player, player
                 attempt++
             },
             restart = { next, hold ->
+                starts.intValue = 0
                 request = next
                 replacement = null
                 paused = hold
@@ -159,6 +168,7 @@ private fun PlayerAttempt(
     startPaused: Boolean,
     playerWindow: Window?,
     listening: ListeningState,
+    starts: MutableIntState,
     frame: Bitmap,
     remote: VideoRemote?,
     fallback: (DesktopPlaybackSession) -> Unit,
@@ -186,7 +196,12 @@ private fun PlayerAttempt(
     var isPlaying by remember { mutableStateOf(false) }
     var ended by remember { mutableStateOf(false) }
     val shuffle = route.shuffle
-    var automaticStarts by remember { mutableStateOf(route.automaticStarts) }
+    var automaticStarts by starts
+    var sleepExpired by remember { mutableStateOf(false) }
+    fun viewerActive() {
+        automaticStarts = 0
+        sleepExpired = false
+    }
     var shuffling by remember { mutableStateOf(false) }
     var next by remember { mutableStateOf<Upcoming?>(null) }
     var showNext by remember { mutableStateOf(false) }
@@ -544,13 +559,17 @@ private fun PlayerAttempt(
             appState.trace("audio-rate:${listening.rate}")
         }
     }
-    LaunchedEffect(listening.sleepAt, loading) {
+    LaunchedEffect(listening.sleepAt, loading, changing) {
         val deadline = listening.sleepAt ?: return@LaunchedEffect
-        if (loading) return@LaunchedEffect
+        if (loading || changing) return@LaunchedEffect
         delay(((deadline - System.nanoTime()) / 1_000_000).coerceAtLeast(0))
-        listening.sleepAt = null
+        listening.sleepIn(0)
+        sleepExpired = true
         resumeAfterMenu = false
-        if (isPlaying) togglePlayback()
+        gesture?.resume = false
+        if (!stopped && isPlaying) togglePlayback()
+        notice = "Sleep timer ended"
+        appState.trace("sleep-timer:expired")
     }
 
     if (isPlaying && !loading && !stopped && !changing) {
@@ -606,7 +625,7 @@ private fun PlayerAttempt(
 
     RegisterTimedTvInput(onRelease = ::finishSeek) { action, heldMs ->
         if (heldMs != 0L) return@RegisterTimedTvInput
-        automaticStarts = 0
+        viewerActive()
         gesture?.let { finishSeek(it.action, true) }
         when {
             action == TvAction.Back -> {
@@ -697,8 +716,8 @@ private fun PlayerAttempt(
                 remote, engine, VideoChoices(session, engine),
                 isPlaying = { isPlaying }, busy = { options || stopped || shuffling || gesture != null }, changing = { changing },
                 positionMs = { positionMs }, durationMs = { durationMs }, delayMs = { subtitleDelayMs },
-                nextTitle = { next?.title }, toggle = { automaticStarts = 0; togglePlayback() },
-                seek = { automaticStarts = 0; seekBy(it - positionMs) }, stop = ::back,
+                nextTitle = { next?.title }, toggle = ::togglePlayback, onControl = ::viewerActive,
+                seek = { seekBy(it - positionMs) }, stop = ::back,
                 playNext = { playNext(false) }, delay = ::setDelay,
                 replan = { quality, tracks -> replacePlan(session, quality, tracks) },
             )
@@ -744,7 +763,7 @@ private fun PlayerAttempt(
                 AudioOptions(appState, session, globalMs, listening, { seekBy(it - globalMs) }, ::closeOptions)
             } else if (options && engine != null && !ended) {
                 PlaybackOptions(
-                    appState, session, engine, remote, autoplay, positionMs, subtitleDelayMs,
+                    appState, session, engine, remote, listening, autoplay, positionMs, subtitleDelayMs,
                     onSeek = { seekBy(it - positionMs) },
                     onDelay = ::setDelay,
                     onRefresh = {
@@ -758,7 +777,7 @@ private fun PlayerAttempt(
                 PlaybackChoices(
                     session = session,
                     ended = ended,
-                    autoplay = autoplay,
+                    autoplay = autoplay && !sleepExpired,
                     next = next,
                     onNext = ::playNext,
                     gated = viewing.autoplayLimit > 0 && automaticStarts >= viewing.autoplayLimit,
@@ -771,6 +790,7 @@ private fun PlayerAttempt(
                     },
                     onDismiss = {
                         if (ended) appState.back() else {
+                            viewerActive()
                             showNext = false
                             showControls()
                         }
@@ -844,7 +864,7 @@ private fun PlaybackChoices(
     onDismiss: () -> Unit,
 ) {
     var index by remember(ended, next != null) { mutableStateOf(0) }
-    var countdown by remember(ended) { mutableStateOf(if (ended && autoplay && next != null && !gated) 5 else 0) }
+    var countdown by remember(ended, autoplay) { mutableStateOf(if (ended && autoplay && next != null && !gated) 5 else 0) }
     LaunchedEffect(ended, next, autoplay) {
         while (countdown > 0) {
             delay(1000)

@@ -56,6 +56,7 @@ import org.siloserver.silo.linux.screens.ManageProfiles
 import org.siloserver.silo.linux.screens.ShelfLinks
 import org.siloserver.silo.linux.screens.ShelfScreen
 import org.siloserver.silo.linux.screens.PairDeviceScreen
+import org.siloserver.silo.linux.screens.ListeningState
 import org.siloserver.silo.linux.screens.PlayerScreen
 import org.siloserver.silo.linux.screens.ProfilesScreen
 import org.siloserver.silo.linux.screens.RequestsScreen
@@ -222,7 +223,8 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
                 DisposableEffect(route.shuffle) {
                     onDispose { route.shuffle?.stopInBackground() }
                 }
-                key(route) { PlayerScreen(appState, route, playerWindow, remote) }
+                val listening = remember { ListeningState() }
+                key(route) { PlayerScreen(appState, route, playerWindow, remote, listening) }
             }
             AppRoute.Settings -> SettingsScreen(appState)
             AppRoute.Accounts -> AccountsScreen(appState, onExit)

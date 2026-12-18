@@ -33,10 +33,19 @@ import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.audiobook.AudiobookBookmark
 import java.util.UUID
 
-/** Kept across part changes, but never carried into the next title. */
+internal val sleepMinutes = listOf(0, 15, 30, 45, 60, 90)
+
+/** One deadline across playback plans, audiobook parts and consecutive episodes. */
 internal class ListeningState {
     var rate by mutableStateOf(1f)
     var sleepAt by mutableStateOf<Long?>(null)
+        private set
+
+    fun sleepIn(minutes: Int) {
+        sleepAt = if (minutes == 0) null else System.nanoTime() + minutes * 60_000_000_000L
+    }
+
+    fun remaining() = sleepAt?.let { formatPlayerTime(((it - System.nanoTime()) / 1_000_000).coerceAtLeast(0)) }
 }
 
 private fun AudioPart.chapterName(ms: Long): String {
@@ -56,7 +65,7 @@ internal fun AudioArtwork(audio: AudioPart, globalMs: Long, listening: Listening
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(audio.chapterName(globalMs), color = TvColors.OnSurface, style = MaterialTheme.typography.headlineMedium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val timer = listening.sleepAt?.let { "    ·    Sleep in " + formatPlayerTime(((it - System.nanoTime()) / 1_000_000).coerceAtLeast(0)) }.orEmpty()
+                val timer = listening.remaining()?.let { "    ·    Sleep in $it" }.orEmpty()
                 Text("${listening.rate}×$timer", color = TvColors.SecondaryText)
                 PromptText("{Up} Chapters, speed, bookmarks and sleep timer", color = TvColors.SecondaryText)
             }
@@ -112,9 +121,9 @@ internal fun AudioOptions(
             page == "Speed" -> listOf(.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed ->
                 add(TvOption("$speed×") { listening.rate = speed; dismiss() })
             }
-            page == "Sleep timer" -> listOf(0, 15, 30, 45, 60).forEach { minutes ->
+            page == "Sleep timer" -> sleepMinutes.forEach { minutes ->
                 add(TvOption(if (minutes == 0) "Off" else "$minutes minutes") {
-                    listening.sleepAt = if (minutes == 0) null else System.nanoTime() + minutes * 60_000_000_000L
+                    listening.sleepIn(minutes)
                     dismiss()
                 })
             }
@@ -132,7 +141,7 @@ internal fun AudioOptions(
                 if (audio.timeline.chapters.isNotEmpty()) add(TvOption("Chapters") { page = "Chapters" })
                 add(TvOption("Speed    ${listening.rate}×") { page = "Speed" })
                 add(TvOption("Bookmarks    ${marks.size}") { page = "Bookmarks" })
-                add(TvOption("Sleep timer") { page = "Sleep timer" })
+                add(TvOption("Sleep timer    ·    ${listening.remaining() ?: "Off"}") { page = "Sleep timer" })
                 add(TvOption("Return to player", dismiss))
             }
         }

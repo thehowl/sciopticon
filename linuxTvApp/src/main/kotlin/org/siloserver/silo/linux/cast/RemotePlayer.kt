@@ -17,6 +17,7 @@ internal class RemotePlayer(
     private val remote: VideoRemote,
     private val video: VideoEngine,
     private val choices: VideoChoices,
+    private val onControl: () -> Unit,
     private val isPlaying: () -> Boolean,
     private val busy: () -> Boolean,
     private val changing: () -> Boolean,
@@ -92,6 +93,7 @@ internal class RemotePlayer(
             }
             else -> return false
         }
+        onControl()
         remote.trace("control:${command.name}")
         return true
     }

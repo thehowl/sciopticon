@@ -56,6 +56,7 @@ internal fun PlaybackOptions(
     session: DesktopPlaybackSession,
     engine: VideoEngine,
     remote: VideoRemote?,
+    listening: ListeningState,
     autoplay: Boolean,
     positionMs: Long,
     subtitleDelayMs: Long,
@@ -100,7 +101,22 @@ internal fun PlaybackOptions(
         SubtitleTools(app, session, positionMs, onRefresh) { tools = false }
         return
     }
+    var remaining by remember(listening.sleepAt) { mutableStateOf(listening.remaining()) }
+    LaunchedEffect(listening.sleepAt) {
+        while (listening.sleepAt != null) {
+            kotlinx.coroutines.delay(1000)
+            remaining = listening.remaining()
+        }
+    }
     val choices = when (page) {
+        "Sleep timer" -> sleepMinutes.map { minutes ->
+            val label = if (minutes > 0) "$minutes minutes" else if (remaining == null) "Off" else "Cancel timer"
+            Choice(label, minutes == 0 && remaining == null) {
+                listening.sleepIn(minutes)
+                app.trace("sleep-timer:minutes=$minutes")
+                onDismiss()
+            }
+        }
         "Playback speed" -> speeds.map { speed ->
             Choice(if (speed == 1.0) "Normal" else "$speed×", speed == remote?.speed) {
                 remote?.changeSpeed(engine, speed)
@@ -185,6 +201,7 @@ internal fun PlaybackOptions(
             }
             if (chapters.isNotEmpty()) add(Choice("Chapters", detail = chapters.size.toString()) { open("Chapters", currentChapter) })
             add(Choice("Media info") { open("Media info") })
+            if (remote != null) add(Choice("Sleep timer", detail = remaining ?: "Off") { open("Sleep timer") })
             if ((session.episode != null || (app.route as? AppRoute.Player)?.shuffle != null) && remote != null) {
                 val detail = when {
                     app.viewing.busy -> "Saving…"

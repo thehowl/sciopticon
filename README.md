@@ -252,6 +252,10 @@ The same menu lets you set separate resolution and bitrate limits for
 video on this device. Choosing a specific quality during playback uses
 that stream’s bitrate. Choose **Auto** to restore your saved bitrate limit.
 
+Open **Sleep timer** during solo playback to pause after 15, 30, 45, 60
+or 90 minutes. The timer continues across episodes, shuffled titles and
+audiobook chapters. You can cancel it in the same menu or exit playback.
+
 **Settings → Audio and subtitles** sets the preferred languages, when to
 show subtitles and how text subtitles look. Changes apply when playback
 starts. A preference saved for a specific series or library takes priority.
