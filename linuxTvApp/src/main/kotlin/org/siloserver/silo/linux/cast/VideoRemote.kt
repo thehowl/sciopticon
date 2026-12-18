@@ -30,7 +30,7 @@ internal enum class DiscoveryStatus(val label: String) {
 // Only the UI thread touches the current player or grants a connection.
 // Playback plans and episodes can change without dropping the approved phone.
 internal class VideoRemote(private val app: SiloAppState, private val key: String) {
-    var enabled by mutableStateOf(app.preferences.getBoolean(key))
+    var enabled by mutableStateOf(app.preferences.getBoolean(key, default = true))
         private set
     var status by mutableStateOf(DiscoveryStatus.Starting)
     var pending by mutableStateOf<Phone?>(null)

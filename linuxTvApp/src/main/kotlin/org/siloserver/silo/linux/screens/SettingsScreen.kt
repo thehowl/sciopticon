@@ -19,6 +19,7 @@ import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.ProfileLaunch
 import org.siloserver.silo.linux.app.ShellTab
 import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.cast.rememberVideoRemote
 import org.siloserver.silo.linux.input.LocalTvInputRegistry
 import org.siloserver.silo.linux.playback.nativePlaybackAvailable
 import org.siloserver.silo.network.getOrNull
@@ -72,7 +73,8 @@ fun SettingsScreen(appState: SiloAppState) {
     val profile = appState.activeProfile
     val unread by appState.notifications.unreadCount.collectAsState()
     val server = appState.serverRegistry.activeEntry.value
-    val actions = listOf(
+    val remote = rememberVideoRemote(appState)
+    val actions = listOfNotNull(
         SettingsRow("Switch profile", "Choose who’s watching. Each profile has its own lists and history.", "Profile and server") {
             appState.loadProfiles()
             appState.navigate(AppRoute.Profiles)
@@ -96,6 +98,11 @@ fun SettingsScreen(appState: SiloAppState) {
         SettingsRow("Playback and spoilers", "Set video quality, skip intervals and autoplay. Hide details of unwatched episodes.",
             "Playback and subtitles") { viewing = true },
         SettingsRow("Languages and subtitles", "Set audio, subtitle and description languages. Choose a caption style.") { languages = true },
+        remote?.let {
+            SettingsRow("Remote Control    ·    " + if (it.enabled) "On" else "Off",
+                "Show Sciopticon on this network during solo video. You approve each phone before it sees the title or controls playback.",
+                select = it::toggle)
+        },
         SettingsRow("Display and startup", "Adjust poster size, badges and title art. Choose which profile opens at startup.",
             "Appearance") { general = true },
         SettingsRow("Home rows", "Choose which rows appear on Home and change their order for this profile.") { home = true },

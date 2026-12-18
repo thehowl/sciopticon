@@ -256,9 +256,11 @@ phone and check that changing subtitles keeps the new audio and pause state.
 
 Useful environment switches:
 
-- `SILO_RIG_REMOTE=1` runs the SiloCast phone checks on loopback during the
-  main controller suite. Requires Python 3.13+ with OpenSSL PSK support.
-  Rig sessions never advertise the receiver on your LAN.
+- `SILO_RIG_REMOTE=1` runs the SiloCast phone checks during the main controller
+  suite. The phone resolves the receiver over loopback mDNS, checks the
+  playing flag and server, requests approval, then turns discovery off
+  and checks that it stays off on the next play. Requires Python 3.13+
+  with OpenSSL PSK support. Rig sessions never advertise on your LAN.
 - `SILO_RIG_CLOSE_PLAYER=1` sends `WM_DELETE_WINDOW` during a paused movie,
   checks the stop acknowledgement and terminal journal entry, then restarts
   the app and compares the new session's resume position to the paused frame.

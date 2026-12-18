@@ -58,11 +58,7 @@ def exercise(root, link):
     wait_log("player-started:", 20)
     wait_log("video-state:PLAYING")
     wait_log("next-ready:season=1:episode=2")
-    drive.tap("START", .4)
-    wait_log("playback-menu:Playback:")
-    actions("Down Down Down Select")
     port = int(re.findall(r"remote:listening:(\d+)", wait_log("remote:listening:"))[-1])
-    actions("Back")
     with phone(port) as (send, receive, hello):
         send("hello", **hello)
         wait_log("remote:request")

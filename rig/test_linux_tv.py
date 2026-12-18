@@ -586,7 +586,10 @@ def main() -> int:
     shot("06a-detail-resume")
     resumed, start = select_player("Test Pattern")
     check(1000 <= start < 9000 and resumed != movie, "Back refreshes detail with the saved resume point", str(start))
-    wait_log("hud-hidden", 8, after=read_log().index("player-started:session=" + resumed))
+    resumed_at = read_log().index("player-started:session=" + resumed)
+    wait_log("hud-hidden", 8, after=resumed_at)
+    if os.getenv("SILO_RIG_REMOTE") == "1":
+        check("remote:listening:" not in read_log()[resumed_at:], "Remote Control stays off when reopening video")
     check_video("06b-hidden")
     drive.tap("A")  # reveal HUD, without pausing
     wait_screen(.35)

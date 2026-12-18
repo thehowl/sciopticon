@@ -132,11 +132,7 @@ def change_subtitles():
     import re
     from remote import phone
     mark = len(read_log())
-    drive.tap("START", .4)
-    wait_log("playback-menu:Playback:", after=mark)
-    actions("Down Down Down Select")
-    port = int(re.findall(r"remote:listening:(\d+)", wait_log("remote:listening:", 15, after=mark))[-1])
-    actions("Back")
+    port = int(re.findall(r"remote:listening:(\d+)", wait_log("remote:listening:"))[-1])
     with phone(port) as (send, receive, hello):
         send("hello", **hello)
         wait_log("remote:request", after=mark)

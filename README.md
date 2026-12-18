@@ -129,11 +129,12 @@ follow **Done** or **Cancel**.
 
 ## Control video from Silo for Android
 
-Open **Playback → Remote Control** while watching a movie or episode.
-On the same Wi-Fi and Silo server, open **Remote Control** in the Android
-app and choose **Sciopticon**. On the Deck, select **Allow** only if you
-just made the request. Each connection needs your approval. SiloCast's
-shared TLS key cannot identify an individual phone.
+Play a movie or episode on the Deck. On a phone using the same local
+network and Silo server, open **Remote Control** in Silo for Android
+and choose **Sciopticon**. On the Deck, select **Allow** only if you
+just made the request. Each connection needs approval before the phone
+can see the title or control playback. SiloCast's shared TLS key cannot
+identify an individual phone.
 
 The phone can pause, resume, seek, change volume, mute, adjust speed,
 choose tracks, quality and video sizing, adjust subtitle timing, play the
@@ -145,14 +146,20 @@ keep their own placement.
 While the next episode opens, the phone shows it as loading. Controls
 become available when the player is ready.
 Closing the phone remote leaves the video playing.
-Turn off Remote Control in playback options to disconnect and stop discovery.
+Discovery is on by default during solo video, including while paused.
+Sciopticon advertises the player and Silo server ID over local IPv4
+multicast DNS. Turn it off before playback in **Settings → Remote Control**
+or use **Playback → Remote Control** during video to disconnect and stop
+discovery. Sciopticon remembers your choice for this account and profile
+on the device, including an explicit **Off** from an earlier version.
 
-This setting defaults to off and is saved per account and profile. While
-enabled, Sciopticon advertises the player and Silo server ID over local
-IPv4 multicast DNS during solo video playback. Permit multicast and local
-connections between the two devices. One phone can connect at a time.
-Start titles on the Deck. Account handoff, Watch Party and audiobooks are
-outside the scope of this receiver.
+If Android shows **No Silo TVs Found**, check **Playback → Remote Control**
+on the Deck. On version 0.3.4, turn it on there first. Both devices need
+a network that allows multicast and direct connections between them.
+If your server is older, use the same server address on both devices.
+
+One phone can connect at a time. Start titles on the Deck. Watch Party,
+audiobooks and account handoff are outside the scope of this receiver.
 
 ## Connecting and browsing
 

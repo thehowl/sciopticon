@@ -32,7 +32,7 @@ def exercise(root, base, password, headers):
         drive.tap("START", .4)
         actions("Down Select")
         wait_log("navigate:Settings")
-        actions("Down " * 8 + "Select")
+        actions("Down " * 9 + "Select")
         wait_screen(.35)
         actions("Down " * 5 + "Select")
         wait_screen(.45)

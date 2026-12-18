@@ -1,13 +1,18 @@
 """Loopback SiloCast v2 checks for the paused Test Pattern in test_linux_tv."""
+import base64
 import json
+import os
 import re
 import socket
 import ssl
 import struct
+import subprocess
 import time
 from contextlib import contextmanager
+from pathlib import Path
 
-from test_linux_tv import drive, read_log, shot, wait_log, wait_screen
+from test_device_login import qr_classpath
+from test_linux_tv import DIR, SILO_URL, drive, read_log, shot, wait_log, wait_screen
 
 
 @contextmanager
@@ -50,7 +55,7 @@ def phone(port):
 
 
 def exercise():
-    assert "remote:listening" not in read_log()
+    assert "remote:enabled:" not in read_log()
 
     def remote_option():
         mark = len(read_log())
@@ -58,11 +63,15 @@ def exercise():
         wait_log("playback-menu:Playback:", after=mark)
         for _ in range(3):
             drive.action("Down")
-        drive.tap("A", .35)
+        wait_screen(.25)
 
+    jdk = os.environ.get("SILO_JDK") or os.environ.get("JAVA_HOME")
+    java = str(Path(jdk) / "bin/java") if jdk else "java"
+    server = base64.urlsafe_b64encode(SILO_URL.rstrip("/").encode()).decode().rstrip("=")
+    port = int(subprocess.check_output([java, "-cp", qr_classpath(), DIR / "FindReceiver.java", server], timeout=20))
+    assert 0 < port <= 65535
+    print("PASS SiloCast advertises playing video automatically on the current server")
     remote_option()
-    log = wait_log("remote:listening:", 15)
-    port = int(re.findall(r"remote:listening:(\d+)", log)[-1])
     shot("remote-menu")
     for invalid in ({"serverId": "different"}, {"supportedVersions": [1]}):
         with phone(port) as (send, receive, hello):
@@ -130,6 +139,7 @@ def exercise():
         drive.tap("X", .5)
         receive(matches=lambda s: not s["isPlaying"])
         remote_option()
+        drive.tap("A", .35)
         wait_log("remote:enabled:false", after=mark)
         wait_log("remote:stopped", after=mark)
         drive.tap("B", .35)
