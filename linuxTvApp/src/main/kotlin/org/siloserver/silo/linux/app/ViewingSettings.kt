@@ -22,6 +22,10 @@ import org.siloserver.silo.model.settings.EpisodeSpoilerPrefs
 import org.siloserver.silo.model.settings.EpisodeSpoilers
 import org.siloserver.silo.model.settings.PlaybackSettingsKeys as Keys
 import org.siloserver.silo.model.settings.QualityPresets
+import org.siloserver.silo.model.settings.SeekDirection
+import org.siloserver.silo.model.settings.SeekIntervalPair
+import org.siloserver.silo.model.settings.SeekIntervals
+import org.siloserver.silo.model.settings.SeekMedia
 import org.siloserver.silo.model.settings.SettingKeys
 import org.siloserver.silo.model.settings.SubtitleAppearance
 import org.siloserver.silo.network.ApiResult
@@ -42,7 +46,7 @@ internal class ViewingSettings(
         SettingKeys.PLAYBACK_SHOW_FORCED_SUBTITLES, Keys.SubtitleAppearance,
         Keys.PreferredQuality, Keys.MaxBitrateKbps, SettingKeys.CATALOG_METADATA_LANGUAGE,
         SettingKeys.UI_CARD_PRESENTATION,
-    ) + EpisodeSpoilers.KEYS
+    ) + EpisodeSpoilers.KEYS + SeekIntervals.KEYS
     private var values by mutableStateOf(emptyMap<String, EffectiveSettingValue>())
     private var operation: Job? = null
     private var rewindKey = ""
@@ -74,6 +78,14 @@ internal class ViewingSettings(
     val resolution get() = QualityPresets.normalizeResolution(value(Keys.PreferredQuality))
     val bitrate get() = value(Keys.MaxBitrateKbps)?.toIntOrNull()?.takeIf { it > 0 }
     fun supports(key: String) = key in values
+    // Keep ten-second taps in both directions unless this profile chose an interval.
+    fun tapSeconds(key: String) = values[key]?.takeIf { it.scope == "profile" }
+        ?.let { SeekIntervals.decodeOrNull(it.value) } ?: 10
+
+    fun taps(media: SeekMedia) = SeekIntervalPair(
+        tapSeconds(SeekIntervals.key(media, SeekDirection.Back)),
+        tapSeconds(SeekIntervals.key(media, SeekDirection.Forward)),
+    )
     val intro get() = IntroSkipMode.fromWire(value(Keys.IntroSkipMode)) ?: IntroSkipMode.Default
     val skipCredits get() = value(Keys.AutoSkipCredits).toBoolean()
     val nextPrompt get() = value(Keys.NextUpPromptSeconds)?.toIntOrNull()?.coerceIn(0, 120) ?: 30
@@ -179,7 +191,9 @@ internal class ViewingSettings(
                     if (app.searchQuery.isNotBlank()) app.runSearch()
                 } else if (key != null) {
                     val result = when {
-                        key in EpisodeSpoilers.KEYS && value != null -> repo.setProfileValue(key, value, owner)
+                        key in SeekIntervals.KEYS && value == null -> repo.clearProfileValue(key, owner)
+                        (key in EpisodeSpoilers.KEYS || key in SeekIntervals.KEYS) && value != null ->
+                            repo.setProfileValue(key, value, owner)
                         tvFamily && value != null -> repo.setProfileClientValue(key, value, owner)
                         tvFamily -> repo.clearProfileClientValue(key, owner)
                         value != null -> repo.setProfileDeviceValue(key, value, owner)

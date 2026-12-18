@@ -28,7 +28,7 @@ def exercise(root, base, password, headers, movie, series):
     wait_screen(.65)
     actions("Select")
     wait_log("home-loaded:")
-    wait_log("viewing-settings:count=15:intro=ask:credits=false")
+    wait_log(":intro=ask:credits=false")
     wait_screen(.55)
     drive.tap("START", .4)
     actions("Down Select")

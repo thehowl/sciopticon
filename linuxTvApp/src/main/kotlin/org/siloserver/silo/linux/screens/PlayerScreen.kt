@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindow
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -87,6 +88,8 @@ import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.playback.ShufflePlayback
 import org.siloserver.silo.model.playback.PlaybackDelivery
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
+import org.siloserver.silo.model.settings.SeekIntervalPair
+import org.siloserver.silo.model.settings.SeekMedia
 import uk.co.caprica.vlcj.player.base.State
 import java.awt.Dialog
 import java.awt.Window
@@ -611,6 +614,7 @@ private fun PlayerAttempt(
         }
     }
 
+    val taps = viewing.taps(if (activeSession?.audio != null) SeekMedia.Audiobook else SeekMedia.Video)
     fun finishSeek(action: TvAction, cancelled: Boolean) {
         val hold = gesture?.takeIf { it.action == action } ?: return
         gesture = null
@@ -621,7 +625,8 @@ private fun PlayerAttempt(
         }
         if (!cancelled) {
             val offset = activeSession?.audio?.offsetMs ?: 0L
-            val delta = hold.preview?.let { it - positionMs - offset } ?: hold.sign * 10_000L
+            val delta = hold.preview?.let { it - positionMs - offset }
+                ?: if (hold.sign < 0) -taps.backMs else taps.forwardMs
             seekBy(delta)
         }
     }
@@ -800,7 +805,7 @@ private fun PlayerAttempt(
                     },
                 )
             } else if (controlsVisible) {
-                PlayerHud(session, globalMs, audio?.durationMs ?: durationMs, isPlaying, next != null, ::togglePlayback, ::seekBy)
+                PlayerHud(session, globalMs, audio?.durationMs ?: durationMs, isPlaying, next != null, taps, ::togglePlayback, ::seekBy)
             }
             SeekPreview(appState, session, gesture?.preview, Modifier.align(Alignment.BottomCenter).padding(bottom = 174.dp))
             if (marker != null && gesture == null && !ended && !changing && !showNext && !options) {
@@ -984,6 +989,7 @@ private fun PlayerHud(
     durationMs: Long,
     isPlaying: Boolean,
     hasNext: Boolean,
+    taps: SeekIntervalPair,
     onToggle: () -> Unit,
     onSeek: (Long) -> Unit,
 ) {
@@ -1086,14 +1092,18 @@ private fun PlayerHud(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TransportButton(MediaGlyph.Back10, "Back 10 seconds") { onSeek(-10_000L) }
+                TransportButton(MediaGlyph.SeekBack, "Back ${taps.backSeconds} seconds", seconds = taps.backSeconds) {
+                    onSeek(-taps.backMs)
+                }
                 TransportButton(
                     if (isPlaying) MediaGlyph.Pause else MediaGlyph.Play,
                     if (isPlaying) "Pause" else "Play",
                     primary = true,
                     onClick = onToggle,
                 )
-                TransportButton(MediaGlyph.Forward10, "Forward 10 seconds") { onSeek(10_000L) }
+                TransportButton(MediaGlyph.SeekForward, "Forward ${taps.forwardSeconds} seconds", seconds = taps.forwardSeconds) {
+                    onSeek(taps.forwardMs)
+                }
                 Spacer(Modifier.weight(1f))
                 PromptText(
                     text = "{Select} Play/Pause  ·  {Left}{Right} Seek  ·  {Up}{Menu} Options  ·  " + (if (hasNext) "{Down} Up next  ·  " else "") + "{Back} Back",
@@ -1106,7 +1116,7 @@ private fun PlayerHud(
 }
 
 @Composable
-private fun TransportButton(icon: MediaGlyph, description: String, primary: Boolean = false, onClick: () -> Unit) {
+private fun TransportButton(icon: MediaGlyph, description: String, primary: Boolean = false, seconds: Int? = null, onClick: () -> Unit) {
     Box(
         Modifier.size(if (primary) 58.dp else 52.dp).clip(RoundedCornerShape(50))
             .background(if (primary) TvColors.FocusedContainer else TvColors.SelectedContainer)
@@ -1114,6 +1124,8 @@ private fun TransportButton(icon: MediaGlyph, description: String, primary: Bool
         contentAlignment = Alignment.Center,
     ) {
         MediaIcon(icon, if (primary) TvColors.FocusedContent else TvColors.OnSurface, Modifier.size(30.dp), description)
+        if (seconds != null) Text("$seconds", Modifier.padding(top = 2.dp), color = TvColors.OnSurface,
+            style = MaterialTheme.typography.labelSmall, fontSize = 11.sp, lineHeight = 12.sp)
     }
 }
 

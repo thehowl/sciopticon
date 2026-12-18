@@ -59,7 +59,9 @@ Deck. The table uses Xbox names for the default Gamepad layout.
 | Y | Open options for the focused episode or Home title, library filters or matching people in Search. |
 | Start / M in the shell | Switch profile, open Settings, check for updates, sign out, or exit Sciopticon. |
 
-Tap to jump 10 seconds. Hold to move the timeline continuously, then
+Taps jump 10 seconds by default. In **Settings → Playback and spoilers**,
+set separate back and forward intervals for video and audiobooks. These
+choices follow your profile. Hold to move the timeline continuously, then
 release to seek once. The longer you hold, the faster the preview moves.
 It scales with the title length so you can cross a whole film in under
 9 seconds. A video that was paused stays paused.

@@ -15,6 +15,7 @@ import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.playback.formatPlaybackQualityBitrate
 import org.siloserver.silo.model.settings.PlaybackSettingsKeys as Keys
 import org.siloserver.silo.model.settings.QualityChoices
+import org.siloserver.silo.model.settings.SeekIntervals
 import org.siloserver.silo.model.settings.SettingKeys
 
 private fun IntroSkipMode.label() = when (this) {
@@ -25,6 +26,12 @@ private fun IntroSkipMode.label() = when (this) {
 
 private fun seconds(value: Int, zero: String) = if (value == 0) zero else "$value seconds"
 private fun limit(value: Int) = if (value == 0) "Never" else "After $value autoplay starts"
+private val intervals = mapOf(
+    SettingKeys.PLAYER_VIDEO_SKIP_BACK_SECONDS to "Video · Skip back",
+    SettingKeys.PLAYER_VIDEO_SKIP_FORWARD_SECONDS to "Video · Skip forward",
+    SettingKeys.PLAYER_AUDIOBOOK_SKIP_BACK_SECONDS to "Audiobooks · Skip back",
+    SettingKeys.PLAYER_AUDIOBOOK_SKIP_FORWARD_SECONDS to "Audiobooks · Skip forward",
+)
 private fun resolution(value: String) = when (value) {
     "auto" -> "Auto"
     "2160p" -> "4K (2160p)"
@@ -43,6 +50,20 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
     var picker by remember { mutableStateOf<String?>(null) }
     val key = picker
     LaunchedEffect(Unit) { app.trace("viewing-options") }
+    if (key != null && key in intervals) {
+        val selected = settings.tapSeconds(key)
+        val times = SeekIntervals.CHOICES
+        val choices = times.map { time ->
+            TvOption("$time seconds" + if (selected == time) "    ·    Selected" else "") {
+                settings.save(key, JsonPrimitive(time))
+                picker = null
+            }
+        } + TvOption("Clear profile setting") { settings.save(key, null); picker = null }
+        TvOptionList(intervals.getValue(key), choices, { picker = null },
+            "Changes taps for this profile across devices. Holding still moves smoothly.",
+            focus = remember(key) { mutableIntStateOf(times.indexOf(selected)) })
+        return
+    }
     if (key == Keys.PreferredQuality || key == Keys.MaxBitrateKbps) {
         val ceiling = key == Keys.PreferredQuality
         val choices = buildList {
@@ -123,12 +144,15 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         if (settings.supports(Keys.MaxBitrateKbps)) add(TvOption("Maximum bitrate    ·    ${bitrate(settings.bitrate)}") {
             picker = Keys.MaxBitrateKbps
         })
+        intervals.forEach { (id, label) ->
+            if (settings.supports(id)) add(TvOption("$label    ·    ${settings.tapSeconds(id)} seconds") { picker = id })
+        }
         if (settings.overridden(Keys.AutoPlayNext)) add(TvOption("Use profile autoplay") { settings.save(Keys.AutoPlayNext, null) })
         if (settings.overridden(Keys.AutoSkipCredits)) add(TvOption("Use profile credits setting") { settings.save(Keys.AutoSkipCredits, null) })
         add(TvOption("Refresh from server", settings::refresh))
         add(TvOption("Back", onBack))
     }
     TvOptionList("Playback and spoilers", options, onBack,
-        "Playback changes apply to this device. Spoiler settings follow this profile across devices.",
+        "Skip intervals and spoiler settings follow your profile. Other playback changes apply to this device.",
         error = settings.error, busy = settings.busy, focus = focus)
 }
