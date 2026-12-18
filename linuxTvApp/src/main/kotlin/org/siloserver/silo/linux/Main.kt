@@ -68,6 +68,7 @@ import org.siloserver.silo.linux.screens.ExtrasScreen
 import org.siloserver.silo.linux.screens.SettingsScreen
 import org.siloserver.silo.linux.screens.ExperimentalScreen
 import org.siloserver.silo.linux.screens.PartyScreen
+import org.siloserver.silo.linux.screens.SoloPlaybackPrompt
 import org.siloserver.silo.linux.screens.ConnectionScreen
 import org.siloserver.silo.linux.screens.NotificationUpdates
 import org.siloserver.silo.linux.screens.NotificationsScreen
@@ -229,13 +230,19 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
             is AppRoute.Detail -> key(route) { DetailScreen(appState, route, music) }
             is AppRoute.Extras -> ExtrasScreen(appState, route)
             is AppRoute.Player -> {
-                val remote = if (route.party == null) rememberVideoRemote(appState) else null
                 // Replacing a pick keeps the same server shuffle. Leaving playback releases it.
                 DisposableEffect(route.shuffle) {
                     onDispose { route.shuffle?.stopInBackground() }
                 }
-                val listening = remember { ListeningState(appState) }
-                key(route) { PlayerScreen(appState, route, playerWindow, remote, listening) }
+                // Room playback mounts directly in the lobby. Other launches must first leave it.
+                var confirm by remember(route) { mutableStateOf(appState.parties.session.room.value != null) }
+                if (confirm) {
+                    SoloPlaybackPrompt(appState) { confirm = false }
+                } else {
+                    val remote = rememberVideoRemote(appState)
+                    val listening = remember { ListeningState(appState) }
+                    key(route) { PlayerScreen(appState, route, playerWindow, remote, listening) }
+                }
             }
             AppRoute.Settings -> SettingsScreen(appState)
             AppRoute.Accounts -> AccountsScreen(appState, onExit)

@@ -248,6 +248,25 @@ private fun PartyLobby(app: SiloAppState, id: String, item: WatchPartyItem?, win
 }
 
 @Composable
+internal fun SoloPlaybackPrompt(app: SiloAppState, play: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var leaving by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { app.trace("party-solo:confirm") }
+    TvOptionList("Leave Watch Party?", listOf(
+        TvOption("Cancel") { app.back() },
+        TvOption("Leave and play") {
+            leaving = true
+            scope.launch {
+                app.parties.session.depart().join()
+                app.trace("party-solo:left")
+                play()
+            }
+        },
+    ), { app.back() }, "To play this on your own, leave the party on this device.",
+        busy = leaving, busyLabel = "Leaving party…")
+}
+
+@Composable
 internal fun PartyControls(app: SiloAppState, ended: Boolean, dismiss: () -> Unit) {
     val parties = app.parties
     val room by parties.rooms.roomSnapshot.collectAsState()
