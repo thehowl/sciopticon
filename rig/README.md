@@ -196,7 +196,9 @@ and generated media are discarded when the test ends.
 The search suite uses a disposable Silo with synthetic translation and
 Requests responses. It delays people results while checking titles, reverses
 both result rows on return from detail, checks the active media filter and
-verifies that one-character searches never reach Requests. It also moves
+verifies that one-character searches never reach Requests. It holds a
+title to change Favorites from Search and checks that title actions and
+library filters remain available in Movies and Shows. It also moves
 the selected film to a different position in both Home and Discover,
 then verifies that selecting it still opens that film. A mixed library
 checks the Movies and Shows views of a two-page section, a profile override,

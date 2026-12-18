@@ -118,6 +118,7 @@ private fun ControllerGuide(onBack: () -> Unit) {
     InformationPage("Controller guide", null, listOf(
         "{Move}" to "Move through menus and titles.",
         "{Select}" to "Select an item. During playback, show controls, then pause or resume.",
+        "Hold {Select}" to "Open title actions for a movie or series in a library, Watchlist, Favorites or Search.",
         "{Back}" to "Go back or close the open menu.",
         "{SeekBack}  {SeekForward}" to "Switch tabs or video menus. During playback, tap to skip or hold to seek.",
         "{PlayPause}" to "Play the highlighted title, pause or resume.",

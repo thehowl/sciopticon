@@ -240,6 +240,22 @@ def exercise(root, password, headers, movie, series):
     rig.shot("combined")
     print("PASS a slow people search leaves library results and distinct missing videos usable")
 
+    # This selection also has a tap action. The hold must consume its release.
+    def favorite():
+        movie_card, = [item for item in api(front.origin, "catalog", headers=headers)["items"]
+                       if item["content_id"] == movie]
+        return movie_card["user_state"]["is_favorite"]
+
+    for expected in (True, False):
+        mark = len(read_log())
+        drive.tap("A", .35, hold=.75)
+        wait_log("card-actions:movie", after=mark)
+        assert "open-detail:" not in read_log()[mark:]
+        actions("Down Select")
+        eventually(lambda: favorite() == expected, timeout=6)
+        wait_screen(.3)
+    print("PASS a hold on a Search result changes Favorites both ways while preserving query and focus")
+
     for reverse in (True, False):
         mark = len(read_log())
         if reverse:
@@ -357,6 +373,10 @@ def exercise(root, password, headers, movie, series):
         mark = len(read_log())
         drive.tap("LB", .5)
         wait_log(f"library-loaded:{tab}:count=1:", after=mark)
+        drive.tap("A", .35, hold=.75)
+        wait_log("card-actions:" + kind, after=mark)
+        assert "open-detail:" not in read_log()[mark:]
+        actions("Back")
         drive.tap("Y", .45)
         wait_log(loaded, after=mark)
         choose("Down " * 6 + "Select", "shelf-loaded:New video:count=1")
@@ -399,6 +419,7 @@ def exercise(root, password, headers, movie, series):
         choose("Select", "shelf-loaded:Highlights:count=1")
         assert front.collection_reads[-1] == (kind, "library_collection", "31")
         actions("Back Back Back")
+    print("PASS a hold opens the selected movie or series menu and leaves library options available")
     print("PASS mixed sections skip unrelated pages and collections request the right media type")
     print("PASS profile sections, collection posters and sorted groups keep their sources and order")
 

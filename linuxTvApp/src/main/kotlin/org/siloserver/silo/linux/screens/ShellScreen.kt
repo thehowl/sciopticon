@@ -43,6 +43,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,8 +58,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.siloserver.silo.catalog.filter.CatalogFacet
 import org.siloserver.silo.catalog.filter.CatalogFilterQueryBuilder
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.LocalSpoilers
@@ -70,7 +75,7 @@ import org.siloserver.silo.linux.app.ShellTab
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.app.toDisplayString
-import org.siloserver.silo.linux.input.RegisterTvInput
+import org.siloserver.silo.linux.input.RegisterTimedTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.playback.EpisodeLocation
 import org.siloserver.silo.linux.ui.BackdropCard
@@ -130,8 +135,32 @@ private sealed interface TopItem {
 
 internal val LocalContentFocused = compositionLocalOf { true }
 
-internal class ShellContentInput {
+private fun BrowseItem.hasTitleActions() =
+    boxSetCard == null && (type == "movie" || type == "series")
+
+internal class ShellContentInput(private val scope: CoroutineScope) {
     var handler: (TvAction) -> Boolean = { false }
+    private var hold: Job? = null
+    private var tap: (() -> Unit)? = null
+
+    // Only defer a tap where holding the same control opens a title menu.
+    fun select(item: BrowseItem, showMenu: (BrowseItem) -> Unit, open: () -> Unit) {
+        if (!item.hasTitleActions()) return open()
+        tap = open
+        hold = scope.launch {
+            delay(500)
+            tap = null
+            showMenu(item)
+        }
+    }
+
+    fun release(cancelled: Boolean) {
+        hold?.cancel()
+        hold = null
+        val open = tap
+        tap = null
+        if (!cancelled) open?.invoke()
+    }
 }
 
 @Composable
@@ -150,7 +179,8 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
             add(TopItem.Profile)
         }
     }
-    val shellInput = remember { ShellContentInput() }
+    val scope = rememberCoroutineScope()
+    val shellInput = remember { ShellContentInput(scope) }
     var topFocused by remember { mutableStateOf(false) }
     var topIndex by remember { mutableStateOf(1) }
     val requestsEnabled by appState.requestsFeature.isEnabled.collectAsState()
@@ -219,7 +249,13 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
         }
     }
 
-    RegisterTvInput { action ->
+    RegisterTimedTvInput(onRelease = { action, cancelled ->
+        if (action == TvAction.Select) shellInput.release(cancelled)
+    }) { action, heldMs ->
+        if (heldMs > 0 && (action == TvAction.Select || action == TvAction.SeekBack || action == TvAction.SeekForward)) {
+            return@RegisterTimedTvInput
+        }
+        shellInput.release(cancelled = true)
         if (appState.profileMenuOpen) {
             when (action) {
                 TvAction.Up -> menuIndex = (menuIndex - 1).coerceAtLeast(0)
@@ -228,13 +264,13 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
                 TvAction.Back, TvAction.Menu -> appState.profileMenuOpen = false
                 else -> Unit
             }
-            return@RegisterTvInput
+            return@RegisterTimedTvInput
         }
         if (action == TvAction.SeekBack || action == TvAction.SeekForward) {
             // Search through Calendar are tabs. The last item opens the profile menu.
             val step = if (action == TvAction.SeekForward) 1 else -1
             activateTop((topIndexForTab(appState.selectedTab) + step).mod(topItems.lastIndex))
-            return@RegisterTvInput
+            return@RegisterTimedTvInput
         }
         if (topFocused) {
             when (action) {
@@ -246,10 +282,10 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
                 TvAction.Menu -> openMenu()
                 else -> Unit
             }
-            return@RegisterTvInput
+            return@RegisterTimedTvInput
         }
         val consumed = shellInput.handler(action)
-        if (consumed) return@RegisterTvInput
+        if (consumed) return@RegisterTimedTvInput
         when (action) {
             TvAction.Up -> {
                 topFocused = true
@@ -879,6 +915,18 @@ private fun AlphabetRow(selected: Int, focused: Int?, choose: (Int) -> Unit) {
 private val alphabet = listOf("All", "#") + ('A'..'Z').map { it.toString() }
 
 @Composable
+private fun GridCardActions(app: SiloAppState, item: BrowseItem, close: () -> Unit, changed: (BrowseItem) -> Unit = {}) {
+    CardActions(app, item.contentId, item.type, item.title, item.userState, close) { state ->
+        val watchedChanged = state.played != (item.userState?.played == true)
+        fun BrowseItem.updated() = if (contentId != item.contentId) this else
+            copy(userState = state, positionSeconds = if (watchedChanged) 0.0 else positionSeconds)
+        // Search results survive tab switches. Keep their badges in sync with library edits.
+        app.searchItems = app.searchItems.map { it.updated() }
+        changed(item.updated())
+    }
+}
+
+@Composable
 private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: ShellContentInput) {
     val columns = posterColumns()
     val personal = tab == ShellTab.ForYou
@@ -912,6 +960,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
     val discovery = if (source == "discover") remember {
         RecommendationsViewModel(appState.recommendations, memberships = appState.mediaActions.memberships)
     } else null
+    var gridMenu by remember(tab, section, prefix) { mutableStateOf<BrowseItem?>(null) }
     var menu by remember(discovery) { mutableStateOf<SectionItem?>(null) }
     DisposableEffect(discovery) { onDispose { discovery?.viewModelScope?.cancel() } }
     val feed = discovery?.uiState?.collectAsState()?.value
@@ -1121,7 +1170,8 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                     // Clearing the error re-enables paging with the same cursor.
                     error = null
                 }
-                TvAction.Select, TvAction.PlayPause -> open(index, action == TvAction.PlayPause)
+                TvAction.Select -> shellInput.select(items[index], { gridMenu = it }) { open(index, play = false) }
+                TvAction.PlayPause -> open(index, play = true)
                 else -> return@handler false
             }
             true
@@ -1143,15 +1193,18 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                 modifier = Modifier.padding(horizontal = 48.dp, vertical = 10.dp))
         }
         val hint = if (header || empty) "{PlayPause} Collections" else "{PlayPause} Play"
+        val actions = if (!header && letter == null && items.getOrNull(focusNow())?.hasTitleActions() == true) {
+            "    ·    Hold {Select} Title actions"
+        } else ""
         if (options != null) {
             val info = (listOfNotNull(filter.kind.label.takeIf { filter.kind.mediaType != null }, filter.sort.label) + filter.facets.selections.map { (facet, values) ->
                 "${facet.label}: " + values.joinToString { facetLabel(facet, it) }
             }).joinToString("  ·  ")
             val label = if (personal) "$hint    ·    {Options} Sort and filter" else "{Options} Filters and sections"
-            PromptText("$label     ·     $info", color = TvColors.SecondaryText,
+            PromptText("$label$actions     ·     $info", color = TvColors.SecondaryText,
                 modifier = Modifier.padding(start = 54.dp, bottom = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         } else if (personal && recommendation == null) {
-            PromptText("$hint    ·    {Options} Next list", color = TvColors.SecondaryText, modifier = Modifier.padding(start = 54.dp, bottom = 8.dp))
+            PromptText("$hint    ·    {Options} Next list$actions", color = TvColors.SecondaryText, modifier = Modifier.padding(start = 54.dp, bottom = 8.dp))
         }
         if (alphabetical) AlphabetRow(selectedLetter, letter, ::chooseLetter)
         when {
@@ -1192,6 +1245,17 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
             }
         }
     }
+    gridMenu?.let { card ->
+        GridCardActions(appState, card, { gridMenu = null }) { updated ->
+            val removed = source == "watchlist" && updated.userState?.inWatchlist != true ||
+                source == "favorites" && updated.userState?.isFavorite != true
+            items = items.mapNotNull { if (it.contentId == card.contentId) updated.takeUnless { removed } else it }
+            if (removed) setFocus(focusNow().coerceAtMost(items.lastIndex.coerceAtLeast(0)))
+            // The server can hide a finished series or remove a completed movie.
+            if (filter.facets.valuesFor(CatalogFacet.WatchStatus).isNotEmpty() ||
+                source == "watchlist" && updated.userState?.played != card.userState?.played) reload++
+        }
+    }
     menu?.let { card ->
         CardActions(appState, card.contentId, card.type, card.title, card.userState,
             close = { menu = null }) { updated ->
@@ -1206,6 +1270,7 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
     val kinds = appState.searchKinds
     val requestsEnabled by appState.requestsFeature.isEnabled.collectAsState()
     var editing by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf<BrowseItem?>(null) }
     val gridState = rememberLazyGridState()
     val people = peopleMatches(appState)
     val requests = requestMatches(appState, requestsEnabled)
@@ -1281,7 +1346,9 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                     TvAction.Down -> if (index / columns < results.lastIndex / columns) {
                         appState.searchIndex = (index + columns).coerceAtMost(results.lastIndex)
                     } else moveRow(1)
-                    TvAction.Select -> results.getOrNull(index)?.let { appState.openCard(it, null) }
+                    TvAction.Select -> results.getOrNull(index)?.let { item ->
+                        shellInput.select(item, { menu = it }) { appState.openCard(item, null) }
+                    }
                     else -> return@handler false
                 }
                 else -> when (action) {
@@ -1341,6 +1408,9 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                     else -> "About $count library titles"
                 }
                 if (label != null) Text(label, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
+                if (area == SearchArea.Titles && results.getOrNull(index)?.hasTitleActions() == true) {
+                    PromptText("Hold {Select} Title actions")
+                }
                 if (query.isNotBlank()) PromptText("{Options} People")
                 if (appState.searchError != null) {
                     Text(appState.searchError.orEmpty(), Modifier.widthIn(max = 320.dp), color = TvColors.Error,
@@ -1388,6 +1458,7 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
         }
     }
 
+    menu?.let { card -> GridCardActions(appState, card, { menu = null }) }
     if (editing) {
         TvTextEntry(
             title = "Search",

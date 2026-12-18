@@ -81,12 +81,22 @@ internal fun CardActions(
     val media = app.mediaActions
     val memberships = media.memberships
     val owner = remember(id) { memberships.generation.value }
-    val state = userState ?: MediaItemUserState()
+    var currentState by remember(id, userState) { mutableStateOf(userState ?: MediaItemUserState()) }
+    val state = currentState
     val focus = remember(id) { mutableIntStateOf(0) }
     var collections by remember(id) { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<TvOption?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // Silo may remove a completed movie asynchronously, depending on the profile.
+    LaunchedEffect(id, userState) {
+        if (type == "movie" && state.played && state.inWatchlist) {
+            val current = memberships.read(id, Kind.WATCHLIST)
+            if (current is ApiResult.Success && memberships.generation.value == owner) {
+                currentState = state.copy(inWatchlist = current.data)
+            }
+        }
+    }
     fun save(next: MediaItemUserState, send: suspend () -> Boolean) {
         if (busy || memberships.generation.value != owner) return
         busy = true

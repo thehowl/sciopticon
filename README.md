@@ -261,9 +261,11 @@ device for the current server and profile.
 Home and **For You → Discover** preload logos and cast for nearby titles.
 Only a focused, featured title can trigger an automatic translation.
 If Silo reorders the rows or titles, Sciopticon keeps the same card
-selected. Open a movie or series card’s options on Home, in Discover
-or in a library section to change its watchlist, favorite or watched
-status. On Home you can also remove a card from Continue Watching or Next Up.
+selected. To edit Watchlist, Favorites or watched status without leaving
+the grid, hold the selection control on a movie or series in a library,
+Watchlist, Favorites or Search. A tap opens the title. On Home, in
+Discover and in library sections, use the card’s options. On Home you
+can also remove a card from Continue Watching or Next Up.
 
 On supported servers, **Not interested** removes a movie or series from
 recommendations for this profile. You can still find it in your library.
@@ -350,8 +352,8 @@ movie or series is missing a trailer, choose **Find trailers** in its
 title options when your server offers it. Sciopticon opens new results
 as they arrive. Going back stops checking for results.
 
-Choose **My collections** in title options or from a movie or series
-card on Home, in Discover or in a library section. You can create a
+Choose **My collections** in the options for a movie or series, either
+on its card or on the title page. You can create a
 collection, add a title or remove it. If Silo can't confirm a change,
 check membership before trying again.
 In **For You**, open collections from the list header.
