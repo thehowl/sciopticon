@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -33,7 +34,7 @@ import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.audiobook.AudiobookBookmark
 import java.util.UUID
 
-internal val sleepMinutes = listOf(0, 15, 30, 45, 60, 90)
+internal fun sleepMinutes(saved: Int) = sortedSetOf(0, 15, 30, 45, 60, 90, saved).toList()
 
 /** One deadline across playback plans, audiobook parts and consecutive episodes. */
 internal class ListeningState {
@@ -121,9 +122,10 @@ internal fun AudioOptions(
             page == "Speed" -> listOf(.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed ->
                 add(TvOption("$speed×") { listening.rate = speed; dismiss() })
             }
-            page == "Sleep timer" -> sleepMinutes.forEach { minutes ->
+            page == "Sleep timer" -> sleepMinutes(app.viewing.timerMinutes).forEach { minutes ->
                 add(TvOption(if (minutes == 0) "Off" else "$minutes minutes") {
                     listening.sleepIn(minutes)
+                    app.viewing.rememberTimer(minutes)
                     dismiss()
                 })
             }
@@ -147,6 +149,12 @@ internal fun AudioOptions(
         }
     }
     Box(Modifier.fillMaxSize().background(TvColors.Background)) {
-        androidx.compose.runtime.key(page, selected) { TvOptionList(page, options, ::back, session.title) }
+        androidx.compose.runtime.key(page, selected) {
+            val focus = remember {
+                val saved = app.viewing.timerMinutes
+                mutableIntStateOf(if (page == "Sleep timer" && listening.sleepAt == null) sleepMinutes(saved).indexOf(saved) else 0)
+            }
+            TvOptionList(page, options, ::back, session.title, focus = focus)
+        }
     }
 }

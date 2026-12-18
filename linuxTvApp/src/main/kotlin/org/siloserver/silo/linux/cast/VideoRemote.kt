@@ -35,11 +35,11 @@ internal class VideoRemote(private val app: SiloAppState, private val key: Strin
     var available by mutableStateOf(false)
     var volume = 1.0
     var muted = false
-    var speed by mutableStateOf(1.0)
-        private set
+    private var selectedSpeed by mutableStateOf<Double?>(null)
+    val speed get() = selectedSpeed ?: app.viewing.videoSpeed
 
     fun changeSpeed(engine: VideoEngine, rate: Double) {
-        speed = rate
+        selectedSpeed = rate
         engine.setRate(rate.toFloat())
         app.trace("video-speed:$rate")
     }

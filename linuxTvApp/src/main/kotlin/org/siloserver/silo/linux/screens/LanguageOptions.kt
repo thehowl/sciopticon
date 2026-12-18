@@ -104,6 +104,9 @@ internal fun LanguageOptions(app: SiloAppState, onBack: () -> Unit) {
             add(TvOption("Library preferences") { picker = "libraries" })
         }
         if (settings.overridden(forced)) add(TvOption("Use profile setting for forced subtitles") { settings.save(forced, null) })
+        if (settings.overridden(Keys.SubtitleSyncMs)) add(TvOption("Use profile subtitle timing    ·    ${settings.subtitleDelayMs} ms on this device") {
+            settings.save(Keys.SubtitleSyncMs, null)
+        })
         add(TvOption("Refresh from server", settings::refresh))
         add(TvOption("Back", onBack))
     }

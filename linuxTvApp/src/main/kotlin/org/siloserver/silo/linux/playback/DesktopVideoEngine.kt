@@ -41,6 +41,7 @@ interface VideoEngine : AutoCloseable {
     fun selectSubtitle(id: Int)
     fun addSubtitle(url: String, delayMs: Long): Boolean
     fun setSubtitleDelay(ms: Long)
+    fun subtitleDelayMs(): Long?
 }
 
 data class VideoTrackChoice(val id: Int, val label: String)
@@ -194,6 +195,7 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
     }
 
     override fun setSubtitleDelay(ms: Long) { player.subpictures().setDelay(ms * 1000) }
+    override fun subtitleDelayMs() = player.subpictures().delay() / 1000L
 
     override fun pause() {
         runCatching { player.controls().setPause(true) }

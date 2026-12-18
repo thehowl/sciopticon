@@ -24,6 +24,7 @@ import org.siloserver.silo.model.settings.EffectiveSettingValue
 import org.siloserver.silo.model.settings.EpisodeSpoilerPrefs
 import org.siloserver.silo.model.settings.EpisodeSpoilers
 import org.siloserver.silo.model.settings.PlaybackSettingsKeys as Keys
+import org.siloserver.silo.model.settings.PlaybackSpeedRange
 import org.siloserver.silo.model.settings.QualityPresets
 import org.siloserver.silo.model.settings.SeekDirection
 import org.siloserver.silo.model.settings.SeekIntervalPair
@@ -49,10 +50,13 @@ internal class ViewingSettings(
         SettingKeys.PLAYBACK_SHOW_FORCED_SUBTITLES, Keys.SubtitleAppearance,
         Keys.PreferredQuality, Keys.MaxBitrateKbps, SettingKeys.CATALOG_METADATA_LANGUAGE,
         SettingKeys.UI_CARD_PRESENTATION, TitleArtController.KEY,
-        Keys.ThemeMusicEnabled, Keys.ThemeMusicLoop,
+        Keys.ThemeMusicEnabled, Keys.ThemeMusicLoop, Keys.PlaybackSpeed, Keys.SleepTimerDefaultMinutes, Keys.SubtitleSyncMs,
     ) + EpisodeSpoilers.KEYS + SeekIntervals.KEYS
     private var values by mutableStateOf(emptyMap<String, EffectiveSettingValue>())
     private var operation: Job? = null
+    // Buttons repeat faster than a settings round trip. Keep the last choice for
+    // each control until the previous write has resolved for this viewer.
+    private val pendingPlayback = mutableMapOf<String, JsonPrimitive>()
     var titleArt by mutableStateOf(TitleArtPreference())
         private set
     private var rewindKey = ""
@@ -99,6 +103,9 @@ internal class ViewingSettings(
     val skipCredits get() = value(Keys.AutoSkipCredits).toBoolean()
     val themeMusic get() = value(Keys.ThemeMusicEnabled).toBoolean()
     val loopThemes get() = value(Keys.ThemeMusicLoop).toBoolean()
+    val videoSpeed get() = PlaybackSpeedRange.normalize(value(Keys.PlaybackSpeed)?.toDoubleOrNull() ?: 1.0)
+    val timerMinutes get() = value(Keys.SleepTimerDefaultMinutes)?.toIntOrNull()?.coerceIn(0, 240) ?: 30
+    val subtitleDelayMs get() = value(Keys.SubtitleSyncMs)?.toLongOrNull()?.coerceIn(-10000, 10000) ?: 0L
     val nextPrompt get() = value(Keys.NextUpPromptSeconds)?.toIntOrNull()?.coerceIn(0, 120) ?: 30
     // Keep an untouched Sciopticon installation opt-in. Honor an explicit server preference.
     val autoplay get() = if (values[Keys.AutoPlayNext]?.scope == null) localAutoplay
@@ -111,6 +118,7 @@ internal class ViewingSettings(
 
     fun clear() {
         operation?.cancel()
+        pendingPlayback.clear()
         operation = null
         values = emptyMap()
         bufferingMode = BufferingQualityMode.Default
@@ -176,6 +184,21 @@ internal class ViewingSettings(
 
     fun refresh() = resolve(null, null)
     fun save(key: String, value: JsonElement?) = resolve(key, value)
+
+    fun rememberSpeed(speed: Double) {
+        rememberPlayback(Keys.PlaybackSpeed, JsonPrimitive(speed))
+    }
+
+    fun rememberTimer(minutes: Int) {
+        if (minutes > 0) rememberPlayback(Keys.SleepTimerDefaultMinutes, JsonPrimitive(minutes))
+    }
+
+    fun rememberSubtitleDelay(ms: Long) = rememberPlayback(Keys.SubtitleSyncMs, JsonPrimitive(ms))
+
+    private fun rememberPlayback(key: String, value: JsonPrimitive) {
+        if (!supports(key)) return
+        if (busy) pendingPlayback[key] = value else save(key, value)
+    }
 
     fun saveAppearance(style: SubtitleAppearance) {
         val wire = Json.parseToJsonElement(style.toJsonString()).jsonObject
@@ -262,6 +285,7 @@ internal class ViewingSettings(
                         app.preferences.edit().putString(modeKey, bufferingMode.wireValue.takeIf { available }).apply()
                     }
                     app.trace("buffering-mode:${bufferingMode.wireValue}:supported=$available")
+                    app.trace("playback-defaults:speed=$videoSpeed:timer=$timerMinutes:subtitle_ms=$subtitleDelayMs")
                     titleArt = values[TitleArtController.KEY]?.let(TitleArtController.Companion::preferenceOf) ?: TitleArtPreference()
                     if (key == Keys.AutoPlayNext) app.trace("autoplay:$autoplay")
                     app.trace("viewing-settings:count=${values.size}:intro=${intro.wireValue}:credits=$skipCredits" +
@@ -271,7 +295,12 @@ internal class ViewingSettings(
                     app.trace("cards:${cards.posterSize.raw}:${cardScope ?: "default"}")
                 } else error = result.displayError("Couldn't load viewing preferences.")
             } finally {
-                if (isActive) busy = false
+                if (isActive) {
+                    busy = false
+                    pendingPlayback.keys.firstOrNull()?.let { next ->
+                        save(next, pendingPlayback.remove(next))
+                    }
+                }
             }
         }
     }

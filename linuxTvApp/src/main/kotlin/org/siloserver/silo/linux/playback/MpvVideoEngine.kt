@@ -155,7 +155,7 @@ class MpvVideoEngine(window: Window, private val style: SubtitleAppearance) : Vi
                     socket.connect(UnixDomainSocketAddress.of(endpoint))
                     channel = socket
                     val keys = mutableListOf("hwdec-current", "video-out-params/w", "track-list", "aid", "sid",
-                        "pause", "paused-for-cache", "time-pos", "duration", "audio-delay")
+                        "pause", "paused-for-cache", "time-pos", "duration", "audio-delay", "sub-delay")
                     if (trace) keys.addAll(listOf("speed", "volume"))
                     keys.forEachIndexed { index, key -> command("observe_property", index, key) }
                     command("loadfile", url)
@@ -238,7 +238,8 @@ class MpvVideoEngine(window: Window, private val style: SubtitleAppearance) : Vi
         return command("sub-add", url, "select")
     }
 
-    override fun setSubtitleDelay(ms: Long) { command("set", "sub-delay", (ms / 1000.0).toString()) }
+    override fun setSubtitleDelay(ms: Long) { command("set_property", "sub-delay", ms / 1000.0) }
+    override fun subtitleDelayMs() = value("sub-delay")?.toDoubleOrNull()?.let { (it * 1000).roundToInt().toLong() }
 
     override fun close() {
         if (closed) return

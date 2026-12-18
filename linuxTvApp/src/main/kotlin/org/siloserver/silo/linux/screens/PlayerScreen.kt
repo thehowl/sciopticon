@@ -136,6 +136,7 @@ internal fun PlayerScreen(
     val scope = rememberCoroutineScope()
     val buffering = remember { DesktopBuffering(appState, scope) }
     val sizing = remember { mutableStateOf(VideoSizing.Fit) }
+    val subtitleDelay = remember { mutableStateOf<Long?>(null) }
     // Keep the last VLC frame on screen across a paused track/quality change.
     val frame = remember { Bitmap() }
     DisposableEffect(frame) { onDispose { frame.close() } }
@@ -143,7 +144,8 @@ internal fun PlayerScreen(
     // A replacement plan keeps its session; Replay starts a new one.
     key(attempt) {
         PlayerAttempt(
-            appState, request, replacement, paused, playerWindow.takeIf { useNative }, listening, starts, frame, remote, buffering, sizing,
+            appState, request, replacement, paused, playerWindow.takeIf { useNative }, listening, starts, frame, remote,
+            buffering, sizing, subtitleDelay,
             fallback = { session ->
                 useNative = false
                 replacement = session
@@ -186,6 +188,7 @@ private fun PlayerAttempt(
     remote: VideoRemote?,
     buffering: DesktopBuffering,
     sizing: MutableState<VideoSizing>,
+    subtitleDelay: MutableState<Long?>,
     fallback: (DesktopPlaybackSession) -> Unit,
     remount: (DesktopPlaybackSession, Boolean) -> Unit,
     restart: (AppRoute.Player, Boolean) -> Unit,
@@ -209,7 +212,7 @@ private fun PlayerAttempt(
     // A paused decoder can land on an adjacent keyframe. Keep the requested
     // time for the HUD and the next tap until the decoder starts moving again.
     var pausedSeek by remember { mutableStateOf(false) }
-    var subtitleDelayMs by remember { mutableStateOf(0L) }
+    fun subtitleDelayMs() = subtitleDelay.value ?: appState.viewing.subtitleDelayMs
     var durationMs by remember { mutableStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
     var ended by remember { mutableStateOf(false) }
@@ -534,13 +537,14 @@ private fun PlayerAttempt(
                             val artifact = requireNotNull(subtitle.artifact)
                             val url = relay.subtitleUrl(session.absoluteUrl(artifact.url))
                             val delay = (artifact.timingOriginSeconds * 1000).toLong() - offsetMs
-                            if (!video.addSubtitle(url, delay)) appState.trace("subtitle-mount-failed")
+                            if (!video.addSubtitle(url, delay + subtitleDelayMs())) appState.trace("subtitle-mount-failed")
                         }
                         subtitle.embedded != null || subtitle.hlsRendition != null -> {
                             val index = session.plan.selectedTracks.subtitle?.index ?: 0
                             val embedded = subtitle.inventory.filter { it.source == "embedded" }
                             val ordinal = embedded.indexOfFirst { it.combinedIndex == index }.coerceAtLeast(0)
                             video.subtitleTracks().getOrNull(ordinal)?.let { video.selectSubtitle(it.id) }
+                            video.setSubtitleDelay(subtitleDelayMs())
                         }
                         else -> video.selectSubtitle(-1)
                     }
@@ -770,7 +774,7 @@ private fun PlayerAttempt(
         val origin = session.plan.subtitle.artifact?.let {
             (it.timingOriginSeconds * 1000).toLong() - (session.timeline.timelineOffsetSeconds * 1000).toLong()
         } ?: 0L
-        subtitleDelayMs = delta
+        subtitleDelay.value = delta
         engine.setSubtitleDelay(origin + delta)
         appState.trace("subtitle-delay:ms=$delta")
     }
@@ -781,7 +785,7 @@ private fun PlayerAttempt(
             remote.player = RemotePlayer(
                 remote, engine, VideoChoices(session, engine), sizing,
                 isPlaying = { isPlaying }, busy = { options || stopped || shuffling || gesture != null }, changing = { changing },
-                positionMs = { positionMs }, durationMs = { durationMs }, delayMs = { subtitleDelayMs },
+                positionMs = { positionMs }, durationMs = { durationMs }, delayMs = ::subtitleDelayMs,
                 nextTitle = { next?.title }, toggle = ::togglePlayback, onControl = ::viewerActive,
                 seek = { seekBy(it - positionMs) }, stop = ::back,
                 playNext = { playNext(false) }, delay = ::setDelay,
@@ -831,11 +835,14 @@ private fun PlayerAttempt(
                 AudioOptions(appState, session, globalMs, listening, { seekBy(it - globalMs) }, ::closeOptions)
             } else if (options && engine != null && !ended) {
                 PlaybackOptions(
-                    appState, session, engine, remote, listening, autoplay, positionMs, subtitleDelayMs,
+                    appState, session, engine, remote, listening, autoplay, positionMs, subtitleDelayMs(),
                     sizing = sizing.value,
                     onSizing = { sizing.value = it },
                     onSeek = { seekBy(it - positionMs) },
-                    onDelay = ::setDelay,
+                    onDelay = { ms ->
+                        setDelay(ms)
+                        viewing.rememberSubtitleDelay(ms)
+                    },
                     onRefresh = {
                         replacePlan(session, session.request.qualityPreference, session.plan.selectedTracks, refresh = true)
                     },

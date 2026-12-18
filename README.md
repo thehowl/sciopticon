@@ -76,8 +76,9 @@ awake, even with no controller input. Pausing, stopping or finishing playback
 releases the request. This leaves your system power settings unchanged.
 
 In playback options, **Chapters** jumps to a chapter when the file has
-them. **Playback speed** changes the rate for solo video, including the
-next episode. **Media info** shows delivery, decoder, source video, audio
+them. **Playback speed** remembers the rate for solo video on this device.
+Changes from a paired phone last until you leave the player. Watch Party
+keeps room timing. **Media info** shows delivery, decoder, source video, audio
 and subtitles. Changing a setting preserves a pause you made yourself.
 
 **Series track preferences** or **Movie track preferences** saves audio
@@ -262,8 +263,10 @@ Available services depend on the server and profile. Download a matching
 subtitle to the server, sync external subtitles, or request transcription or
 translation. AI work requires confirmation. You can check or cancel jobs
 under **AI jobs**. Use **Reload tracks** to see completed subtitles. Earlier
-and Later adjust timing on the current player in 100 ms steps. Server sync
-and resets affect everyone using that file.
+and Later adjust subtitle timing on this device in 100 ms steps, up to 10 seconds
+either way. Choose **Use profile subtitle timing** under **Languages and
+subtitles** to remove this override. Server sync and resets affect everyone
+using that file.
 
 Press **A** on an episode in **Continue Watching** to open the full series
 with that episode selected. Press **X** on Home to play it directly.
@@ -305,7 +308,8 @@ The selection survives quality and track changes during playback.
 
 Open **Sleep timer** during solo playback to pause after 15, 30, 45, 60
 or 90 minutes. The timer continues across episodes, shuffled titles and
-audiobook chapters. You can cancel it in the same menu or exit playback.
+audiobook chapters. The picker remembers your last duration on this device
+without starting a timer. When a timer is running it opens on Cancel.
 
 On posters, a green check means watched. A number in the same corner
 shows how many episodes remain in a series you’ve started.

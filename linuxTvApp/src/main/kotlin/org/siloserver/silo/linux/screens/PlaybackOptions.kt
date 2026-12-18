@@ -79,7 +79,10 @@ internal fun PlaybackOptions(
     val qualities = media.qualities
     val chapters = session.version.chapters.orEmpty()
     val currentChapter = chapters.indexOfLast { it.startSeconds * 1000 <= positionMs }
-    val speeds = listOf(0.25, 0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0)
+    val speeds = remember(remote?.speed) {
+        sortedSetOf(0.25, 0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, remote?.speed ?: 1.0).toList()
+    }
+    val timers = sleepMinutes(app.viewing.timerMinutes)
     fun open(name: String, initial: Int = 0) {
         parentIndex = index
         index = initial.coerceAtLeast(0)
@@ -121,10 +124,11 @@ internal fun PlaybackOptions(
         }
     }
     val choices = when (page) {
-        "Sleep timer" -> sleepMinutes.map { minutes ->
+        "Sleep timer" -> timers.map { minutes ->
             val label = if (minutes > 0) "$minutes minutes" else if (remaining == null) "Off" else "Cancel timer"
             Choice(label, minutes == 0 && remaining == null) {
                 listening.sleepIn(minutes)
+                app.viewing.rememberTimer(minutes)
                 app.trace("sleep-timer:minutes=$minutes")
                 onDismiss()
             }
@@ -144,6 +148,7 @@ internal fun PlaybackOptions(
         "Playback speed" -> speeds.map { speed ->
             Choice(if (speed == 1.0) "Normal" else "$speed×", speed == remote?.speed) {
                 remote?.changeSpeed(engine, speed)
+                app.viewing.rememberSpeed(speed)
                 onDismiss()
             }
         }
@@ -203,9 +208,9 @@ internal fun PlaybackOptions(
                 add(Choice(track.title, track.id == media.subtitleId, track.detail) { selectSubtitle(track) })
             }
             if (media.canDelay) {
-                add(Choice("Delay: $subtitleDelayMs ms    ·    Earlier") { onDelay((subtitleDelayMs - 100).coerceAtLeast(-60000)) })
-                add(Choice("Later (+100 ms)") { onDelay((subtitleDelayMs + 100).coerceAtMost(60000)) })
-                add(Choice("Reset delay") { onDelay(0) })
+                add(Choice("Earlier (−100 ms)") { onDelay((subtitleDelayMs - 100).coerceIn(-10000, 10000)) })
+                add(Choice("Later (+100 ms)") { onDelay((subtitleDelayMs + 100).coerceIn(-10000, 10000)) })
+                add(Choice("Reset timing", detail = "$subtitleDelayMs ms") { onDelay(0) })
             }
             if (remote != null) {
                 add(Choice("Find and manage subtitles") { tools = true })
@@ -235,7 +240,9 @@ internal fun PlaybackOptions(
             }
             if (chapters.isNotEmpty()) add(Choice("Chapters", detail = chapters.size.toString()) { open("Chapters", currentChapter) })
             add(Choice("Media info") { open("Media info") })
-            if (remote != null) add(Choice("Sleep timer", detail = remaining ?: "Off") { open("Sleep timer") })
+            if (remote != null) add(Choice("Sleep timer", detail = remaining ?: "Off") {
+                open("Sleep timer", if (remaining == null) timers.indexOf(app.viewing.timerMinutes) else 0)
+            })
             if (remote != null) {
                 val label = if (session.seriesId == null) "Movie track preferences" else "Series track preferences"
                 add(Choice(label) { savingTracks = true })
@@ -258,6 +265,7 @@ internal fun PlaybackOptions(
     LaunchedEffect(page, index) { list.scrollToItem((index - 2).coerceAtLeast(0)) }
     LaunchedEffect(page) {
         if (page == "Audio") app.trace("audio-delay:decoder_ms=${engine.audioDelayMs()}")
+        if (page == "Subtitles") app.trace("subtitle-delay:decoder_ms=${engine.subtitleDelayMs()}")
         app.trace("playback-menu:$page:items=${choices.size}:audio=${media.decodedAudio.size}:subtitles=${media.inventory.size}:qualities=${qualities.size}")
     }
     val timing = page == "Audio" && media.audio.isNotEmpty() && index == choices.lastIndex
