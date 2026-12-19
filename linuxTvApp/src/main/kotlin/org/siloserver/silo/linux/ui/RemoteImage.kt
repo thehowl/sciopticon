@@ -12,9 +12,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
@@ -25,7 +28,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.Request
+import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.Image as SkiaImage
+import org.jetbrains.skia.RuntimeEffect
+import org.jetbrains.skia.RuntimeShaderBuilder
+import org.jetbrains.skia.SamplingMode
 import org.siloserver.silo.model.catalog.ArtworkRef
 import org.siloserver.silo.network.SiloOkHttp
 import java.util.concurrent.TimeUnit
@@ -115,6 +122,64 @@ internal fun titleLogo(url: String?, dwellMillis: Long = 0): ImageBitmap? {
 }
 
 @Composable
+private fun remoteBitmap(url: String?, thumbhash: String?, previewUrl: String? = null): ImageBitmap? {
+    val cleaned = url?.trim()?.takeIf { it.isNotEmpty() }
+    // Reset immediately when a focus change reuses the same image slot.
+    val bitmap by key(cleaned) {
+        produceState(initialValue = cleaned?.let { ImageCache.cached(it) }) {
+            if (cleaned != null && value == null) value = ImageCache.load(cleaned)
+        }
+    }
+    val hash = thumbhash?.takeIf { bitmap == null && cleaned != null && it.length in 8..128 }
+    return bitmap ?: previewUrl?.let(ImageCache::cached) ?: hash?.let {
+        key(it) {
+            produceState(initialValue = ThumbHash.cached(it)) {
+                if (value == null) value = ThumbHash.load(it)
+            }.value
+        }
+    }
+}
+
+// Fade the cropped art in one pass. Two black overlays round dark pixels twice,
+// leaving visible steps. Interleaved gradient noise dithers the final 8-bit
+// channels by less than one level and stays still during a crossfade.
+private val backdropFade by lazy {
+    RuntimeEffect.makeForShader("""
+        uniform shader art;
+        uniform float2 size;
+        uniform float2 imageSize;
+
+        half4 main(float2 p) {
+            float scale = max(size.x / imageSize.x, size.y / imageSize.y);
+            float2 samplePoint = (p - size * 0.5) / scale + imageSize * 0.5;
+            float2 uv = p / size;
+            float x = 0.35 + uv.x * 0.65;
+            float across = 0.2 * saturate((x - 0.36) / 0.25) + 0.6 * saturate((x - 0.61) / 0.39);
+            float down = min(0.55 + uv.y * (0.45 / 0.38), (1.0 - uv.y) / 0.62);
+            float noise = fract(52.982 * fract(dot(floor(p), float2(0.06711056, 0.00583715))));
+            float3 color = art.eval(samplePoint).rgb * (across * down);
+            return half4(floor(color * 255.0 + noise) / 255.0, 1.0);
+        }
+    """)
+}
+
+@Composable
+internal fun PreviewBackdrop(art: ArtworkRef, modifier: Modifier) {
+    val image = remoteBitmap(art.url, art.thumbhash) ?: return
+    Box(modifier.drawWithCache {
+        val brush = RuntimeShaderBuilder(backdropFade).use { builder ->
+            builder.uniform("size", size.width, size.height)
+            builder.uniform("imageSize", image.width.toFloat(), image.height.toFloat())
+            image.asSkiaBitmap().makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR, null).use {
+                builder.child("art", it)
+                ShaderBrush(builder.makeShader())
+            }
+        }
+        onDrawBehind { drawRect(brush) }
+    })
+}
+
+@Composable
 fun RemoteImage(
     url: String?,
     modifier: Modifier = Modifier,
@@ -125,13 +190,7 @@ fun RemoteImage(
     previewUrl: String? = null,
     fallback: (@Composable () -> Unit)? = null,
 ) {
-    val cleaned = url?.trim()?.takeIf { it.isNotEmpty() }
-    // Reset immediately when a focus change reuses the same image slot.
-    val bitmap by key(cleaned) {
-        produceState(initialValue = cleaned?.let { ImageCache.cached(it) }) {
-            if (cleaned != null && value == null) value = ImageCache.load(cleaned)
-        }
-    }
+    val image = remoteBitmap(url, thumbhash, previewUrl)
     Box(
         modifier = modifier.background(
             Brush.linearGradient(
@@ -140,14 +199,6 @@ fun RemoteImage(
         ),
         contentAlignment = Alignment.Center,
     ) {
-        val hash = thumbhash?.takeIf { bitmap == null && cleaned != null && it.length in 8..128 }
-        val image = bitmap ?: previewUrl?.let(ImageCache::cached) ?: hash?.let {
-            key(it) {
-                produceState(initialValue = ThumbHash.cached(it)) {
-                    if (value == null) value = ThumbHash.load(it)
-                }.value
-            }
-        }
         if (image != null) {
             Image(
                 bitmap = image,

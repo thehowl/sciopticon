@@ -50,7 +50,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -88,6 +87,7 @@ import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.MediaIcon
 import org.siloserver.silo.linux.ui.PosterCard
 import org.siloserver.silo.linux.ui.ImageCache
+import org.siloserver.silo.linux.ui.PreviewBackdrop
 import org.siloserver.silo.linux.ui.RemoteImage
 import org.siloserver.silo.linux.ui.SciopticonLogo
 import org.siloserver.silo.linux.ui.TvActionButton
@@ -795,13 +795,7 @@ private fun SectionPreview(
         Crossfade(art, Modifier.matchParentSize(), tween(240), label = "homeBackdrop") { image ->
             if (image != null) {
                 Box(Modifier.fillMaxSize()) {
-                    RemoteImage(image.url, Modifier.fillMaxWidth(.65f).fillMaxHeight().align(Alignment.CenterEnd),
-                        thumbhash = image.thumbhash)
-                    Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
-                        .36f to Color.Black, .61f to Color.Black.copy(alpha = .8f), 1f to Color.Black.copy(alpha = .2f),
-                    )).background(Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = .45f), .38f to Color.Transparent, 1f to Color.Black,
-                    )))
+                    PreviewBackdrop(image, Modifier.fillMaxWidth(.65f).fillMaxHeight().align(Alignment.CenterEnd))
                 }
             }
         }

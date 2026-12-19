@@ -167,6 +167,8 @@ Added desktop platform actuals/sources:
     Home keeps the row cover while a sharper poster or wide backdrop loads
     and leaves it in place if that image fails. A soft glow behind framed
     covers uses the original poster, so its color stays steady during the swap.
+    Wide backdrops fade into black in a single pass. A fixed dither pattern
+    softens bands in dark artwork without adding flicker.
     Discover uses the same preview. While browsing, both views fetch logos
     and the first three cast portraits for up to two titles either side
     and the landing card in each adjoining row. Moving outside that window
