@@ -148,6 +148,9 @@ class Catalog(http.server.BaseHTTPRequestHandler):
         if path.startswith("/art/"):
             assert not self.headers.get("Authorization")
             front.art.append(path)
+            if path == "/art/poster":
+                # Hold the row image until the focused preview needs it too.
+                assert front.release_poster.wait(12)
             if path == "/art/missing":
                 self.send_error(404)
                 return
@@ -200,6 +203,7 @@ def exercise(root, password, headers, movie, series):
     front.swap = False
     front.reverse = False
     front.allow_people = threading.Event()
+    front.release_poster = threading.Event()
     front.scopes, front.searches = [], []
     front.translations = front.details = 0
     front.series_reads, front.art = 0, []
@@ -217,10 +221,14 @@ def exercise(root, password, headers, movie, series):
     wait_log("home-loaded:", after=read_log().index("home-description-translated"))
     eventually(lambda: "/art/logo" in front.art and "/art/actor" in front.art, timeout=6)
     reads = front.series_reads
+    eventually(lambda: "/art/poster" in front.art, timeout=6)
     actions("Left")
-    wait_screen(.65)
-    # A missing detail backdrop must leave the orange row poster in the preview.
     eventually(lambda: "/art/missing" in front.art, timeout=6)
+    front.release_poster.set()
+    wait_screen(.65)
+    assert front.art.count("/art/poster") == 1, front.art
+    print("PASS Home rows and the focused preview share one poster download")
+    # A missing detail backdrop must leave the orange row poster in the preview.
     frame = rig.shot("adjacent-title")
     width, height = map(int, rig.run(["identify", "-format", "%w %h", str(frame)]).stdout.split())
     rgb = rig.pixel(frame, int(width * .88), int(height * .28))
@@ -228,7 +236,7 @@ def exercise(root, password, headers, movie, series):
     print("PASS Home keeps the focused poster when its detail backdrop fails")
     actions("Right")
     assert front.series_reads == reads
-    assert sorted(p for p in front.art if p != "/art/poster") == ["/art/actor", "/art/logo", "/art/missing"]
+    assert sorted(front.art) == ["/art/actor", "/art/logo", "/art/missing", "/art/poster"]
     assert front.translations == 1
     print("PASS adjacent logo and cast loaded before focus and reused without speculative translation")
     mark = len(read_log())

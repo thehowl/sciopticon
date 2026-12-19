@@ -147,8 +147,9 @@ Added desktop platform actuals/sources:
     uses the original server section and keeps video and books separate.
     Home and title pages show personal collections and server collections
     from the profile’s visible video and audio libraries. A library page keeps
-    server collections within that library. The desktop artwork loader bounds
-    request concurrency and the Skia pixel cache.
+    server collections within that library. Cards and previews share one
+    download and decode per artwork URL. The desktop loader limits concurrent
+    downloads and the number of pixels held in the Skia cache.
     It decodes ThumbHash previews off the UI thread after spoiler filtering
     and prefers series backdrops for episode previews. Missing artwork keeps
     titles and episode codes readable. Once focus settles on a card, the

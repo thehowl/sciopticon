@@ -20,6 +20,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -39,6 +40,7 @@ object ImageCache {
     private val io = Dispatchers.IO.limitedParallelism(4)
     private val cache = LinkedHashMap<String, ImageBitmap>(64, 0.75f, true)
     private val failed = LinkedHashMap<String, Long>()
+    private val inFlight = HashMap<String, CompletableDeferred<ImageBitmap?>>()
     private var pixels = 0L
 
     @Synchronized fun cached(url: String): ImageBitmap? = cache[url]
@@ -50,12 +52,12 @@ object ImageCache {
 
     // Skia keeps decoded images outside the managed heap. Bound the total
     // pixel count as well as the number of entries when browsing large grids.
-    @Synchronized private fun record(url: String, result: ImageBitmap?): ImageBitmap? {
-        cache[url]?.let { return it }
+    @Synchronized private fun record(url: String, result: ImageBitmap?) {
+        inFlight.remove(url)
         if (result == null) {
             failed[url] = System.nanoTime()
             if (failed.size > 128) failed.remove(failed.keys.first())
-            return null
+            return
         }
         failed.remove(url)
         cache[url] = result
@@ -64,12 +66,20 @@ object ImageCache {
             val oldest = cache.remove(cache.keys.first()) ?: break
             pixels -= oldest.width.toLong() * oldest.height
         }
-        return result
     }
 
     suspend fun load(url: String): ImageBitmap? = withContext(io) {
-        cached(url)?.let { return@withContext it }
-        if (hasFailed(url)) return@withContext null
+        // A card and its preview can ask for the same URL in one frame.
+        // Waiters suspend without occupying one of the four download slots.
+        val result = CompletableDeferred<ImageBitmap?>()
+        val pending = synchronized(this@ImageCache) {
+            cache[url]?.let { return@withContext it }
+            if (hasFailed(url)) return@withContext null
+            inFlight.putIfAbsent(url, result)
+        }
+        if (pending != null) return@withContext pending.await()
+
+        // Finish the blocking download and publish it even if focus has moved.
         val image = runCatching {
             val request = Request.Builder().url(url).build()
             client.newCall(request).execute().use { response ->
@@ -82,6 +92,8 @@ object ImageCache {
             }
         }.getOrNull()
         record(url, image)
+        result.complete(image)
+        image
     }
 }
 
