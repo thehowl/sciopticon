@@ -17,17 +17,42 @@ Watch the 28-second demo (silent, 60 fps): [MP4](https://drop.howl.moe/6d9bca724
 
 **Updates:** Use the profile menu. In Gaming Mode, reopen Sciopticon from Steam after the update exits. On desktop it restarts automatically. Your server, login and profile carry over.
 
-## Android TV compatibility
+## Feature comparison
 
-| Feature | Silo for Android TV | Sciopticon |
-| --- | --- | --- |
-| Profiles, PINs, libraries, collections and watchlists | Yes | Yes |
-| Movies, series, audiobooks, subtitles and Watch Party | Yes | Yes |
-| Requests, notifications and calendar | With server support | With server support |
-| Video quality | Depends on the device | Requests up to 1080p SDR by default |
-| Search | Text and voice | Text via Steam’s keyboard or a physical keyboard |
-| Android phone remote | Launch and control playback | Control a movie or episode already playing solo |
-| Diagnostics | Can send reports | Local **Settings → System information** only |
+Sciopticon 0.3.7 and [Silo for Android](https://github.com/Silo-Server/silo-android/tree/ee5370fbe436bac748aa22a1513ad194ed6f81ee) as of 19 December 2026. Availability depends on your server, profile permissions, media and hardware.
+
+**All three apps support:**
+
+- **Accounts:** multiple servers and logins, separate profiles, PINs and parental controls.
+- **Browsing:** customizable Home rows, library filters, cast and crew, recommendations, watchlists, favorites, a release calendar and media requests.
+- **Movies and series:** resume, watched status, editions, extras, shuffle, chapters, seek previews, intro and credit skips, autoplay and On Deck.
+- **Playback:** quality and speed controls, track and language selection, audio and subtitle timing, subtitle search, styling and translation, and audio transcription.
+- **Audio:** music library browsing and audiobooks with chapters, bookmarks, adjustable skip intervals and sleep timers.
+
+| Feature | Android TV | Android phone or tablet | Sciopticon |
+| --- | --- | --- | --- |
+| Offline downloads | No | Movies, shows, audiobooks and books | No |
+| E-book and comic reader | No | Yes, with bookmarks and reading progress | No |
+| Picture-in-picture | No | Outside Watch Party | No |
+| Phone remote | Start and control playback | Control a TV or paired Roku | Control solo video already playing, with approval |
+| Send to Chromecast | No | Yes | No |
+| 4K, HDR and Dolby Vision | On supported devices | On supported devices | Requests up to 1080p SDR by default |
+| Match display refresh rate to video | Optional | Automatic on seamless displays | No |
+| Audio passthrough | Yes, including HD audio | On supported devices | No |
+| Choose a file version | Before or during playback | Before or during playback | Before playback |
+| Watch Party | On by default | On by default | Turn on in **Settings → Experimental** |
+| Search | Text and voice | Text and voice | Text only |
+| Interface language | Selectable | Selectable | English only |
+| Main controls | Remote or gamepad | Touch, double-tap to skip, hold for 2× | Gamepad or keyboard |
+| Resume from the device home screen | Watch Next | No | No |
+| YouTube trailers | Open in another app | Open in another app | Scan a QR code on another device |
+| Notifications | No inbox in the menu | Push alerts and linked inbox | In-app inbox |
+| Viewing history | History page | No menu entry | History page |
+| Personal collections | Browse and shuffle | Create and change contents | Create, edit, rename and delete |
+| Hide unwanted recommendations | No | **Not interested** | **Not interested** |
+| Rate a title yourself | No | No | One to five stars |
+| Edit metadata and artwork | No | With permission | No |
+| Link another sign-in provider | No | Yes | No |
 
 ## Controller
 
