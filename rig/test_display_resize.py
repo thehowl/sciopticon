@@ -85,7 +85,16 @@ def exercise():
     paused = wait_log("video-state:PAUSED", after=mark)
     position = int(re.search(r"video-state:PAUSED:position_ms=(\d+)", paused[mark:])[1])
     resize("1280x800", "paused", video=True)
-    resize("1280x720", "same-width", video=True)
+    # Media info has a separate list above the playback timeline.
+    actions("Up Down Down Down Down Down Down Select")
+    wait_log("playback-menu:Media info:", after=mark)
+    actions("Down " * 22)
+    frame = resize("1280x720", "media-info")
+    strip = subprocess.check_output(["convert", frame, "-crop", "1x534+786+82", "-depth", "8", "gray:-"])
+    assert sum(p > 200 for p in strip) >= 38, "Selected media detail was clipped after resizing"
+    actions("Back Back")
+    print("PASS the last media detail stays visible when shrinking the paused player")
+    check_display("1280x720", "same-width", video=True)
     resize("1920x1080", "paused-tv", video=True)
     assert "video-state:PLAYING" not in read_log()[len(paused):]
     drive.tap("X", .4)

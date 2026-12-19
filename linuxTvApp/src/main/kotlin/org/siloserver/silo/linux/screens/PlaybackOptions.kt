@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +79,19 @@ private fun PlaybackPanels(active: PlaybackPanel, open: (PlaybackPanel) -> Unit)
             }
         }
         PromptText("{SeekForward}")
+    }
+}
+
+// The panel is opaque, so a short gradient can soften clipped rows without an offscreen layer.
+private fun Modifier.scrollEdges(list: LazyListState) = drawWithCache {
+    val panel = TvColors.SurfaceVariant
+    val clear = panel.copy(alpha = 0f)
+    val top = Brush.verticalGradient(listOf(panel, clear), endY = 16.dp.toPx())
+    val bottom = Brush.verticalGradient(listOf(clear, panel), startY = size.height - 32.dp.toPx())
+    onDrawWithContent {
+        drawContent()
+        if (list.canScrollBackward) drawRect(top)
+        if (list.canScrollForward) drawRect(bottom)
     }
 }
 
@@ -341,7 +357,8 @@ internal fun PlaybackOptions(
         }
     }
     val list = rememberLazyListState()
-    LaunchedEffect(page, index) { list.scrollToItem((index - 2).coerceAtLeast(0)) }
+    val viewport by remember { derivedStateOf { list.layoutInfo.viewportSize } }
+    LaunchedEffect(page, index, viewport) { list.scrollToItem((index - 2).coerceAtLeast(0)) }
     LaunchedEffect(page) {
         if (stats != null) app.trace("media-info:${engine.name}:${stats.width}x${stats.height}:fps=${stats.fps}:dropped=${stats.droppedFrames}")
         if (page == "Audio") app.trace("audio-delay:decoder_ms=${engine.audioDelayMs()}")
@@ -381,7 +398,8 @@ internal fun PlaybackOptions(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(page, modifier = Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.headlineMedium, color = TvColors.OnSurface)
-            LazyColumn(state = list, modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LazyColumn(state = list, modifier = Modifier.weight(1f, fill = false).scrollEdges(list),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 itemsIndexed(choices) { i, choice ->
                     val focused = index == i
                     val color = if (focused) TvColors.FocusedContent else TvColors.OnSurface
