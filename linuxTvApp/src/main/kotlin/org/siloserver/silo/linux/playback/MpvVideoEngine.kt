@@ -5,6 +5,8 @@ import com.sun.jna.Native
 import com.sun.jna.NativeLong
 import com.sun.jna.Pointer
 import com.sun.jna.ptr.IntByReference
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -15,6 +17,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.putJsonArray
 import uk.co.caprica.vlcj.player.base.State
 import org.siloserver.silo.linux.platform.packageRoot
+import org.siloserver.silo.model.playback.PlaybackEmbeddedSubtitleV3
 import org.siloserver.silo.model.settings.SubtitleAppearance
 import org.siloserver.silo.model.settings.SubtitlePositionPreset
 import java.awt.Window
@@ -252,6 +255,29 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
     override fun subtitleTrack() = value("sid")?.toIntOrNull() ?: -1
     override fun selectAudio(id: Int) { command("set", "aid", if (id < 0) "no" else id.toString()) }
     override fun selectSubtitle(id: Int) { command("set", "sid", if (id < 0) "no" else id.toString()) }
+
+    // Silo identifies the container track, while mpv selects by its own sid.
+    // An extracted sidecar can also appear in track-list with the same index.
+    internal suspend fun selectEmbedded(track: PlaybackEmbeddedSubtitleV3?, delayMs: Long): Boolean {
+        val id = if (track == null) -1 else {
+            val matching = properties["track-list"]?.jsonArray?.singleOrNull { item ->
+                val row = item.jsonObject
+                row["type"]?.jsonPrimitive?.content == "sub" &&
+                    row["external"]?.jsonPrimitive?.content != "true" &&
+                    row["src-id"]?.jsonPrimitive?.content == track.containerTrackId &&
+                    row["ff-index"]?.jsonPrimitive?.content?.toIntOrNull() == track.streamIndex
+            } ?: return false
+            matching.jsonObject["id"]?.jsonPrimitive?.content?.toIntOrNull() ?: return false
+        }
+        if (!command("set", "sid", if (id < 0) "no" else id.toString())) return false
+        setSubtitleDelay(delayMs)
+        return withTimeoutOrNull(3_000) {
+            val expected = if (id < 0) "false" else id.toString()
+            while (value("sid") != expected) delay(50)
+            true
+        } == true
+    }
+
     override fun addSubtitle(url: String, delayMs: Long): Boolean {
         setSubtitleDelay(delayMs)
         return command("sub-add", url, "select")

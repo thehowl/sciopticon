@@ -84,6 +84,35 @@ class NativeEmbeddedSubtitleProtocolTest {
         assertEquals(listOf("mov_text"), NATIVE_EMBEDDED_SUBTITLE_CODECS.getValue("mp4"))
     }
 
+    @Test fun startAndReplanOnlyAdvertiseNativeTracksToSupportingServers() {
+        val original = DeliveryCapability(subtitles = DeliverySubtitleCapabilities(
+            nativeEmbedded = listOf(NativeEmbeddedSubtitleCapability("mkv", listOf("subrip"), "container_track_id")),
+        ))
+        val context = ClientPlaybackContext(formFactor = "tv", appVersion = "test",
+            deliveries = mapOf(DELIVERY_CLASS_ORIGINAL_HTTP to original))
+        val start = PlaybackStartRequestV3(
+            clientFeatures = playbackClientFeaturesV3(context), fileId = 42, profileId = "profile",
+            playbackAttemptId = "attempt", subtitleFidelityPreference = SubtitleFidelityPreference.PRESERVE,
+            capabilities = ClientCodecCapabilities(), clientPlaybackContext = context,
+        )
+        val pick = PlaybackReplanRequestV3(
+            clientFeatures = start.clientFeatures, playbackAttemptId = "attempt", replanRequestId = "pick",
+            failedPlanId = "first", planAttemptId = "one", planAttemptKey = "key", attemptedPlanKeys = emptyList(),
+            attemptCount = 1, positionSeconds = 12.0, selectedTracks = plan.selectedTracks,
+            capabilities = start.capabilities, clientPlaybackContext = context,
+        )
+        val feature = listOf(EMBEDDED_SUBTITLES_V1_FEATURE)
+        assertTrue(EMBEDDED_SUBTITLES_V1_FEATURE in start.clientFeatures)
+        assertEquals(start, start.gatedForSubtitleDelivery(feature))
+        assertEquals(pick, pick.gatedForSubtitleDelivery(feature))
+        val legacy = start.gatedForSubtitleDelivery(emptyList())
+        val change = pick.gatedForSubtitleDelivery(emptyList())
+        assertFalse(EMBEDDED_SUBTITLES_V1_FEATURE in legacy.clientFeatures)
+        assertEquals(legacy.clientFeatures, change.clientFeatures)
+        assertEquals(DeliverySubtitleCapabilities(), legacy.clientPlaybackContext.deliveries.getValue(DELIVERY_CLASS_ORIGINAL_HTTP).subtitles)
+        assertEquals(legacy.clientPlaybackContext, change.clientPlaybackContext)
+    }
+
     @Test fun nativeCapabilitiesHaveExactWireNames() {
         val capability = DeliverySubtitleCapabilities(nativeEmbedded = listOf(NativeEmbeddedSubtitleCapability("mp4", listOf("mov_text"), "container_track_id")))
         val json = SiloJson.encodeToString(capability)

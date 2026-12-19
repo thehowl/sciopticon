@@ -102,7 +102,7 @@ internal fun rememberPreviews(app: SiloAppState, session: DesktopPlaybackSession
     val file = session.sourceVersion ?: return null
     if (session.audio != null || !file.trickplayAvailable) return null
     val scope = rememberCoroutineScope()
-    val previews = remember(session) {
+    val previews = remember(session.contentId, file.fileId) {
         TrickplayPreviews(app.trickplay, PreviewSheets, Tiles(), scope, System::currentTimeMillis)
     }
     DisposableEffect(previews) {

@@ -28,6 +28,7 @@ import org.siloserver.silo.model.playback.DELIVERY_CLASS_PROGRESSIVE
 import org.siloserver.silo.model.playback.DeliveryCapability
 import org.siloserver.silo.model.playback.DeliverySubtitleCapabilities
 import org.siloserver.silo.model.playback.HdrCapabilities
+import org.siloserver.silo.model.playback.NativeEmbeddedSubtitleCapability
 import org.siloserver.silo.model.playback.PlaybackDeviceContext
 import org.siloserver.silo.model.playback.PlaybackOutputContext
 import org.siloserver.silo.model.playback.PlaybackStartRequestV3
@@ -46,6 +47,7 @@ import org.siloserver.silo.model.navigation.MediaMode
 import org.siloserver.silo.model.navigation.tvMediaModeForLibraryType
 import org.siloserver.silo.model.playback.QUALITY_CHANGE_V3_OPERATION
 import org.siloserver.silo.model.playback.QUALITY_ORIGINAL_V3
+import org.siloserver.silo.model.playback.PlaybackSubtitleDecisionV3
 import org.siloserver.silo.model.playback.PlaybackTrackIdentityV3
 import org.siloserver.silo.model.playback.SEEK_REANCHOR_V3_FEATURE
 import org.siloserver.silo.model.playback.SUBRIP_SIDECAR_V1_FEATURE
@@ -55,8 +57,10 @@ import org.siloserver.silo.model.playback.TRACK_CHANGE_V3_OPERATION
 import org.siloserver.silo.model.playback.PlaybackV3Validation
 import org.siloserver.silo.model.playback.ProgressPersistenceV3
 import org.siloserver.silo.model.playback.SubtitleFidelityPreference
+import org.siloserver.silo.model.playback.appliesInPlaceOver
 import org.siloserver.silo.model.playback.isUnplayableSubtitle
 import org.siloserver.silo.model.playback.resolveAutoSubtitle
+import org.siloserver.silo.model.playback.withPlayerSwitchedAudio
 import org.siloserver.silo.model.settings.LanguageOptions
 import org.siloserver.silo.model.settings.SettingKeys
 import org.siloserver.silo.model.playback.playbackClientFeaturesV3
@@ -128,6 +132,33 @@ data class DesktopPlaybackSession(
         return engine == null || !engine.seekable() || target >= timeline.timelineOffsetSeconds + engine.lengthMs() / 1000.0
     }
 
+    // Keep the mounted URL, its actual expiry and its timeline. The response
+    // supplies the next plan identity, selected track and available choices.
+    internal fun withSubtitleChange(
+        next: DesktopPlaybackSession,
+        playingAudio: PlaybackTrackIdentityV3?,
+    ): DesktopPlaybackSession? {
+        val current = plan.withPlayerSwitchedAudio(playingAudio, next.plan)
+        if (delivery != PlaybackDelivery.ORIGINAL_HTTP || next.sourceFileId != sourceFileId ||
+            next.headers != headers || next.attemptedKeys.isNotEmpty() ||
+            plan.subtitle.artifact != null || (plan.subtitle.embedded == null && next.plan.subtitle.embedded == null) ||
+            next.plan.selectedTracks.audio?.index != playingAudio?.index ||
+            !next.plan.appliesInPlaceOver(current, next.sessionId, sessionId, System.currentTimeMillis())
+        ) return null
+        return next.copy(streamUrl = streamUrl, plan = next.plan.copy(
+            stream = next.plan.stream.copy(url = plan.stream.url), expiresAt = plan.expiresAt, timeline = timeline,
+        ))
+    }
+
+    // A failed native pick may have advanced the server's plan IDs. Keep
+    // them for the next replan while reporting what the decoder actually shows.
+    internal fun restoreSubtitles(previous: DesktopPlaybackSession?): DesktopPlaybackSession = copy(
+        plan = plan.copy(
+            selectedTracks = plan.selectedTracks.copy(subtitle = previous?.plan?.selectedTracks?.subtitle),
+            subtitle = previous?.plan?.subtitle ?: PlaybackSubtitleDecisionV3(inventory = plan.subtitle.inventory),
+        ),
+    )
+
     // A reanchor can rotate signed URLs and move the time origin. It cannot
     // silently change the file, the selected streams or the server's recipe.
     internal fun acceptsSeek(candidate: PlaybackPlanV3): Boolean {
@@ -188,7 +219,11 @@ private fun desktopCodecCapabilities(): ClientCodecCapabilities {
     )
 }
 
-private fun desktopPlaybackContext(caps: ClientCodecCapabilities, selectAudio: Boolean): ClientPlaybackContext {
+private fun desktopPlaybackContext(
+    caps: ClientCodecCapabilities,
+    selectAudio: Boolean,
+    embeddedSubtitles: Boolean,
+): ClientPlaybackContext {
     val subs = DeliverySubtitleCapabilities(
         embeddedText = true,
         sidecarText = true,
@@ -202,7 +237,10 @@ private fun desktopPlaybackContext(caps: ClientCodecCapabilities, selectAudio: B
         containers = caps.containers,
         videoCodecs = caps.codecsVideo,
         audioDecodeCodecs = caps.codecsAudio,
-        subtitles = subs,
+        subtitles = if (embeddedSubtitles) subs.copy(nativeEmbedded = listOf(
+            NativeEmbeddedSubtitleCapability("mkv", listOf("subrip"), "container_track_id"),
+            NativeEmbeddedSubtitleCapability("mp4", listOf("mov_text"), "container_track_id"),
+        )) else subs,
         features = listOf("track_switching", "buffer_reporting"),
         validatedClaims = if (selectAudio) listOf(CLIENT_SELECTED_AUDIO_TRACK_V1_CLAIM) else emptyList(),
         authHeaderRefresh = false,
@@ -324,6 +362,7 @@ private fun FileVersion.episodeSubtitles() = buildPlaybackSubtitleChoices(subtit
 suspend fun startDesktopPlayback(
     appState: SiloAppState,
     route: AppRoute.Player,
+    embeddedSubtitles: Boolean,
 ): DesktopPlaybackResult {
     val profile = appState.activeProfile
         ?: return DesktopPlaybackResult.Failed("No active profile. Choose a profile and try again.")
@@ -413,8 +452,11 @@ suspend fun startDesktopPlayback(
     }
     // Both Linux players expose Matroska audio in file order. A non-default
     // language alone needn't force an otherwise playable file through HLS.
-    val context = desktopPlaybackContext(caps, selectAudio = audioIndex != null &&
-        version.container?.lowercase() in setOf("mkv", "matroska", "matroska,webm"))
+    val context = desktopPlaybackContext(
+        caps,
+        selectAudio = audioIndex != null && version.container?.lowercase() in setOf("mkv", "matroska", "matroska,webm"),
+        embeddedSubtitles = embeddedSubtitles && audio == null && route.party == null,
+    )
     val request = PlaybackStartRequestV3(
         fileId = version.fileId,
         profileId = profile.id,
@@ -625,7 +667,21 @@ suspend fun DesktopPlaybackSession.replan(
     roomOffer: Boolean = false,
     reanchor: Boolean = false,
 ): DesktopPlaybackResult {
-    if (failure != null && (attemptedKeys.size >= 2 || plan.planAttemptKey in attemptedKeys)) {
+    // The last pick may have reached Silo even though its reply was lost.
+    // Retry that exact journal entry before sending another intent. Use the
+    // acknowledged IDs for the request, without mounting the superseded pick.
+    val repository = app.playbackRepository
+    if (repository.hasPendingReplan(sessionId)) {
+        when (val settled = repository.settlePendingReplanV3(sessionId)) {
+            is ApiResult.Error -> if (settled.code != 501) return settled.serverEnd()
+                ?: DesktopPlaybackResult.Failed("Couldn't confirm the previous playback change.")
+            is ApiResult.NetworkError -> return DesktopPlaybackResult.Failed("Couldn't reach the server to change playback.")
+            is ApiResult.Success, null -> Unit
+        }
+    }
+    val cursor = repository.latestAcknowledgedReplan(sessionId)?.plan ?: plan
+    val currentAttempt = cursor.planId == plan.planId && cursor.planAttemptKey == plan.planAttemptKey
+    if (failure != null && (attemptedKeys.size >= 2 || cursor.planAttemptKey in attemptedKeys)) {
         return DesktopPlaybackResult.Failed("No compatible playback plan was found.")
     }
     val operation = when {
@@ -636,7 +692,7 @@ suspend fun DesktopPlaybackSession.replan(
     }
     val keys = when {
         reanchor -> attemptedKeys
-        failure != null -> attemptedKeys + plan.planAttemptKey
+        failure != null -> attemptedKeys + cursor.planAttemptKey
         else -> emptyList()
     }
     // A rung carries its advertised bitrate. Auto restores the device's cap;
@@ -656,9 +712,9 @@ suspend fun DesktopPlaybackSession.replan(
         operation = operation,
         playbackAttemptId = request.playbackAttemptId,
         replanRequestId = UUID.randomUUID().toString(),
-        failedPlanId = plan.planId,
-        planAttemptId = planAttemptId,
-        planAttemptKey = plan.planAttemptKey,
+        failedPlanId = cursor.planId,
+        planAttemptId = if (currentAttempt) planAttemptId else UUID.randomUUID().toString(),
+        planAttemptKey = cursor.planAttemptKey,
         attemptedPlanKeys = keys,
         attemptCount = keys.size.coerceAtLeast(1),
         qualityPreference = quality,
@@ -674,7 +730,7 @@ suspend fun DesktopPlaybackSession.replan(
         clientPlaybackContext = request.clientPlaybackContext,
     )
     app.trace("player-replan:session=$sessionId:operation=${operation ?: "recovery"}:quality=$quality")
-    val response = app.playbackRepository.replanPlaybackV3(sessionId, change)
+    val response = repository.replanPlaybackV3(sessionId, change)
     val decision = when (response) {
         is ApiResult.Success -> response.data
         is ApiResult.Error -> return response.serverEnd()

@@ -75,7 +75,8 @@ internal fun skipPrompt(
     var prompt: SkipPrompt? = null
     // Each marker kind retains its own decisions and undo timer. A room never auto-seeks.
     for (kind in MarkerKind.entries) {
-        if (session.markers.ranges(kind).isEmpty()) continue
+        val ranges = session.markers.ranges(kind)
+        if (ranges.isEmpty()) continue
         val mode = when {
             inRoom -> IntroSkipMode.ASK
             kind == MarkerKind.Intro -> app.viewing.intro
@@ -83,7 +84,8 @@ internal fun skipPrompt(
             kind == MarkerKind.Credits && app.viewing.skipCredits -> IntroSkipMode.ALWAYS
             else -> IntroSkipMode.ASK
         }
-        val controller = remember(session, kind) { IntroAutoSkipController(scope) }
+        // Subtitle changes keep the same file and must not undo a dismissal.
+        val controller = remember(session.sessionId, session.sourceFileId, kind, ranges) { IntroAutoSkipController(scope) }
         val active by rememberUpdatedState(running && prompt == null)
         DisposableEffect(controller, mode) {
             val time = snapshotFlow { position }

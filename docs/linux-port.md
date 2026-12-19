@@ -532,6 +532,13 @@ Added desktop platform actuals/sources:
     Both players apply text styles and SDR brightness. The bundled mpv
     also supports position changes and editing during playback. It lifts
     bottom captions above the timeline while the controls are visible.
+    With `embedded_subtitles_v1`, mpv can switch between SubRip tracks
+    in Matroska or timed text in MP4 and turn them off without restarting
+    solo video. Silo must confirm the same stream and mpv must match the
+    container track ID and stream index. An unconfirmed track falls back
+    to server delivery. If Silo refuses a subtitle change, playback
+    continues with the previous captions when available. VLC continues
+    to use server delivery.
     Both players request original external and downloaded SubRip files
     when Silo advertises `subrip_sidecar_v1`. This keeps an active cue
     visible across seeks in VLC. For resumed HLS, VLC needs WebVTT cues

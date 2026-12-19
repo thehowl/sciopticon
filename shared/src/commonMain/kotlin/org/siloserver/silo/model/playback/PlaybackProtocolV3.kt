@@ -229,11 +229,15 @@ fun playbackClientFeaturesV3(
  * [HLS_REMUX_SUBTITLE_RENDITIONS_V1_FEATURE] and
  * [HLS_SUBTITLE_RENDITIONS_ALL_V1_FEATURE] only when the server advertises
  * them and the request already lists [HLS_SUBTITLE_RENDITIONS_V1_FEATURE],
- * which both require. Original SubRip sidecars require both peers to opt in.
+ * which both require. Original SubRip sidecars and
+ * native embedded tracks require both peers to opt in.
  */
 fun PlaybackStartRequestV3.gatedForSubtitleDelivery(
     serverFeatures: Collection<String>,
-): PlaybackStartRequestV3 = copy(clientFeatures = clientFeatures.gatedForSubtitleDelivery(serverFeatures))
+): PlaybackStartRequestV3 = copy(
+    clientFeatures = clientFeatures.gatedForSubtitleDelivery(serverFeatures),
+    clientPlaybackContext = clientPlaybackContext.gatedForEmbeddedSubtitles(serverFeatures),
+)
 
 /**
  * The replan request to send to a server advertising [serverFeatures]. The
@@ -242,7 +246,18 @@ fun PlaybackStartRequestV3.gatedForSubtitleDelivery(
  */
 fun PlaybackReplanRequestV3.gatedForSubtitleDelivery(
     serverFeatures: Collection<String>,
-): PlaybackReplanRequestV3 = copy(clientFeatures = clientFeatures.gatedForSubtitleDelivery(serverFeatures))
+): PlaybackReplanRequestV3 = copy(
+    clientFeatures = clientFeatures.gatedForSubtitleDelivery(serverFeatures),
+    clientPlaybackContext = clientPlaybackContext.gatedForEmbeddedSubtitles(serverFeatures),
+)
+
+private fun ClientPlaybackContext.gatedForEmbeddedSubtitles(serverFeatures: Collection<String>): ClientPlaybackContext {
+    if (EMBEDDED_SUBTITLES_V1_FEATURE in serverFeatures) return this
+    val original = deliveries[DELIVERY_CLASS_ORIGINAL_HTTP] ?: return this
+    if (original.subtitles.nativeEmbedded.isEmpty()) return this
+    val legacy = original.copy(subtitles = original.subtitles.copy(nativeEmbedded = emptyList()))
+    return copy(deliveries = deliveries + (DELIVERY_CLASS_ORIGINAL_HTTP to legacy))
+}
 
 private val HLS_SUBTITLE_RENDITION_EXTENSIONS = listOf(
     HLS_REMUX_SUBTITLE_RENDITIONS_V1_FEATURE,
@@ -252,7 +267,8 @@ private val HLS_SUBTITLE_RENDITION_EXTENSIONS = listOf(
 private fun List<String>.gatedForSubtitleDelivery(serverFeatures: Collection<String>): List<String> {
     val renditions = HLS_SUBTITLE_RENDITIONS_V1_FEATURE in this
     val kept = filterNot {
-        it in HLS_SUBTITLE_RENDITION_EXTENSIONS || (it == SUBRIP_SIDECAR_V1_FEATURE && it !in serverFeatures)
+        it in HLS_SUBTITLE_RENDITION_EXTENSIONS ||
+            ((it == SUBRIP_SIDECAR_V1_FEATURE || it == EMBEDDED_SUBTITLES_V1_FEATURE) && it !in serverFeatures)
     }
     val wanted = HLS_SUBTITLE_RENDITION_EXTENSIONS.filter { renditions && it in serverFeatures }
     val gated = kept + wanted

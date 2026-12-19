@@ -115,6 +115,7 @@ import org.siloserver.silo.playback.ShufflePlayback
 import org.siloserver.silo.watchtogether.RoomTransportResult
 import org.siloserver.silo.model.playback.PlaybackDelivery
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
+import org.siloserver.silo.model.playback.SUBTITLE_EMBEDDED_FAILED_CLASSIFICATION
 import org.siloserver.silo.model.catalog.EpisodeCodeStyle
 import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.catalog.isAudiobookItemType
@@ -416,6 +417,28 @@ private fun PlayerAttempt(
         resumeAfterMenu = false
     }
 
+    fun subtitleUnavailable() {
+        appState.trace("player-subtitle:kept")
+        notice = "Couldn't load those subtitles."
+    }
+
+    // Keep a working decoder until Silo has found a fallback. A refused
+    // caption mustn't stop the movie or resume a paused frame.
+    suspend fun retryEmbedded(next: DesktopPlaybackSession, paused: Boolean): Boolean {
+        appState.trace("player-subtitle:selection-failed")
+        val retry = next.replan(appState, positionMs / 1000.0, failure = SUBTITLE_EMBEDDED_FAILED_CLASSIFICATION)
+        if (stopped) return true
+        when (retry) {
+            is DesktopPlaybackResult.Ended -> serverEnded(retry)
+            is DesktopPlaybackResult.Ready -> {
+                stopped = true
+                remount(retry.session, paused)
+            }
+            is DesktopPlaybackResult.Failed -> return false
+        }
+        return true
+    }
+
     fun replacePlan(
         session: DesktopPlaybackSession,
         quality: String,
@@ -436,6 +459,9 @@ private fun PlayerAttempt(
         options = false
         changing = true
         val selected = if (loading || engine == null) tracks else session.withPlayingAudio(tracks, engine)
+        val subtitleChange = !loading && engine is MpvVideoEngine && party == null && !pick && !refresh &&
+            failure == null && adjustment == null && seekMs == null && tracks.audio == session.plan.selectedTracks.audio &&
+            selected.subtitle != session.plan.selectedTracks.subtitle
         scope.launch {
             val result = session.replan(appState, (seekMs ?: positionMs) / 1000.0, quality, selected, failure, adjustment,
                 buffering.throughput(), roomOffer, reanchor = seekMs != null)
@@ -443,13 +469,40 @@ private fun PlayerAttempt(
             when (result) {
                 is DesktopPlaybackResult.Ended -> serverEnded(result)
                 is DesktopPlaybackResult.Ready -> {
+                    val next = result.session
+                    val paused = !loading && failure == null && !resumeAfterMenu && !isPlaying
+                    val adopted = if (subtitleChange) session.withSubtitleChange(next, selected.audio) else null
+                    if (adopted != null && engine is MpvVideoEngine) {
+                        val applied = engine.selectEmbedded(adopted.plan.subtitle.embedded, subtitleDelayMs())
+                        if (stopped) return@launch
+                        if (applied) {
+                            // This is still the same decoder, relay and buffering measurement.
+                            activeSession = adopted
+                            val tracks = adopted.plan.selectedTracks
+                            appState.trace("selected-tracks:audio=${tracks.audio?.index}:subtitle=${tracks.subtitle?.index}")
+                            appState.trace("player-subtitle-switched:index=${tracks.subtitle?.index}" +
+                                ":decoder=${engine.subtitleTrack()}:position_ms=$positionMs")
+                        } else {
+                            if (retryEmbedded(next, paused)) return@launch
+                            val restored = engine.selectEmbedded(session.plan.subtitle.embedded, subtitleDelayMs())
+                            if (!restored) engine.selectSubtitle(-1)
+                            activeSession = adopted.restoreSubtitles(if (restored) session else null)
+                            subtitleUnavailable()
+                        }
+                        changing = false
+                        closeOptions()
+                        return@launch
+                    }
                     buffering.adapting = adjustment != null
                     stopped = true // The replacement owns the session from here.
-                    remount(result.session, !loading && failure == null && !resumeAfterMenu && !isPlaying)
+                    remount(next, paused)
                 }
                 is DesktopPlaybackResult.Failed -> {
                     changing = false
-                    if (seekMs != null) {
+                    if (subtitleChange) {
+                        subtitleUnavailable()
+                        closeOptions()
+                    } else if (seekMs != null) {
                         notice = "Couldn't seek there. Keeping the current stream."
                         closeOptions()
                     } else if (adjustment != null || roomOffer) {
@@ -601,7 +654,8 @@ private fun PlayerAttempt(
             return@LaunchedEffect
         }
         appState.awaitPlaybackStop()
-        val result = replacement?.let { DesktopPlaybackResult.Ready(it) } ?: startDesktopPlayback(appState, route)
+        val result = replacement?.let { DesktopPlaybackResult.Ready(it) }
+            ?: startDesktopPlayback(appState, route, embeddedSubtitles = video is MpvVideoEngine)
         val session = when (result) {
             is DesktopPlaybackResult.Ended -> return@LaunchedEffect serverEnded(result)
             is DesktopPlaybackResult.Failed -> return@LaunchedEffect fail(result.message)
@@ -632,8 +686,9 @@ private fun PlayerAttempt(
                 fallback(session)
             } else fail(message)
         }
+        val confirmTracks = session.localAudioSelection || session.plan.subtitle.embedded != null
         if (!video.play(relay.streamUrl, timeline.playerStartSeconds, audioOnly = session.audio != null, hls = session.hls,
-                startPaused = startPaused || party != null || session.localAudioSelection)) {
+                startPaused = startPaused || party != null || confirmTracks)) {
             failedToStart("Couldn't open the stream.")
             return@LaunchedEffect
         }
@@ -648,7 +703,8 @@ private fun PlayerAttempt(
                 if (loading && video is MpvVideoEngine) {
                     failedToStart("Couldn't initialize mpv.")
                 } else {
-                    replacePlan(session, session.request.qualityPreference, session.plan.selectedTracks, "decoder_failed")
+                    val current = activeSession ?: return@LaunchedEffect
+                    replacePlan(current, current.request.qualityPreference, current.plan.selectedTracks, "decoder_failed")
                 }
                 return@LaunchedEffect
             }
@@ -687,6 +743,14 @@ private fun PlayerAttempt(
                             failure = "audio_track_selection_failed")
                         return@LaunchedEffect
                     }
+                    val embedded = session.plan.subtitle.embedded
+                    if (embedded != null && (video !is MpvVideoEngine || !video.selectEmbedded(embedded, subtitleDelayMs()))) {
+                        if (stopped || retryEmbedded(session, startPaused)) return@LaunchedEffect
+                        activeSession = session.restoreSubtitles(null)
+                        subtitleUnavailable()
+                    }
+                    val mounted = activeSession ?: return@LaunchedEffect
+                    val subtitle = mounted.plan.subtitle
                     appState.trace("video-engine:${video.name}:decoder=${video.decoder()}")
                     loading = false
                     if (session.audio == null) {
@@ -701,8 +765,7 @@ private fun PlayerAttempt(
                             video.audioTracks().getOrNull(index)?.let { video.selectAudio(it.id) }
                         }
                     }
-                    val subtitle = session.plan.subtitle
-                    val tracks = session.plan.selectedTracks
+                    val tracks = mounted.plan.selectedTracks
                     appState.trace("selected-tracks:audio=${tracks.audio?.index}:subtitle=${tracks.subtitle?.index}")
                     when {
                         subtitle.artifact != null -> {
@@ -732,7 +795,8 @@ private fun PlayerAttempt(
                                 appState.trace("subtitle-mount-failed")
                             }
                         }
-                        subtitle.embedded != null || subtitle.hlsRendition != null -> {
+                        subtitle.embedded != null -> Unit // Confirmed before exposing the player.
+                        subtitle.hlsRendition != null -> {
                             val index = session.plan.selectedTracks.subtitle?.index ?: 0
                             val embedded = subtitle.inventory.filter { it.source == "embedded" }
                             val ordinal = embedded.indexOfFirst { it.combinedIndex == index }.coerceAtLeast(0)
@@ -745,7 +809,7 @@ private fun PlayerAttempt(
                         appState.trace("audio-ready:part=${audio.track.index + 1}:chapters=${audio.timeline.chapters.size}:offset_ms=${audio.offsetMs}")
                     }
                     if (startPaused || party != null) video.pause()
-                    else if (session.localAudioSelection) video.resume()
+                    else if (confirmTracks) video.resume()
                     binding?.start()
                     appState.trace("player-plan:quality=${session.request.qualityPreference}:audio=${video.audioTracks().size}" +
                         ":subtitles=${subtitle.inventory.size}:qualities=${session.plan.availableQualities.size}" +
