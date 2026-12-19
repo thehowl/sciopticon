@@ -61,6 +61,7 @@ python3 rig/test_discovery.py
 # Optional: two accounts, Watch Party, subtitles and audiobooks on a separate
 # disposable Silo server with Redis. Requires Docker and FFmpeg.
 python3 rig/test_server_features.py
+python3 rig/test_party_next.py  # paused countdown and Change title (requires party_upgrades)
 
 # These suites each start a new disposable server. Use the same binary,
 # display and muted playback setup as above. Run them one at a time.

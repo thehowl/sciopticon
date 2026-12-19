@@ -19,7 +19,10 @@ import androidx.lifecycle.viewModelScope
 import java.awt.Window
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.LocalSpoilers
 import org.siloserver.silo.linux.app.SiloAppState
@@ -36,12 +39,15 @@ import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.watchtogether.GuestControlPolicy
 import org.siloserver.silo.model.watchtogether.MemberRole
 import org.siloserver.silo.model.watchtogether.RoomMember
+import org.siloserver.silo.model.watchtogether.RoomPhase
 import org.siloserver.silo.model.watchtogether.RoomPlaybackState
 import org.siloserver.silo.model.watchtogether.RoomSelectionMode
 import org.siloserver.silo.model.watchtogether.RoomSnapshot
+import org.siloserver.silo.model.watchtogether.WsPartyAction
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.getOrNull
 import org.siloserver.silo.repository.WatchPartyEndReason
+import org.siloserver.silo.util.parseRfc3339ToEpochMillis
 import org.siloserver.silo.viewmodel.WatchPartyConnectionStatus
 import org.siloserver.silo.viewmodel.WatchPartyItem
 import org.siloserver.silo.viewmodel.WatchPartySpoilers
@@ -49,6 +55,7 @@ import org.siloserver.silo.watchtogether.RoomPlaybackBinding
 import org.siloserver.silo.watchtogether.WatchPartyAvailability
 import org.siloserver.silo.watchtogether.WatchPartyEligibility
 import org.siloserver.silo.watchtogether.WatchPartyInvite
+import org.siloserver.silo.watchtogether.WatchPartyPlaybackContext
 import org.siloserver.silo.watchtogether.canRemoveSuggestion
 import org.siloserver.silo.watchtogether.parseWatchPartyInvite
 import org.siloserver.silo.watchtogether.playbackContext
@@ -161,6 +168,9 @@ private fun PartyLobby(app: SiloAppState, id: String, item: WatchPartyItem?, win
         return
     }
     val connected = state.connection is WatchPartyConnectionStatus.Connected
+    LaunchedEffect(room.selectionRevision, room.confirmedLobby, can.canStage, connected) {
+        if (can.canStage && connected && app.parties.rooms.takeCountdownPicker(room)) picker = true
+    }
     if (picker && (can.canStage || can.canSuggest) && connected) {
         PartyPicker(app, vm, room, can.canStage, back = { picker = false }) { pick ->
             picker = false
@@ -274,6 +284,29 @@ internal fun partyStatus(app: SiloAppState, binding: RoomPlaybackBinding): Strin
         }
     }
     val room = snapshot ?: return null
+    var activity by remember(room.roomId, room.selectionRevision) { mutableStateOf<String?>(null) }
+    LaunchedEffect(room.roomId, room.selectionRevision) {
+        rooms.activity.collectLatest { event ->
+            activity = null
+            val actor = event.actorName
+            activity = when (event.action) {
+                "joined" -> "$actor joined the party"
+                "left" -> "$actor left the party"
+                "play" -> "$actor resumed playback"
+                "pause" -> "$actor paused"
+                "skip_intro" -> "$actor skipped the intro"
+                "skip_recap" -> "$actor skipped the recap"
+                "seek" -> {
+                    val position = event.positionSeconds ?: return@collectLatest
+                    delay(220)
+                    "$actor jumped to ${formatPlayerTime((position * 1000).toLong())}"
+                }
+                else -> return@collectLatest
+            }
+            delay(2_500)
+            activity = null
+        }
+    }
     val waiting = room.playbackState == RoomPlaybackState.Waiting
     val syncing = if (waiting) room.members.filter { it.isSyncing && !it.isSelf } else emptyList()
     // Keep the last waiting list for this selection. Only mention members
@@ -303,7 +336,7 @@ internal fun partyStatus(app: SiloAppState, binding: RoomPlaybackBinding): Strin
         catchingUp && room.selfIgnoreWait -> "The party kept playing. Catching up…"
         catchingUp -> "Catching up with the party…"
         waiting -> if (syncing.isEmpty()) "Syncing playback…" else "Waiting for ${syncing.names()}…"
-        else -> room.hostAway() ?: continuing
+        else -> room.hostAway() ?: continuing ?: activity
     }
 }
 
@@ -392,6 +425,100 @@ internal fun SoloPlaybackPrompt(app: SiloAppState, play: () -> Unit) {
         },
     ), { app.back() }, "To play this on your own, leave the party on this device.",
         busy = leaving, busyLabel = "Leaving party…")
+}
+
+/** The room has prepared the next episode paused. Only a room command starts it. */
+@Composable
+internal fun partyCountdown(app: SiloAppState, context: WatchPartyPlaybackContext, playing: Boolean): RoomSnapshot? {
+    val snapshot by app.parties.rooms.roomSnapshot.collectAsState()
+    val room = snapshot?.takeIf {
+        it.roomId == context.roomId && it.selectionRevision == context.selectionRevision &&
+            it.selectedContentId == context.contentId && it.phase == RoomPhase.Playing
+    } ?: return null
+    val preparing = room.upNext != null
+    // Keep the frame covered between the server's decision and scheduled play.
+    var waiting by remember { mutableStateOf(preparing) }
+    LaunchedEffect(preparing, playing, room.playbackState) {
+        if (preparing) waiting = true
+        else if (waiting) {
+            if (!playing && room.playbackState != RoomPlaybackState.Paused) delay(2_500)
+            waiting = false
+        }
+    }
+    return room.takeIf { preparing || waiting }
+}
+
+private enum class Advance { PlayNow, Cancel, ChangeTitle }
+
+@Composable
+internal fun PartyCountdown(app: SiloAppState, room: RoomSnapshot, title: String?, openMenu: () -> Unit) {
+    val rooms = app.parties.rooms
+    val transition = room.upNext
+    val clock by rooms.clock.collectAsState()
+    val connection by rooms.connectionState.collectAsState()
+    val deadline = remember(transition?.startsAt) { transition?.let { parseRfc3339ToEpochMillis(it.startsAt) } }
+    var seconds by remember(deadline, clock.offsetMs) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(deadline, clock.offsetMs) {
+        val offset = clock.offsetMs ?: return@LaunchedEffect
+        if (deadline == null) return@LaunchedEffect
+        while (true) {
+            val left = (deadline - System.currentTimeMillis() - offset).coerceAtLeast(0)
+            seconds = (left + 999) / 1000
+            if (left == 0L) break
+            delay(150)
+        }
+    }
+
+    val host = room.selfCanManageRoom && transition != null
+    val scope = rememberCoroutineScope()
+    var sending by remember(transition?.transitionId) { mutableStateOf(false) }
+    var error by remember(transition?.transitionId) { mutableStateOf<String?>(null) }
+    fun submit(choice: Advance) {
+        if (transition == null || !host || sending || !connection.writable) return
+        sending = true
+        error = null
+        scope.launch {
+            try {
+                val frame = WsPartyAction("advance_action", transitionId = transition.transitionId,
+                    action = if (choice == Advance.PlayNow) "play_now" else "cancel")
+                val sent = rooms.partyAction(room, frame, changeTitle = choice == Advance.ChangeTitle)
+                app.trace("party-advance:$choice:sent=$sent")
+                // A socket write only queues the request. Wait for the room to confirm it.
+                val confirmed = sent && withTimeoutOrNull(2_500) {
+                    rooms.roomSnapshot.first { latest ->
+                        val next = latest?.upNext
+                        next?.transitionId != transition.transitionId ||
+                            (choice == Advance.PlayNow && next.startsAt != transition.startsAt)
+                    }
+                    true
+                } == true
+                if (!confirmed) error = "Couldn’t confirm the change. Try again."
+            } finally {
+                sending = false
+            }
+        }
+    }
+    val canSubmit = host && connection.writable
+    val choices = if (canSubmit) listOf(
+        TvOption("Play now") { submit(Advance.PlayNow) },
+        TvOption("Cancel") { submit(Advance.Cancel) },
+        TvOption("Change title") { submit(Advance.ChangeTitle) },
+    ) else listOf(TvOption("Watch Party options", openMenu))
+    val status = when {
+        !connection.writable -> "Reconnecting to Watch Party…"
+        transition == null -> "Starting…"
+        (seconds ?: 0L) > 0 -> "Playing in ${seconds}s"
+        else -> "Preparing the next episode…"
+    }
+    val ready = transition?.takeIf { it.participantCount > 0 }?.let { "${it.readyCount} of ${it.participantCount} ready" }
+    LaunchedEffect(transition?.transitionId, host) {
+        app.trace("watch-party-next:pending=${transition != null}:host=$host")
+    }
+    val hint = listOfNotNull("Up next for everyone".takeIf { title != null }, status, ready,
+        "{Back} Cancel".takeIf { canSubmit }).joinToString("\n")
+    TvOptionList(title ?: "Up next for everyone", choices, {
+        if (canSubmit) submit(Advance.Cancel) else openMenu()
+    }, hint, error, busy = sending, busyLabel = "Waiting for the party…")
 }
 
 @Composable

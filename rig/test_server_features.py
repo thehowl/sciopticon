@@ -346,7 +346,11 @@ def party(base, headers, jar):
     wait_log("video-state:PAUSED", after=mark)
     actions("Right")
     wait_log("party-seek:Sent", after=mark)
-    wait_log("player-seek:", after=mark)
+    wait_log("party-landed:", after=mark)
+    # A stale ready report can send the room back to the pre-seek time.
+    wait_screen(1)
+    assert read_log()[mark:].count("player-seek:") == 1
+    assert "video-state:PLAYING" not in read_log()[mark:]
     mark = len(read_log())
     drive.tap("X", .5)
     log = wait_log("video-state:PLAYING", after=mark)

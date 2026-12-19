@@ -14,15 +14,15 @@ from test_linux_tv import drive, read_log, wait_log, wait_screen
 from test_server_features import api, eventually, server
 
 
-def media(root):
+def media(root, duration=90):
     movie = root / "movies" / "Film (2024)"
     show = root / "shows" / "Series (2024)" / "Season 01"
     movie.mkdir(parents=True)
     show.mkdir(parents=True)
     for i, size in enumerate(("640x360", "1280x720"), 1):
         path = movie / f"Film (2024).{size.split('x')[1]}p.mp4"
-        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"smptebars=size={size}:rate=24:duration=90",
-                        "-f", "lavfi", "-i", "sine=frequency=210:duration=90", "-c:a", "aac",
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"smptebars=size={size}:rate=24:duration={duration}",
+                        "-f", "lavfi", "-i", f"sine=frequency=210:duration={duration}", "-c:a", "aac",
                         "-c:v", "libx264", "-threads", "1", "-g", "24", "-preset", "ultrafast", path], check=True)
         os.link(path, show / f"Series (2024) S01E0{i}.mp4")
 

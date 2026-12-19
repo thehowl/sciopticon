@@ -233,7 +233,11 @@ Added desktop platform actuals/sources:
     membership before staging or suggesting picks. Hosts can show a QR
     invitation and change guest permissions in the lobby or player. On
     servers with `party_upgrades`, the host can change automatic advancement
-    in Host picks mode. Guests see the room code. Host leave and end actions ask
+    in Host picks mode. The next episode prepares paused while everyone
+    sees the countdown and ready count. The host can play now, cancel or
+    change titles. The picker opens once the server confirms the lobby.
+    Brief notices identify who joined, left or used a playback control.
+    Guests see the room code. Host leave and end actions ask
     for confirmation. The room fixes the file, checks transport authority,
     schedules commands and gets measurements from the active decoder. The
     room owns the queue. The recent party is scoped to the saved

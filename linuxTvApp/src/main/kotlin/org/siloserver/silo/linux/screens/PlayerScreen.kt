@@ -1040,6 +1040,16 @@ private fun PlayerAttempt(
             PartyControls(appState, ended) { partyMenu = false }
             return@PlayerLayer
         }
+        if (route.party != null && error == null) {
+            val countdown = partyCountdown(appState, route.party, isPlaying)
+            if (countdown != null) {
+                val title = session?.takeIf { it.contentId == countdown.selectedContentId }?.let {
+                    listOfNotNull(it.title, it.episode?.code).joinToString("  ·  ")
+                }
+                PartyCountdown(appState, countdown, title, ::back)
+                return@PlayerLayer
+            }
+        }
         val status = binding?.let { partyStatus(appState, it) }
         (notice ?: status)?.let {
             Box(Modifier.align(Alignment.TopCenter).padding(top = if (controlsVisible) 94.dp else 40.dp)) { PlaybackNotice(it) }

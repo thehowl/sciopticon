@@ -42,6 +42,9 @@ internal class PartyPlayer(
     override fun seekTo(sourceSeconds: Double) {
         seeking = sourceSeconds
         seekStarted = now()
+        // The binding checks readiness immediately after this call. The last
+        // sample can be within the host's tolerance even before the seek lands.
+        observations.value = observations.value.copy(seekPending = true)
         seek((sourceSeconds * 1000).toLong())
     }
 
@@ -52,7 +55,7 @@ internal class PartyPlayer(
 
     override fun setCorrectionRate(rate: Double?) = engine.setRate(rate?.toFloat() ?: 1f)
 
-    // The local decoders don't expose a reliable forward buffer range.
+    // A cached duration estimate does not guarantee a seekable range.
     override fun isBuffered(sourceSeconds: Double) = false
 
     override suspend fun confirmPartyPlayback(sessionId: String): Boolean {
@@ -80,6 +83,7 @@ internal class PartyPlayer(
             state = state,
             seekPending = seeking != null,
             sampledAtMs = time,
+            bufferedAheadSeconds = if (preparing) (engine as? MpvVideoEngine)?.bufferedAheadSeconds() else null,
             preparingParty = preparing,
         )
         if (toggleAfterSeek && seeking == null && binding.pendingSeekSeconds.value == null) {
