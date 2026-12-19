@@ -120,16 +120,16 @@ private fun PreviewImage(tile: PreviewTile, modifier: Modifier) {
 }
 
 @Composable
-internal fun ChapterPreview(chapter: VersionChapter, previews: TrickplayPreviews<PreviewTile>?) {
+internal fun ChapterPreview(number: Int, chapter: VersionChapter, previews: TrickplayPreviews<PreviewTile>?) {
     val modifier = Modifier.size(96.dp, 54.dp).clip(RoundedCornerShape(6.dp))
-    if (!chapter.thumbnailUrl.isNullOrBlank()) {
-        RemoteImage(chapter.thumbnailUrl, modifier, thumbhash = chapter.thumbnailThumbhash)
-    } else if (previews != null) {
-        val tile by key(previews, chapter.startSeconds) {
-            produceState<PreviewTile?>(null) { value = previews.thumbnailAt(chapter.startSeconds) }
+    val tile = if (chapter.thumbnailUrl.isNullOrBlank() && previews != null) {
+        key(previews, chapter.startSeconds) {
+            produceState<PreviewTile?>(null) { value = previews.thumbnailAt(chapter.startSeconds) }.value
         }
-        Box(modifier) { tile?.let { PreviewImage(it, Modifier.matchParentSize()) } }
-    }
+    } else null
+    if (tile != null) PreviewImage(tile, modifier)
+    else RemoteImage(chapter.thumbnailUrl, modifier, fallbackLabel = number.toString().padStart(2, '0'),
+        thumbhash = chapter.thumbnailThumbhash)
 }
 
 @Composable

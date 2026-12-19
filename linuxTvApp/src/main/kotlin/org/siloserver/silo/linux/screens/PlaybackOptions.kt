@@ -451,7 +451,7 @@ internal fun PlaybackOptions(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        if (page == "Chapters") ChapterPreview(chapters[i], previews)
+                        if (page == "Chapters") ChapterPreview(i + 1, chapters[i], previews)
                         Text(choice.text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
                             color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (!choice.detail.isNullOrBlank()) {
