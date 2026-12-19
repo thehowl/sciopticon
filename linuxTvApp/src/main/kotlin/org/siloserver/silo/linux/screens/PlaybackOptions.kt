@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -388,9 +389,16 @@ internal fun PlaybackOptions(
             add(Choice("Return to video", choose = onDismiss))
         }
     }
-    val list = rememberLazyListState()
-    val viewport by remember { derivedStateOf { list.layoutInfo.viewportSize } }
-    LaunchedEffect(page, index, viewport) { list.scrollToItem((index - 2).coerceAtLeast(0)) }
+    // A scroll request on the outgoing page can be consumed before the new
+    // rows arrive. Start each page at its own selection, including on Back.
+    fun firstRow() = (index - 2).coerceAtLeast(0)
+    val list = key(page) { rememberLazyListState(firstRow()) }
+    val viewport by remember(list) { derivedStateOf { list.layoutInfo.viewportSize } }
+    LaunchedEffect(list, viewport) { list.scrollToItem(firstRow()) }
+    fun focus(row: Int) {
+        index = row
+        list.requestScrollToItem(firstRow())
+    }
     LaunchedEffect(page) {
         if (stats != null) app.trace("media-info:${engine.name}:${stats.width}x${stats.height}:fps=${stats.fps}:dropped=${stats.droppedFrames}")
         if (page == "Audio") app.trace("audio-delay:decoder_ms=${engine.audioDelayMs()}")
@@ -404,8 +412,8 @@ internal fun PlaybackOptions(
             return@RegisterTvInput
         }
         when (action) {
-            TvAction.Up -> index = (index - 1).coerceAtLeast(0)
-            TvAction.Down -> index = (index + 1).coerceAtMost(choices.lastIndex)
+            TvAction.Up -> focus((index - 1).coerceAtLeast(0))
+            TvAction.Down -> focus((index + 1).coerceAtMost(choices.lastIndex))
             TvAction.Select, TvAction.Right -> choices[index].choose()
             TvAction.Left, TvAction.Back -> back()
             TvAction.SeekBack, TvAction.SeekForward -> {
@@ -438,7 +446,7 @@ internal fun PlaybackOptions(
                     Row(
                         Modifier.fillMaxWidth().clip(TvCardShape)
                             .background(if (focused) TvColors.FocusedContainer else Color.Transparent)
-                            .clickable { index = i; choice.choose() }
+                            .clickable { focus(i); choice.choose() }
                             .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
