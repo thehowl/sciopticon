@@ -430,11 +430,15 @@ Added desktop platform actuals/sources:
     The finish time uses the selected playback speed and the local clock.
     It follows a seek preview and keeps updating during a pause.
     With video options open, the same shoulder controls switch between
-    Audio, Subtitles and Playback above the timeline. Video options
-    show the decoder and source information. Chapter images come from
-    the file's metadata or the same thumbnail sheets used during seeks.
-    Browsing chapters leaves the playhead in place. The solo playback rate
-    follows the viewer across plans and episodes. An approved phone sees it too.
+    Audio, Subtitles and Playback above the timeline. **Media info** shows
+    decoder statistics, subtitle delivery and the source Silo actually
+    selected. Catalog sizes and audio tracks appear only when that file
+    matches the playback plan. Source and planned dynamic range describe
+    the file and playback plan. The display’s HDR output can differ.
+    Chapter images come from the file's metadata or the thumbnail sheets
+    used during seeks. Browsing chapters leaves the playhead in place.
+    The solo playback rate follows the viewer across plans and episodes.
+    An approved phone sees it too.
     Changing the speed on the Deck sets the device default. Changes
     made from the phone and video sizing changes during playback are
     temporary. Default video sizing uses `player.video_gravity` for this

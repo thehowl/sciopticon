@@ -52,9 +52,11 @@ import org.siloserver.silo.linux.ui.TvCardShape
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvPanelShape
+import org.siloserver.silo.model.playback.PlaybackSubtitleModeV3
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
 import org.siloserver.silo.model.settings.PlaybackSettingsKeys
 import org.siloserver.silo.playback.trickplay.TrickplayPreviews
+import org.siloserver.silo.player.DolbyVisionDetection
 import java.util.Locale
 
 private enum class PlaybackPanel(val icon: MediaGlyph) {
@@ -92,6 +94,15 @@ private fun Modifier.scrollEdges(list: LazyListState) = drawWithCache {
         drawContent()
         if (list.canScrollBackward) drawRect(top)
         if (list.canScrollForward) drawRect(bottom)
+    }
+}
+
+private fun String?.rangeLabel(): String? {
+    val value = this?.trim()?.takeUnless { it.isEmpty() || it.equals("unknown", ignoreCase = true) } ?: return null
+    return when {
+        DolbyVisionDetection.hdrFormatIndicatesDolbyVision(value) -> "Dolby Vision"
+        value.equals("hdr10_plus", ignoreCase = true) -> "HDR10+"
+        else -> value.uppercase().replace('_', ' ')
     }
 }
 
@@ -237,35 +248,56 @@ internal fun PlaybackOptions(
             fun row(label: String, value: String?) {
                 if (!value.isNullOrBlank()) add(Choice(label, detail = value, choose = ::back))
             }
-            val file = session.version
+            val plan = session.plan
+            val source = plan.source
+            val file = media.sourceVersion
             val decoder = engine.decoder().takeUnless { it.equals(engine.name, ignoreCase = true) }
             row("Player", listOfNotNull(engine.name, decoder).joinToString(" · "))
             row("Delivery", session.deliveryLabel())
-            if ((session.plan.effectiveMediaFileId ?: file.fileId) != file.fileId) row("Source", "Alternate version")
+            if (file == null) row("Source", "Alternate version")
             row("Audio track", activeAudio)
-            row("Subtitles", activeSubtitle?.label ?: "Off")
+            val subtitle = plan.subtitle
+            val rendering = when {
+                subtitle.mode == PlaybackSubtitleModeV3.BURN_IN -> "Burned into video"
+                subtitle.hlsRendition != null -> "HLS track"
+                subtitle.embedded != null -> "Embedded"
+                subtitle.artifact != null -> if (subtitle.mode == PlaybackSubtitleModeV3.CONVERT) "Converted file" else "Separate file"
+                else -> null
+            }
+            row("Subtitles", activeSubtitle?.label ?: rendering ?: "Off")
+            if (activeSubtitle != null) row("Subtitle delivery", rendering)
             chapters.getOrNull(currentChapter)?.let { row("Chapter", it.title.ifBlank { "Chapter ${currentChapter + 1}" }) }
             stats?.let { sample ->
                 val size = if ((sample.width ?: 0) > 0 && (sample.height ?: 0) > 0) "${sample.width} × ${sample.height}" else null
                 row("Playing video", listOfNotNull(size, sample.videoCodec?.uppercase()).joinToString(" · "))
-                sample.fps?.takeIf { it.isFinite() && it > 0 }?.let { row("Frame rate", String.format(Locale.ROOT, "%.2f fps", it)) }
+                sample.fps?.takeIf { it.isFinite() && it > 0 }?.let { row("Frame rate", String.format(Locale.ROOT, "%.3f fps", it)) }
                 row("Dropped frames", sample.droppedFrames?.toString())
                 row("Playing audio", sample.audioCodec?.uppercase())
                 row("Lost audio buffers", sample.lostAudioBuffers?.toString())
             }
             measured?.let { row("Measured throughput", String.format(Locale.ROOT, "%.1f Mb/s", it / 1000.0)) }
             engine.audioDelayMs()?.takeIf { it != 0 }?.let { row("Audio delay", "$it ms") }
-            row("Container", session.container?.uppercase())
-            row("Source video", listOfNotNull(file.resolution, file.codecVideo?.uppercase(),
-                "HDR".takeIf { file.hdr }).joinToString(" · "))
-            if (file.duration > 0 && file.fileSize > 0) {
-                val rate = file.fileSize * 8.0 / file.duration
-                row("Average bitrate", if (rate < 1_000_000) String.format(Locale.ROOT, "%.0f kb/s", rate / 1000)
+            val container = (source.container ?: file?.container)?.uppercase()
+            val stream = plan.stream.container?.uppercase()
+            if (stream != container) row("Stream container", stream)
+            row("Source container", container)
+            val dimensions = if (source.width > 0 && source.height > 0) "${source.width} × ${source.height}" else file?.resolution
+            row("Source video", listOfNotNull(dimensions, (source.videoCodec ?: file?.codecVideo)?.uppercase()).joinToString(" · "))
+            val range = source.dynamicRange.rangeLabel() ?: "HDR".takeIf { file?.hdr == true }
+            row("Source range", range)
+            row("Planned range", plan.effectiveRecipe.dynamicRange.rangeLabel()?.takeUnless { it == range })
+            val rate = when {
+                source.bitrateKbps > 0 -> source.bitrateKbps * 1000.0
+                file != null && file.duration > 0 && file.fileSize > 0 -> file.fileSize * 8.0 / file.duration
+                else -> null
+            }
+            if (rate != null) {
+                row("Source bitrate", if (rate < 1_000_000) String.format(Locale.ROOT, "%.0f kb/s", rate / 1000)
                     else String.format(Locale.ROOT, "%.1f Mb/s", rate / 1e6))
             }
-            row("File size", file.sizeLabel())
-            if (file.audioTracks.isNullOrEmpty()) row("Audio", file.codecAudio?.uppercase())
-            file.audioTracks.orEmpty().forEachIndexed { i, track ->
+            row("File size", file?.sizeLabel())
+            if (file?.audioTracks.isNullOrEmpty()) row("Source audio", (source.audioCodec ?: file?.codecAudio)?.uppercase())
+            file?.audioTracks.orEmpty().forEachIndexed { i, track ->
                 row("Audio ${i + 1}", listOfNotNull(track.language?.takeUnless { it == "und" }, track.codec?.uppercase(),
                     track.channelLayout ?: track.channels?.let { "$it ch" }, "Default".takeIf { track.isDefault }).joinToString(" · "))
             }

@@ -90,9 +90,11 @@ internal class VideoChoices(
         activePlaybackQualityId(qualities, quality, effectiveRecipe, source, reportedQuality)
     }
     val decodedAudio = engine.audioTracks()
-    private val sourceAudio = session.version.audioTracks.orEmpty().takeIf {
-        (session.plan.effectiveMediaFileId ?: session.version.fileId) == session.version.fileId
-    }.orEmpty()
+    // Silo can choose another encode. Catalog sizes and tracks belong to the requested file.
+    val sourceVersion = session.version.takeIf {
+        (session.plan.effectiveMediaFileId ?: session.plan.source.mediaFileId ?: it.fileId) == it.fileId
+    }
+    private val sourceAudio = sourceVersion?.audioTracks.orEmpty()
     private val replanAudio = sourceAudio.size > decodedAudio.size && sourceAudio.size > 1
 
     val audio = if (replanAudio) {
