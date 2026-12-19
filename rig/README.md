@@ -68,6 +68,7 @@ python3 rig/test_party_next.py  # paused countdown and Change title (requires pa
 python3 rig/test_accounts.py  # invitations, temporary passwords and profile pictures
 python3 rig/test_alerts.py    # realtime inbox, calendar, exact episode and return focus
 python3 rig/test_playback_control.py  # live session commands, markers and pause expiry
+python3 rig/test_alternate_version.py # chapters and markers when Silo switches files
 python3 rig/test_search.py    # featured translation, scoped people and request results
 python3 rig/test_titles.py    # watched status, grouped encodes, collections, shuffle
 python3 rig/test_detail_actions.py  # description focus, trailer permissions and delayed results

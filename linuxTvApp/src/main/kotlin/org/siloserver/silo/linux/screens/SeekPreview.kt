@@ -99,10 +99,8 @@ private class Tiles : TrickplayTileDecoder<PreviewTile> {
 
 @Composable
 internal fun rememberPreviews(app: SiloAppState, session: DesktopPlaybackSession): TrickplayPreviews<PreviewTile>? {
-    val file = session.version
-    if (session.audio != null || !file.trickplayAvailable ||
-        (session.plan.effectiveMediaFileId ?: file.fileId) != file.fileId
-    ) return null
+    val file = session.sourceVersion ?: return null
+    if (session.audio != null || !file.trickplayAvailable) return null
     val scope = rememberCoroutineScope()
     val previews = remember(session) {
         TrickplayPreviews(app.trickplay, PreviewSheets, Tiles(), scope, System::currentTimeMillis)

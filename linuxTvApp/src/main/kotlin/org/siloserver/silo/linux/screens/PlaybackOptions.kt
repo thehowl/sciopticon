@@ -148,7 +148,7 @@ internal fun PlaybackOptions(
     val tracks = media.tracks
     val quality = media.quality
     val qualities = media.qualities
-    val chapters = session.version.chapters.orEmpty()
+    val chapters = session.chapters
     val currentChapter = chapters.indexOfLast { it.startSeconds * 1000 <= positionMs }
     val speeds = remember(remote?.speed) {
         sortedSetOf(0.25, 0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, remote?.speed ?: 1.0).toList()
@@ -250,11 +250,11 @@ internal fun PlaybackOptions(
             }
             val plan = session.plan
             val source = plan.source
-            val file = media.sourceVersion
+            val file = session.sourceVersion
             val decoder = engine.decoder().takeUnless { it.equals(engine.name, ignoreCase = true) }
             row("Player", listOfNotNull(engine.name, decoder).joinToString(" · "))
             row("Delivery", session.deliveryLabel())
-            if (file == null) row("Source", "Alternate version")
+            if (session.sourceFileId != session.request.fileId) row("Source", "Alternate version")
             row("Audio track", activeAudio)
             val subtitle = plan.subtitle
             val rendering = when {

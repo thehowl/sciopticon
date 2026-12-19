@@ -1431,7 +1431,7 @@ internal fun PlayerTimeline(session: DesktopPlaybackSession, positionMs: Long, d
     val total = if (duration > 0) formatPlayerTime(duration) else "--:--"
     val chapterStarts = remember(session) {
         session.audio?.timeline?.chapters?.drop(1)?.map { it.startSeconds }
-            ?: session.version.chapters.orEmpty().map { it.startSeconds }
+            ?: session.chapters.map { it.startSeconds }
     }
     // Keep distinct occurrences so a scene between two credit sequences stays visible.
     val bands = remember(session.markers) {
@@ -1457,7 +1457,7 @@ internal fun PlayerTimeline(session: DesktopPlaybackSession, positionMs: Long, d
                 style = MaterialTheme.typography.labelLarge,
             )
             if (session.audio == null) {
-                val chapters = session.version.chapters.orEmpty()
+                val chapters = session.chapters
                 val current = chapters.indexOfLast { it.startSeconds * 1000 <= positionMs }
                 chapters.getOrNull(current)?.let { chapter ->
                     Text(chapter.title.ifBlank { "Chapter ${current + 1}" }, Modifier.weight(1f, fill = false).padding(horizontal = 24.dp),

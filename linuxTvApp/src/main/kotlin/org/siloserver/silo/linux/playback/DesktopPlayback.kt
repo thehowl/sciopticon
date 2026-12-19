@@ -79,6 +79,8 @@ import org.siloserver.silo.playback.selectPlaybackVersion
 import org.siloserver.silo.repository.CatalogRepository
 import java.util.UUID
 
+private fun PlaybackPlanV3.sourceFileId(requested: Int) = effectiveMediaFileId ?: source.mediaFileId ?: requested
+
 data class DesktopPlaybackSession(
     val sessionId: String,
     val owner: AuthScopeSnapshot,
@@ -93,18 +95,25 @@ data class DesktopPlaybackSession(
     val serverUrl: String,
     val title: String,
     val subtitle: String?,
-    val version: FileVersion,
-    val markers: MarkerTimeline,
+    val versions: List<FileVersion>,
+    val markersByFile: Map<Int, MarkerTimeline>,
     val plan: PlaybackPlanV3,
     val request: PlaybackStartRequestV3,
     val attemptedKeys: List<String>,
     val canReanchor: Boolean,
     val planAttemptId: String = UUID.randomUUID().toString(),
 ) {
+    // The request stays tied to the original file. A new plan can play a different
+    // encode, and an unlisted encode must not inherit the original's timeline.
+    val sourceFileId = plan.sourceFileId(request.fileId)
+    val sourceVersion = versions.firstOrNull { it.fileId == sourceFileId }
+    val chapters get() = sourceVersion?.chapters.orEmpty()
+    val markers = markersByFile[sourceFileId] ?: sourceVersion?.run {
+        MarkerTimeline.resolve(markerSegments, intro, credits, recap, preview)
+    } ?: MarkerTimeline.EMPTY
     val timeline get() = plan.timeline
-    val durationSeconds get() = plan.source.durationSeconds ?: version.duration.takeIf { it > 0.0 }
+    val durationSeconds get() = plan.source.durationSeconds ?: sourceVersion?.duration?.takeIf { it > 0.0 }
     val delivery get() = plan.delivery
-    val container get() = plan.stream.container ?: version.container
     val hls get() = plan.stream.protocol == PlaybackStreamProtocol.HLS
 
     // Bounds are in source time. An open-ended, growing playlist cannot
@@ -127,7 +136,7 @@ data class DesktopPlaybackSession(
         return (candidate.sessionId == null || candidate.sessionId == sessionId) &&
             candidate.planId == plan.planId && candidate.planAttemptKey == plan.planAttemptKey &&
             nextRequested == requested &&
-            (candidate.effectiveMediaFileId ?: nextRequested) == (plan.effectiveMediaFileId ?: requested) &&
+            candidate.sourceFileId(nextRequested) == sourceFileId &&
             candidate.selectedTracks == plan.selectedTracks && candidate.delivery == plan.delivery &&
             candidate.stream.protocol == plan.stream.protocol && candidate.stream.mimeType == plan.stream.mimeType &&
             candidate.stream.headerRefresh == plan.stream.headerRefresh &&
@@ -473,8 +482,8 @@ suspend fun startDesktopPlayback(
             val label = EpisodeLabel.englishText(it.season, it.episode, watchDetail.episodeLabels, watchDetail.airDate)
             "$label  ·  $title"
         },
-        version = version,
-        markers = markers,
+        versions = watchDetail.versions,
+        markersByFile = mapOf(version.fileId to markers),
         plan = plan,
         request = request,
         attemptedKeys = emptyList(),
@@ -539,7 +548,7 @@ private suspend fun DesktopPlaybackSession.resolvePlan(
     validation: PlaybackV3Validation,
     position: Double,
 ): DesktopPlaybackResult {
-    if (request.allowAlternateVersions == false && plan.effectiveMediaFileId?.let { it != request.fileId } == true) {
+    if (request.allowAlternateVersions == false && sourceFileId != request.fileId) {
         return DesktopPlaybackResult.Failed("The server couldn't play the selected version.")
     }
     if (validation is PlaybackV3Validation.ReplanRequired) {
@@ -570,8 +579,8 @@ internal val DesktopPlaybackSession.localAudioSelection: Boolean
 // and confirmation from the decoder before letting the viewer hear it.
 internal suspend fun DesktopPlaybackSession.mountAudio(video: VideoEngine): Boolean {
     val index = plan.selectedTracks.audio?.index ?: return false
-    val catalog = version.audioTracks.orEmpty()
-    if (index !in catalog.indices || (plan.effectiveMediaFileId ?: request.fileId) != version.fileId) return false
+    val catalog = sourceVersion?.audioTracks.orEmpty()
+    if (index !in catalog.indices) return false
     return withTimeoutOrNull(3_000) {
         var mounted = video.audioTracks()
         while (mounted.size < catalog.size) {
@@ -594,11 +603,11 @@ internal fun DesktopPlaybackSession.withPlayingAudio(
 ): SelectedPlaybackTracksV3 {
     if (!localAudioSelection || tracks.audio != plan.selectedTracks.audio) return tracks
     val mounted = video.audioTracks()
-    if (mounted.size != version.audioTracks.orEmpty().size) return tracks
+    if (mounted.size != sourceVersion?.audioTracks?.size) return tracks
     val selected = video.audioTrack()
     val ordinal = mounted.indexOfFirst { it.id == selected }
     if (ordinal < 0 || ordinal == tracks.audio?.index) return tracks
-    return tracks.copy(audio = PlaybackTrackIdentityV3("file:${version.fileId}:audio:$ordinal", ordinal))
+    return tracks.copy(audio = PlaybackTrackIdentityV3("file:$sourceFileId:audio:$ordinal", ordinal))
 }
 
 fun DesktopPlaybackSession.absoluteUrl(path: String): String =

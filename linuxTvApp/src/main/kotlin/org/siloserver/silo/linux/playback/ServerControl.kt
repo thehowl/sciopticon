@@ -71,14 +71,15 @@ internal fun DesktopPlaybackSession.withServerEvent(
     reload: () -> Unit,
 ): DesktopPlaybackSession {
     if (event.sessionId != sessionId) return this
-    val file = plan.effectiveMediaFileId ?: version.fileId
+    val file = sourceFileId
     fun matches(id: String?, media: Int?) = (id == null || id == sessionId) && (media == null || media == file)
     val subs = plan.subtitle
     when (event.name) {
         "markers_updated" -> {
             val update = decodeMarkersUpdate(event)
             if (update.fileId != null && update.fileId != file) return this
-            return copy(markers = MarkerTimeline.resolve(update.markerSegments, update.intro, update.credits, update.recap, update.preview))
+            val timeline = MarkerTimeline.resolve(update.markerSegments, update.intro, update.credits, update.recap, update.preview)
+            return copy(markersByFile = markersByFile + (file to timeline))
         }
         "subtitle_ready" -> {
             val update = decodePlaybackSubtitleReady(event)

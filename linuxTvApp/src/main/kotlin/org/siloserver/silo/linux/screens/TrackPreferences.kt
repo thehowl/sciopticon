@@ -58,14 +58,11 @@ internal fun TrackPreferences(app: SiloAppState, media: VideoChoices, onBack: ()
     val choices = buildList {
         if (kind == "Audio") {
             add(TvOption("Automatic") { save("Automatic") { api.deleteAudioPreference(key, session.owner) } })
-            // Never save ordinals from an alternate file against this version's metadata.
-            if ((session.plan.effectiveMediaFileId ?: session.version.fileId) == session.version.fileId) {
-                session.version.audioTracks.orEmpty().forEachIndexed { index, track ->
-                    val label = track.optionLabel(index)
-                    add(TvOption(label) {
-                        save(label) { api.putAudioPreference(key, SeriesAudioChoice.of(track, index), session.owner) }
-                    })
-                }
+            session.sourceVersion?.audioTracks.orEmpty().forEachIndexed { index, track ->
+                val label = track.optionLabel(index)
+                add(TvOption(label) {
+                    save(label) { api.putAudioPreference(key, SeriesAudioChoice.of(track, index), session.owner) }
+                })
             }
         } else {
             add(TvOption("Automatic") { save("Automatic") { api.deleteSubtitlePreference(key, session.owner) } })

@@ -51,7 +51,7 @@ internal fun SubtitleTools(
 ) {
     val repo = app.subtitles
     val scope = rememberCoroutineScope()
-    val file = session.plan.effectiveMediaFileId ?: session.version.fileId
+    val file = session.sourceFileId
     var page by remember { mutableStateOf(SubtitlePage.Tools) }
     var language by remember { mutableStateOf(LanguageNames.searchCode(app.activeProfile?.subtitleLanguage)) }
     val name = LanguageNames.displayName(language)
@@ -206,7 +206,7 @@ internal fun SubtitleTools(
                 })
             }
             SubtitlePage.Audio -> {
-                val audio = session.version.audioTracks.orEmpty().map { it.language }.ifEmpty { listOf(null) }
+                val audio = session.sourceVersion?.audioTracks.orEmpty().map { it.language }.ifEmpty { listOf(null) }
                 audio.forEachIndexed { index, source ->
                     val label = "Track ${index + 1}" + source?.takeUnless { it.isBlank() || it == "und" }
                         ?.let { "    ·    ${LanguageNames.displayName(it)}" }.orEmpty()

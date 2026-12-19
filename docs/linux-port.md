@@ -435,8 +435,10 @@ Added desktop platform actuals/sources:
     selected. Catalog sizes and audio tracks appear only when that file
     matches the playback plan. Source and planned dynamic range describe
     the file and playback plan. The display’s HDR output can differ.
-    Chapter images come from the file's metadata or the thumbnail sheets
-    used during seeks. Browsing chapters leaves the playhead in place.
+    Chapters, skip markers, audio options and seek previews follow the
+    playing file when Silo switches versions. If that file isn't listed,
+    the player leaves out the original's chapters and markers. Browsing
+    chapters leaves the playhead in place.
     The solo playback rate follows the viewer across plans and episodes.
     An approved phone sees it too.
     Changing the speed on the Deck sets the device default. Changes
