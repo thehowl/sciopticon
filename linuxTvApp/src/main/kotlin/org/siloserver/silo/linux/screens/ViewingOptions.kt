@@ -190,9 +190,15 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         return
     }
     if (key == Keys.PassOutThreshold) {
-        TvOptionList("Ask if I’m still watching", listOf(0, 2, 3, 4, 5).map { count ->
-            TvOption(limit(count)) { settings.saveLimit(count); picker = null }
-        }, { picker = null }, "Any playback control resets the count on this device.")
+        val current = settings.autoplayLimit
+        val counts = (listOf(0, 2, 3, 4, 5) + current).distinct().sorted()
+        TvOptionList("Ask if I’m still watching", counts.map { count ->
+            TvOption(limit(count) + if (count == current) "    ·    Selected" else "") {
+                settings.saveLimit(count)
+                picker = null
+            }
+        }, { picker = null }, "Any playback control resets the count on this device.",
+            focus = remember { mutableIntStateOf(counts.indexOf(current)) })
         return
     }
     if (key != null) {
@@ -202,24 +208,32 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
             Keys.NextUpPromptSeconds -> "Show Up Next before the end"
             else -> "Rewind when resuming"
         }
-        val choices = buildList {
-            if (key == Keys.IntroSkipMode) {
-                IntroSkipMode.entries.forEach { mode ->
-                    add(TvOption(mode.label()) { settings.save(key, JsonPrimitive(mode.wireValue)); picker = null })
-                }
-            } else {
-                val times = if (rewind) listOf(0, 3, 5, 7, 10, 15, 20, 30) else listOf(0, 5, 10, 15, 30, 45, 60, 90, 120)
-                times.forEach { time ->
-                    add(TvOption(seconds(time, if (rewind) "Off" else "At the end")) {
-                        if (rewind) settings.saveRewind(time) else settings.save(key, JsonPrimitive(time))
-                        picker = null
-                    })
+        val choices = mutableListOf<TvOption>()
+        val selected = if (key == Keys.IntroSkipMode) {
+            IntroSkipMode.entries.forEach { mode ->
+                choices += TvOption(mode.label() + if (mode == settings.intro) "    ·    Selected" else "") {
+                    if (mode != settings.intro) settings.save(key, JsonPrimitive(mode.wireValue))
+                    picker = null
                 }
             }
-            if (settings.overridden(key)) add(TvOption("Use profile setting") { settings.save(key, null); picker = null })
+            settings.intro.ordinal
+        } else {
+            val current = if (rewind) settings.rewind else settings.nextPrompt
+            val presets = if (rewind) listOf(0, 3, 5, 7, 10, 15, 20, 30) else listOf(0, 5, 10, 15, 30, 45, 60, 90, 120)
+            val times = (presets + current).distinct().sorted()
+            times.forEach { time ->
+                val label = seconds(time, if (rewind) "Off" else "At the end")
+                choices += TvOption(label + if (time == current) "    ·    Selected" else "") {
+                    if (rewind) settings.saveRewind(time) else if (time != current) settings.save(key, JsonPrimitive(time))
+                    picker = null
+                }
+            }
+            times.indexOf(current)
         }
+        if (settings.overridden(key)) choices += TvOption("Use profile setting") { settings.save(key, null); picker = null }
         TvOptionList(title, choices, { picker = null },
-            if (rewind) "Applies to solo video after the first 30 seconds." else "{Select} Set for this device     {Back} Cancel")
+            if (rewind) "Applies to solo video after the first 30 seconds." else "{Select} Set for this device     {Back} Cancel",
+            focus = remember(key) { mutableIntStateOf(selected) })
         return
     }
 
