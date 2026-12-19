@@ -38,12 +38,15 @@ class Feed(http.server.BaseHTTPRequestHandler):
         self.send_header("Connection", "Upgrade")
         self.end_headers()
         self.close_connection = True
-        front.connected.set()
-        if not front.deliver.wait(30):
-            return
-        payload = json.dumps(dict(type="event", channel="notifications", event="notification.created",
-                                  data=front.rows[0])).encode()
-        self.wfile.write(b"\x81\x7e" + struct.pack("!H", len(payload)) + payload)
+        # Home uses the same endpoint for catalog and watched-status changes.
+        inbox = "notifications" in parse_qs(urlsplit(self.path).query)["channels"][0].split(",")
+        if inbox:
+            front.connected.set()
+            if not front.deliver.wait(30):
+                return
+            payload = json.dumps(dict(type="event", channel="notifications", event="notification.created",
+                                      data=front.rows[0])).encode()
+            self.wfile.write(b"\x81\x7e" + struct.pack("!H", len(payload)) + payload)
         self.connection.settimeout(45)
         try:
             while True:
@@ -52,7 +55,8 @@ class Feed(http.server.BaseHTTPRequestHandler):
                     break
         except (ConnectionResetError, BrokenPipeError):
             pass
-        front.closed.set()
+        if inbox:
+            front.closed.set()
 
     def notifications(self, path, body):
         assert self.headers.get("X-Profile-Id") == front.profile
