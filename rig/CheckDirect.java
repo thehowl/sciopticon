@@ -17,6 +17,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.siloserver.silo.linux.playback.MediaTransfers;
 import org.siloserver.silo.linux.playback.StreamProxy;
+import org.siloserver.silo.network.SiloOkHttp;
+import org.siloserver.silo.network.SiloUserAgent;
 
 // Run in its own JVM with a private hosts file pointing media.test at the loopback fixture.
 class CheckDirect {
@@ -39,6 +41,7 @@ class CheckDirect {
             String validator = headers.getFirst("If-Range");
             requests.add(range == null ? "full" : range);
             if (!"test".equals(headers.getFirst("X-Silo-Test"))) invalid.set(true);
+            if (!SiloUserAgent.INSTANCE.getValue().equals(headers.getFirst("User-Agent"))) invalid.set(true);
             String[] bounds = range == null ? new String[]{"0", ""} : range.substring(6).split("-", 2);
             int start = Integer.parseInt(bounds[0]);
             int end = bounds[1].isEmpty() ? VIDEO.length : Math.min(Integer.parseInt(bounds[1]) + 1, VIDEO.length);
@@ -166,10 +169,44 @@ class CheckDirect {
         System.out.println("PASS clean playback, discounted HLS segments, mid-stream reset and network change");
     }
 
+    static void clientNames() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 4);
+        var received = new ConcurrentLinkedQueue<String>();
+        int port = server.getAddress().getPort();
+        String source = "http://127.0.0.1:" + port + "/art";
+        server.createContext("/art", exchange -> {
+            try (exchange) {
+                received.add(exchange.getRequestHeaders().getFirst("User-Agent"));
+                if (exchange.getRequestHeaders().getFirst("Host").startsWith("127.0.0.1")) {
+                    exchange.getResponseHeaders().set("Location", "http://media.test:" + port + "/art");
+                    exchange.sendResponseHeaders(302, -1);
+                } else exchange.sendResponseHeaders(200, -1);
+            }
+        });
+        server.start();
+        try (var proxy = new StreamProxy(source, Map.of(), false)) {
+            var request = new okhttp3.Request.Builder().url(source).build();
+            try (var response = SiloOkHttp.INSTANCE.getImageClient().newCall(request).execute()) {
+                assert response.isSuccessful();
+            }
+            try (var in = URI.create(proxy.getStreamUrl()).toURL().openStream()) {
+                assert in.read() == -1;
+            }
+            var full = SiloUserAgent.INSTANCE.getValue();
+            assert full.startsWith("Sciopticon/1.2.3 ");
+            assert java.util.List.copyOf(received).equals(java.util.List.of(full, "Sciopticon", full, "Sciopticon")) : received;
+            System.out.println("PASS artwork and playback send only the app name after an origin change");
+        } finally {
+            server.stop(0);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         if (!CheckDirect.class.desiredAssertionStatus()) throw new IllegalStateException("Use -ea");
         new Random(42).nextBytes(VIDEO);
         recovery();
+        SiloUserAgent.INSTANCE.install("Sciopticon", "1.2.3", null, "release");
+        clientNames();
         for (String mode : new String[]{"parallel", "short", "error", "wrong-offset", "untagged", "changed", "local", "bounded", "hls", "cancel"}) {
             new CheckDirect(mode).check();
         }

@@ -78,5 +78,12 @@ internal object SiloUserAgentInterceptor : Interceptor {
     }
 }
 
+// OkHttp applies network interceptors again on each redirect, including port changes.
 fun OkHttpClient.Builder.siloUserAgent(): OkHttpClient.Builder =
-    addInterceptor(SiloUserAgentInterceptor)
+    addInterceptor(SiloUserAgentInterceptor).addNetworkInterceptor { chain ->
+        val origin = chain.call().request().url
+        val request = chain.request()
+        val target = request.url
+        val same = target.scheme == origin.scheme && target.host == origin.host && target.port == origin.port
+        chain.proceed(if (same) request else request.newBuilder().header(HttpHeaders.UserAgent, ANONYMOUS_USER_AGENT).build())
+    }

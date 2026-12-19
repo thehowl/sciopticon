@@ -26,13 +26,13 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jetbrains.skia.Image
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
 import org.siloserver.silo.linux.ui.RemoteImage
 import org.siloserver.silo.model.catalog.VersionChapter
+import org.siloserver.silo.network.SiloOkHttp
 import org.siloserver.silo.playback.trickplay.TrickplayManifest
 import org.siloserver.silo.playback.trickplay.TrickplayPreviews
 import org.siloserver.silo.playback.trickplay.TrickplaySheet
@@ -45,7 +45,7 @@ import kotlin.math.roundToInt
 
 // The sheet URL is already signed. Never pass the playback or account headers.
 private object PreviewSheets : TrickplaySheetSource {
-    private val http = OkHttpClient()
+    private val http = SiloOkHttp.imageClient
     private const val maxBytes = 16L * 1024 * 1024
 
     override suspend fun sheet(url: String): TrickplaySheet = withContext(Dispatchers.IO) {

@@ -24,14 +24,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jetbrains.skia.Image as SkiaImage
 import org.siloserver.silo.model.catalog.ArtworkRef
+import org.siloserver.silo.network.SiloOkHttp
 import java.util.concurrent.TimeUnit
 
 object ImageCache {
-    private val client = OkHttpClient.Builder()
+    private val client = SiloOkHttp.imageClient.newBuilder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()

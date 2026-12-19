@@ -45,6 +45,10 @@ Added desktop platform actuals/sources:
 
 - `shared/src/desktopMain/kotlin/.../network/SiloHttpClient.desktop.kt`,
   `SiloOkHttp.kt`, `SiloUserAgent.kt` — OkHttp engine and a Linux User-Agent.
+  Artwork, seek previews and video use the same Sciopticon version as the
+  API. Discovery, hosted diagnostics and media or image redirects to a
+  different origin send only the product name. Artwork and seek previews
+  share the API connection pool; video keeps its own.
 - `DesktopPreferences`, `DesktopServerRegistry`, `DesktopTokenManagerImpl` —
   file-backed counterparts of the Android `EncryptedSharedPreferences` server
   registry/token slots, preserving the account-scoped key layout and JSON state.

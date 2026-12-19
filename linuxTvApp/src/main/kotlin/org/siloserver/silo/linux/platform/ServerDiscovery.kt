@@ -23,6 +23,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.siloserver.silo.network.ANONYMOUS_USER_AGENT
 import org.siloserver.silo.network.SiloJson
 import org.siloserver.silo.network.api.DefaultServerIdentityApi
 
@@ -115,7 +116,7 @@ internal object ServerDiscovery {
 
     // A separate client sends no session headers, cookies or device metadata.
     private fun read(url: String, key: String): String? = try {
-        val request = Request.Builder().url(url).header("User-Agent", "Sciopticon").build()
+        val request = Request.Builder().url(url).header("User-Agent", ANONYMOUS_USER_AGENT).build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return@use null
             val body = response.body ?: return@use null

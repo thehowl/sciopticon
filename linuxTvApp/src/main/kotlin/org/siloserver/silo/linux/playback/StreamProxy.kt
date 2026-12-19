@@ -6,6 +6,8 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.siloserver.silo.network.ANONYMOUS_USER_AGENT
+import org.siloserver.silo.network.SiloUserAgent
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.util.UUID
@@ -32,12 +34,14 @@ class StreamProxy(source: String, headers: Map<String, String>, originalVideo: B
             val target = request.url
             if (target !in subtitles) chain.connection()?.socket()?.localAddress?.let(transfers::connected)
             val trusted = target.scheme == origin.scheme && target.host == origin.host && target.port == origin.port
-            val outgoing = request.newBuilder()
+            val outgoing = request.newBuilder().header("User-Agent", SiloUserAgent.value)
             headers.forEach { (name, value) ->
                 if (!name.equals("Host", ignoreCase = true) && value.isNotBlank()) {
                     if (trusted) outgoing.header(name, value) else outgoing.removeHeader(name)
                 }
             }
+            // Subtitles and HLS segments can also point directly to a different host.
+            if (!trusted) outgoing.header("User-Agent", ANONYMOUS_USER_AGENT)
             chain.proceed(outgoing.build())
         }
         .build()
