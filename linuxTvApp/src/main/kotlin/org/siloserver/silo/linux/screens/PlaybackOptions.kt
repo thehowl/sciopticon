@@ -20,7 +20,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.siloserver.silo.linux.app.AppRoute
@@ -391,12 +391,11 @@ internal fun PlaybackOptions(
             add(Choice("Return to video", choose = onDismiss))
         }
     }
-    // A scroll request on the outgoing page can be consumed before the new
-    // rows arrive. Start each page at its own selection, including on Back.
+    // Position the selection on the first frame of a new page or display
+    // size. Waiting for the list's new layout can briefly hide it on resize.
     fun firstRow() = (index - 2).coerceAtLeast(0)
-    val list = key(page) { rememberLazyListState(firstRow()) }
-    val viewport by remember(list) { derivedStateOf { list.layoutInfo.viewportSize } }
-    LaunchedEffect(list, viewport) { list.scrollToItem(firstRow()) }
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    val list = key(page, LocalWindowInfo.current.containerSize) { rememberLazyListState(firstRow()) }
     fun focus(row: Int) {
         index = row
         list.requestScrollToItem(firstRow())
