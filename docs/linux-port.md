@@ -407,7 +407,10 @@ Added desktop platform actuals/sources:
     ordinary relay. Parallel reads never raise Auto's speed estimate.
   - The player samples position through `PlaybackRepository.updateProgress`
     and stops the session when leaving, changing titles or reaching the end
-    of the stream. Replay starts a fresh session.
+    of the stream. Replay starts a fresh session. If the server has lost a
+    solo video session, the next progress report can start a replacement
+    at the current position with the same file, tracks and pause state.
+    Another renewal requires a successful progress report first.
   - Each video session opens its own playback control socket with a
     single-use ticket. On disconnect, playback continues while the client
     reconnects. Commands must match the session and its current owner.

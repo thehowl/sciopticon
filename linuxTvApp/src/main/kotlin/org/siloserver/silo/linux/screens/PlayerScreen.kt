@@ -97,6 +97,8 @@ import org.siloserver.silo.linux.playback.lowerPartyQuality
 import org.siloserver.silo.linux.playback.mountAudio
 import org.siloserver.silo.linux.playback.nextEpisode
 import org.siloserver.silo.linux.playback.replan
+import org.siloserver.silo.linux.playback.missingPlaybackSession
+import org.siloserver.silo.linux.playback.renewVideo
 import org.siloserver.silo.linux.playback.serverEnd
 import org.siloserver.silo.linux.playback.startDesktopPlayback
 import org.siloserver.silo.linux.playback.withPlayingAudio
@@ -167,6 +169,7 @@ internal fun PlayerScreen(
     var replacement by remember { mutableStateOf<DesktopPlaybackSession?>(null) }
     var paused by remember { mutableStateOf(false) }
     val starts = remember { mutableIntStateOf(route.automaticStarts) }
+    val canRenew = remember(request) { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
     val buffering = remember { DesktopBuffering(appState, scope) }
     val sizing = remember { mutableStateOf(appState.viewing.videoSizing) }
@@ -178,7 +181,7 @@ internal fun PlayerScreen(
     // A replacement plan keeps its session; Replay starts a new one.
     key(attempt) {
         PlayerAttempt(
-            appState, request, replacement, paused, playerWindow.takeIf { useNative }, listening, starts, frame, remote,
+            appState, request, replacement, paused, playerWindow.takeIf { useNative }, listening, starts, canRenew, frame, remote,
             buffering, sizing, subtitleDelay,
             fallback = { session ->
                 useNative = false
@@ -220,6 +223,7 @@ private fun PlayerAttempt(
     playerWindow: Window?,
     listening: ListeningState,
     starts: MutableIntState,
+    canRenew: MutableState<Boolean>,
     frame: VlcFrame,
     remote: VideoRemote?,
     buffering: DesktopBuffering,
@@ -366,8 +370,49 @@ private fun PlayerAttempt(
         leavePlayback(end.notice)
     }
 
+    var changing by remember { mutableStateOf(false) }
+    var options by remember { mutableStateOf(false) }
+    var pauseAfterRenewal by remember { mutableStateOf<Boolean?>(null) }
+
     suspend fun report(session: DesktopPlaybackSession, seconds: Double, paused: Boolean) {
-        appState.playbackRepository.updateProgress(session.sessionId, seconds, paused).serverEnd()?.let(::serverEnded)
+        val result = appState.playbackRepository.updateProgress(session.sessionId, seconds, paused)
+        val current = activeSession ?: return
+        if (stopped || appState.route !== playerRoute || current.sessionId != session.sessionId) return
+        result.serverEnd()?.let { return serverEnded(it) }
+        if (result is ApiResult.Success && pauseAfterRenewal == null) canRenew.value = true
+        if (!result.missingPlaybackSession() || !canRenew.value || !soloVideo || engine == null ||
+            changing || options || gesture != null || ended || loading || shuffling || showNext
+        ) return
+        // Renew once until a sample succeeds, even if the new session also gets 404s.
+        canRenew.value = false
+        changing = true
+        pauseAfterRenewal = !isPlaying
+        if (isPlaying) engine.pause()
+        val start = positionMs
+        appState.trace("player-renew:position_ms=$start")
+        // A start may finish after Back. Keep ownership of its reply so we
+        // can stop the new session without reopening the player.
+        appState.scope.launch {
+            val next = current.renewVideo(appState, engine, start / 1000.0)
+            if (stopped || appState.route !== playerRoute) {
+                if (next is DesktopPlaybackResult.Ready) appState.stopPlayback(next.session.sessionId, null)
+                return@launch
+            }
+            val hold = pauseAfterRenewal == true
+            pauseAfterRenewal = null
+            when (next) {
+                is DesktopPlaybackResult.Ready -> {
+                    stopSession()
+                    remount(next.session, hold)
+                }
+                is DesktopPlaybackResult.Ended -> serverEnded(next)
+                is DesktopPlaybackResult.Failed -> {
+                    changing = false
+                    if (!hold) engine.resume()
+                    notice = "Couldn't reconnect. Progress may not be saved."
+                }
+            }
+        }
     }
 
     fun sendSample() {
@@ -399,8 +444,6 @@ private fun PlayerAttempt(
 
     var resumeAfterMenu by remember { mutableStateOf(false) }
 
-    var options by remember { mutableStateOf(false) }
-    var changing by remember { mutableStateOf(false) }
     val viewing = appState.viewing
     val autoplay = viewing.autoplay
     fun automaticNextUp() = shuffle != null || viewing.showNextUp
@@ -1007,6 +1050,8 @@ private fun PlayerAttempt(
                 back()
             }
             error != null -> if (action == TvAction.Select) restart(route, false)
+            pauseAfterRenewal != null && (action == TvAction.PlayPause || action == TvAction.Select && controlsVisible) ->
+                pauseAfterRenewal = pauseAfterRenewal != true
             loading || ended || changing -> Unit
             else -> when (action) {
                 TvAction.Select -> if (controlsVisible) togglePlayback() else showControls()
@@ -1140,7 +1185,7 @@ private fun PlayerAttempt(
         if (session != null && !loading && error == null) {
             val previews = rememberPreviews(appState, session)
             if (changing) {
-                LoadingView("Changing playback…")
+                LoadingView(if (pauseAfterRenewal != null) "Reconnecting to Silo…" else "Changing playback…")
             } else if (options && audio != null && !ended) {
                 AudioOptions(appState, session, book, globalMs, listening, { seekBy(it - globalMs) }, ::closeOptions)
             } else if (options && engine != null && !ended) {

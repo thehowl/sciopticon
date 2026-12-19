@@ -28,9 +28,11 @@ class OfflineControl(SlowLink):
             return
         if self.server.refuse and path.endswith(self.server.refuse) and "/playback/" in path:
             self.rfile.read(int(self.headers["content-length"]))
+            missing = self.server.problem == "playback_session_not_found"
+            status = 404 if missing else 410
             data = json.dumps(dict(type="https://siloserver.org/docs/api/v2/problems/" + self.server.problem,
-                                   title="Playback stopped", status=410, detail="Playback stopped.")).encode()
-            self.send_response(410)
+                                   title="Playback unavailable", status=status, detail="Playback unavailable.")).encode()
+            self.send_response(status)
             self.send_header("Content-Type", "application/problem+json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
@@ -58,6 +60,7 @@ def login(root, base, password):
 def start():
     mark = len(read_log())
     drive.tap("X", .5)
+    wait_log("player-started:", 20, after=mark)
     wait_log("video-state:PLAYING", 20, after=mark)
     wait_screen(.5)
     return mark
@@ -91,6 +94,28 @@ def disconnected(root, base, password):
                 assert "player-server-end:" + code in read_log()[mark:]
                 link.refuse = None
                 print("PASS", code, "leaves playback after", path)
+            # A restarted server can forget a session without revoking playback.
+            mark = start()
+            first, _ = rig.wait_player(mark, "Film")
+            drive.tap("X", .45)
+            wait_log("video-state:PAUSED", after=mark)
+            changed = len(read_log())
+            link.sent.clear()
+            link.problem, link.refuse = "playback_session_not_found", "/progress"
+            drive.action("Right", .55)
+            assert link.sent.wait(8)
+            link.refuse = None
+            second, position = rig.wait_player(changed, "Film")
+            paused = wait_log("video-state:PAUSED", after=changed)[changed:]
+            target = int(paused.split("player-seek:position_ms=")[1].splitlines()[0])
+            assert first != second and abs(position - target) < 150, (position, target)
+            assert "video-state:PLAYING" not in paused
+            drive.tap("X", .45)
+            wait_log("video-state:PLAYING", after=changed)
+            actions("Back")
+            left(changed, "renewed")
+            rig.check_stopped(second)
+            print("PASS a missing session restarts on the paused frame and resumes on request")
         finally:
             rig.stop_app()
             link.shutdown()

@@ -481,61 +481,41 @@ suspend fun startDesktopPlayback(
     // A speed test is a hint for the initial plan only. Replans may carry a
     // separate, lower estimate from the buffering controller.
     val estimate = appState.connectionTests.playbackStarting(owner)
-    val result = appState.playbackRepository.startPlaybackV3(
-        request = if (estimate == null || audio != null || route.party != null) request else request.copy(
-            bandwidthEstimateKbps = estimate, bandwidthEstimateSource = BANDWIDTH_ESTIMATE_SOURCE_PROBE,
-        ),
-        expectedMetadataOwner = owner,
-        allowsLocalRoute = true,
+    val initial = if (estimate == null || audio != null || route.party != null) request else request.copy(
+        bandwidthEstimateKbps = estimate, bandwidthEstimateSource = BANDWIDTH_ESTIMATE_SOURCE_PROBE,
     )
-    val decision = when (result) {
-        is ApiResult.Success -> result.data
-        is ApiResult.Error -> return DesktopPlaybackResult.Failed(result.message.ifBlank { result.error })
-        is ApiResult.NetworkError -> return DesktopPlaybackResult.Failed("Couldn't reach the server to start playback.")
+    val started = startSession(appState, owner, initial, resolutionStart) { id, plan, reanchor ->
+        val title = watchDetail.title.ifBlank { route.titleHint ?: "Playback" }
+        val markers = MarkerTimeline.resolve(
+            version.markerSegments, version.intro ?: watchDetail.intro, version.credits ?: watchDetail.credits,
+            version.recap ?: watchDetail.recap, version.preview ?: watchDetail.preview,
+        )
+        DesktopPlaybackSession(
+            sessionId = id,
+            owner = owner,
+            seriesId = watchDetail.seriesId?.takeIf { it.isNotBlank() },
+            contentId = playableId,
+            episode = episode,
+            episodeChoices = episodeChoices,
+            audio = audio,
+            streamUrl = "",
+            headers = emptyMap(),
+            serverUrl = owner.serverUrl.trimEnd('/'),
+            title = if (episode != null) watchDetail.seriesTitle ?: route.titleHint ?: title else title,
+            episodeLabels = watchDetail.episodeLabels,
+            subtitle = episode?.let {
+                val label = EpisodeLabel.englishText(it.season, it.episode, watchDetail.episodeLabels, watchDetail.airDate)
+                "$label  ·  $title"
+            },
+            versions = watchDetail.versions,
+            markersByFile = mapOf(version.fileId to markers),
+            plan = plan,
+            request = request,
+            attemptedKeys = emptyList(),
+            canReanchor = reanchor,
+        )
     }
-    val title = watchDetail.title.ifBlank { route.titleHint ?: "Playback" }
-    val markers = MarkerTimeline.resolve(
-        version.markerSegments, version.intro ?: watchDetail.intro, version.credits ?: watchDetail.credits,
-        version.recap ?: watchDetail.recap, version.preview ?: watchDetail.preview,
-    )
-    val validation = decision.validateForMedia3()
-    val plan = when (validation) {
-        is PlaybackV3Validation.Playable -> validation.plan
-        is PlaybackV3Validation.ReplanRequired -> validation.plan
-        else -> {
-            decision.sessionId?.let { appState.stopPlayback(it, null) }
-            return validation.failure()
-        }
-    }
-    val session = DesktopPlaybackSession(
-        sessionId = requireNotNull(plan.sessionId ?: decision.sessionId),
-        owner = owner,
-        seriesId = watchDetail.seriesId?.takeIf { it.isNotBlank() },
-        contentId = playableId,
-        episode = episode,
-        episodeChoices = episodeChoices,
-        audio = audio,
-        streamUrl = "",
-        headers = emptyMap(),
-        serverUrl = owner.serverUrl.trimEnd('/'),
-        title = if (episode != null) watchDetail.seriesTitle ?: route.titleHint ?: title else title,
-        episodeLabels = watchDetail.episodeLabels,
-        subtitle = episode?.let {
-            val label = EpisodeLabel.englishText(it.season, it.episode, watchDetail.episodeLabels, watchDetail.airDate)
-            "$label  ·  $title"
-        },
-        versions = watchDetail.versions,
-        markersByFile = mapOf(version.fileId to markers),
-        plan = plan,
-        request = request,
-        attemptedKeys = emptyList(),
-        canReanchor = SEEK_REANCHOR_V3_FEATURE in decision.serverFeatures,
-    )
-    val started = session.resolvePlan(appState, validation, resolutionStart)
-    if (started !is DesktopPlaybackResult.Ready) {
-        appState.stopPlayback(session.sessionId, null)
-        return started
-    }
+    if (started !is DesktopPlaybackResult.Ready) return started
     if (audio != null || route.party != null || subtitleChoice != null) return started
 
     // The server inventory includes external tracks the decoder cannot see until mounted.
@@ -573,8 +553,62 @@ suspend fun startDesktopPlayback(
     if (subtitle == tracks.subtitle) return started
     appState.trace("auto-subtitle:index=${subtitle?.index}")
     val changed = current.replan(appState, resolutionStart, tracks = tracks.copy(subtitle = subtitle))
-    if (changed is DesktopPlaybackResult.Ended) appState.stopPlayback(session.sessionId, null)
+    if (changed is DesktopPlaybackResult.Ended) appState.stopPlayback(current.sessionId, null)
     return if (changed is DesktopPlaybackResult.Failed) started else changed
+}
+
+/** A mapped 404 from sequenced progress means Silo lost the session. A
+ * proxy's generic 404 must not interrupt a working decoder. */
+internal fun ApiResult<*>.missingPlaybackSession() = this is ApiResult.Error && code == 404 &&
+    (error == "playback_session_not_found" || error == "not_found" || detail == "Playback session not found")
+
+// Keep the playing version and tracks. A renewal must not apply resume
+// rewind or run automatic language selection a second time.
+internal suspend fun DesktopPlaybackSession.renewVideo(
+    app: SiloAppState,
+    video: VideoEngine,
+    position: Double,
+): DesktopPlaybackResult {
+    val tracks = withPlayingAudio(plan.selectedTracks, video)
+    val start = request.copy(
+        playbackAttemptId = UUID.randomUUID().toString(),
+        fileId = sourceFileId, allowAlternateVersions = false, startPosition = position,
+        audioTrackId = tracks.audio?.id, audioTrackIndex = tracks.audio?.index,
+        subtitleTrackId = tracks.subtitle?.id, subtitleTrackIndex = tracks.subtitle?.index,
+    )
+    return startSession(app, owner, start, position) { id, replacement, reanchor ->
+        copy(sessionId = id, plan = replacement, request = start, attemptedKeys = emptyList(),
+            planAttemptId = UUID.randomUUID().toString(), canReanchor = reanchor)
+    }
+}
+
+private suspend fun startSession(
+    app: SiloAppState,
+    owner: AuthScopeSnapshot,
+    request: PlaybackStartRequestV3,
+    position: Double,
+    sessionFor: (String, PlaybackPlanV3, Boolean) -> DesktopPlaybackSession,
+): DesktopPlaybackResult {
+    val result = app.playbackRepository.startPlaybackV3(request, expectedMetadataOwner = owner, allowsLocalRoute = true)
+    val decision = when (result) {
+        is ApiResult.Success -> result.data
+        is ApiResult.Error -> return result.serverEnd() ?: DesktopPlaybackResult.Failed(result.message.ifBlank { result.error })
+        is ApiResult.NetworkError -> return DesktopPlaybackResult.Failed("Couldn't reach the server to start playback.")
+    }
+    val validation = decision.validateForMedia3()
+    val plan = when (validation) {
+        is PlaybackV3Validation.Playable -> validation.plan
+        is PlaybackV3Validation.ReplanRequired -> validation.plan
+        else -> {
+            decision.sessionId?.let { app.stopPlayback(it, null) }
+            return validation.failure()
+        }
+    }
+    val session = sessionFor(requireNotNull(plan.sessionId ?: decision.sessionId), plan,
+        SEEK_REANCHOR_V3_FEATURE in decision.serverFeatures)
+    val started = session.resolvePlan(app, validation, position)
+    if (started !is DesktopPlaybackResult.Ready) app.stopPlayback(session.sessionId, null)
+    return started
 }
 
 private fun PlaybackV3Validation.failure() = DesktopPlaybackResult.Failed(
