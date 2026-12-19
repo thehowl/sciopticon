@@ -105,6 +105,10 @@ SCIOPTICON_RIG_BINARY="$tmp/opt/sciopticon/bin/sciopticon" rig/test-gamescope.sh
 # Optional: Steam focus protocol in Gamescope. Requires python3-xlib.
 SCIOPTICON_RIG_BINARY="$tmp/opt/sciopticon/bin/sciopticon" rig/test-gamescope.sh --overlay
 
+# Original HDR10 and HLG on an SDR output. Use the extracted tarball with
+# bundled mpv, ffmpeg with libx265 and the test_server_features.py image.
+SCIOPTICON_RIG_BINARY="$bundle/sciopticon-linux-x64/bin/sciopticon" rig/test-gamescope.sh --hdr
+
 # Optional: native mpv output on a separate composited display.
 # Requires mpv, xcompmgr and a hardware decoder accessible to this user.
 # Omit SCIOPTICON_RIG_REQUIRE_HW to also accept software decoding.
@@ -118,8 +122,8 @@ xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp' bash -ec '
 xvfb-run -a -s '-screen 0 1920x1080x24 -nolisten tcp' \
   sh -c 'RIG_DISPLAY="$DISPLAY" python3 rig/test_linux_tv.py'
 
-# Optional: switch between Deck and TV resolutions during playback on a
-# private Xvfb display. Requires xrandr and the test_server_features.py image.
+# Optional: play a 4K original and switch between Deck and TV resolutions
+# on a private Xvfb display. Requires xrandr and the test_server_features.py image.
 python3 rig/test_display_resize.py
 SCIOPTICON_VIDEO_BACKEND=mpv python3 rig/test_display_resize.py  # also needs xcompmgr
 ```

@@ -146,6 +146,7 @@ class SubtitleInPlaceSwitchTest {
             switch.copy(selectedTracks = switch.selectedTracks.copy(audio = PlaybackTrackIdentityV3("file:42:audio:1", 1))),
             switch.copy(transformations = listOf(PlaybackTransformationV3(CLIENT_DV7_TO_DV81, PlaybackTransformationExecutor.CLIENT))),
             switch.copy(decisionReason = DECISION_REASON_CLIENT_DV8_BASE_LAYER),
+            switch.copy(decisionReason = DECISION_REASON_CLIENT_MANAGED_DYNAMIC_RANGE),
             // The server fell back to a sidecar: the player must mount it.
             switch.copy(subtitle = switch.subtitle.copy(
                 embedded = null,

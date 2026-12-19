@@ -92,6 +92,9 @@ fun nativePlaybackAvailable(): Boolean = runCatching {
 class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : VideoEngine {
     private var controlsVisible = true
     override val name = "mpv"
+    // The bundled GPU renderer maps tagged PQ and HLG video to its SDR target.
+    // XImage output and arbitrary external executables have no such guarantee.
+    internal val canToneMap get() = directRendering && mpvExecutable == packageRoot?.resolve("resources/player/mpv")
     private val windowId = Native.getWindowID(window)
     private val dir = Files.createTempDirectory("silo-video-")
     private val endpoint = dir.resolve("ipc")

@@ -20,6 +20,7 @@ import org.siloserver.silo.model.playback.AutoSubtitleContext
 import org.siloserver.silo.model.playback.AutoSubtitleResolution
 import org.siloserver.silo.model.playback.AutoSubtitleSource
 import org.siloserver.silo.model.playback.ClientPlaybackContext
+import org.siloserver.silo.model.playback.CLIENT_MANAGED_DYNAMIC_RANGE_V1_CLAIM
 import org.siloserver.silo.model.playback.CLIENT_SELECTED_AUDIO_TRACK_V1_CLAIM
 import org.siloserver.silo.model.playback.PlaybackDelivery
 import org.siloserver.silo.model.playback.DELIVERY_CLASS_HLS
@@ -73,6 +74,7 @@ import org.siloserver.silo.network.isSameHttpOrigin
 import org.siloserver.silo.playback.ADMIN_ENDED_PLAYBACK_NOTICE
 import org.siloserver.silo.playback.AutoVideoQuality
 import org.siloserver.silo.playback.EpisodeSubtitleMode
+import org.siloserver.silo.playback.canToneMapToSdr
 import org.siloserver.silo.playback.captureEpisodeSourceIntent
 import org.siloserver.silo.playback.captureEpisodeSubtitleIntent
 import org.siloserver.silo.playback.episodeAudioIntent
@@ -215,16 +217,17 @@ private val desktopCodecs = ClientCodecCapabilities(
 )
 
 // Read the current pixel size when planning. A resize alone never replaces a playing stream.
-private fun SiloAppState.autoVideo(quality: String, cap: Int?, estimate: Int?): AutoVideoQuality? {
+private fun SiloAppState.autoVideo(quality: String, cap: Int?, estimate: Int?, toneMapHdr: Boolean): AutoVideoQuality? {
     if (quality != PLAYBACK_QUALITY_AUTO) return null
     val viewport = viewing.viewport
-    return AutoVideoQuality(viewport.width, viewport.height, desktopCodecs, cap, estimate)
+    return AutoVideoQuality(viewport.width, viewport.height, desktopCodecs, cap, estimate, toneMapHdr)
 }
 
 private fun desktopPlaybackContext(
     caps: ClientCodecCapabilities,
     selectAudio: Boolean,
     embeddedSubtitles: Boolean,
+    toneMapHdr: Boolean,
 ): ClientPlaybackContext {
     val subs = DeliverySubtitleCapabilities(
         embeddedText = true,
@@ -246,7 +249,10 @@ private fun desktopPlaybackContext(
             NativeEmbeddedSubtitleCapability("mp4", listOf("mov_text"), "container_track_id"),
         )) else subs,
         features = listOf("track_switching", "buffer_reporting"),
-        validatedClaims = if (selectAudio) listOf(CLIENT_SELECTED_AUDIO_TRACK_V1_CLAIM) else emptyList(),
+        validatedClaims = buildList {
+            if (selectAudio) add(CLIENT_SELECTED_AUDIO_TRACK_V1_CLAIM)
+            if (toneMapHdr) add(CLIENT_MANAGED_DYNAMIC_RANGE_V1_CLAIM)
+        },
         authHeaderRefresh = false,
     )
     val progressive = DeliveryCapability(
@@ -366,7 +372,7 @@ private fun FileVersion.episodeSubtitles() = buildPlaybackSubtitleChoices(subtit
 suspend fun startDesktopPlayback(
     appState: SiloAppState,
     route: AppRoute.Player,
-    embeddedSubtitles: Boolean,
+    video: VideoEngine,
 ): DesktopPlaybackResult {
     val profile = appState.activeProfile
         ?: return DesktopPlaybackResult.Failed("No active profile. Choose a profile and try again.")
@@ -407,7 +413,9 @@ suspend fun startDesktopPlayback(
     val estimate = appState.connectionTests.playbackStarting(owner).takeIf { audio == null && route.party == null }
     val quality = if (audio != null) QUALITY_ORIGINAL_V3 else settings.resolution
     val cap = settings.bitrate.takeIf { audio == null }
-    val auto = appState.autoVideo(quality, cap, estimate)
+    val native = video is MpvVideoEngine && audio == null && route.party == null
+    val toneMapHdr = native && video.canToneMap
+    val auto = appState.autoVideo(quality, cap, estimate, toneMapHdr)
     val selected = audio?.track?.fileId ?: route.fileId
     val version = if (selected == null) {
         selectPlaybackVersion(watchDetail.versions, preferredSource ?: preferred, quality, watchDetail.playbackVariants, auto)
@@ -463,7 +471,8 @@ suspend fun startDesktopPlayback(
     val context = desktopPlaybackContext(
         caps,
         selectAudio = audioIndex != null && version.container?.lowercase() in setOf("mkv", "matroska", "matroska,webm"),
-        embeddedSubtitles = embeddedSubtitles && audio == null && route.party == null,
+        embeddedSubtitles = native,
+        toneMapHdr = toneMapHdr && version.canToneMapToSdr(),
     )
     val request = PlaybackStartRequestV3(
         fileId = version.fileId,
@@ -577,7 +586,7 @@ internal suspend fun DesktopPlaybackSession.renewVideo(
     position: Double,
 ): DesktopPlaybackResult {
     val tracks = withPlayingAudio(plan.selectedTracks, video)
-    val auto = app.autoVideo(request.qualityPreference, request.bandwidthCapKbps, request.bandwidthEstimateKbps)
+    val auto = app.autoVideo(request.qualityPreference, request.bandwidthCapKbps, request.bandwidthEstimateKbps, managesRange)
     val start = request.copy(
         capabilities = request.capabilities.copy(maxResolution = decoderMaxHeight?.let { "${it}p" }
             ?: auto?.maxResolution(sourceVersion)),
@@ -641,6 +650,12 @@ private suspend fun DesktopPlaybackSession.resolvePlan(
         return replan(app, position, failure = validation.reason)
     }
     if (validation !is PlaybackV3Validation.Playable) return validation.failure()
+    // Silo may select another encode. The original-file claim covers every
+    // range, so check the actual file again before giving it to the player.
+    if (toneMapsOriginal && (sourceVersion?.canToneMapToSdr() != true ||
+            plan.source.dynamicRange !in setOf("hdr10", "hdr10_plus", "hlg"))) {
+        return withoutToneMapping(app, position)
+    }
     val owner = app.playbackRepository.controlOwner(sessionId)?.first
         ?: return DesktopPlaybackResult.Failed("The playback session is no longer active.")
     val url = absoluteUrl(plan.stream.url)
@@ -654,6 +669,28 @@ private suspend fun DesktopPlaybackSession.resolvePlan(
         add("X-Profile-Token", owner.profileToken)
     }
     return DesktopPlaybackResult.Ready(copy(streamUrl = url, headers = headers))
+}
+
+private val DesktopPlaybackSession.managesRange get() =
+    CLIENT_MANAGED_DYNAMIC_RANGE_V1_CLAIM in
+        request.clientPlaybackContext.deliveries[DELIVERY_CLASS_ORIGINAL_HTTP]?.validatedClaims.orEmpty()
+
+internal val DesktopPlaybackSession.toneMapsOriginal get() =
+    managesRange && delivery == PlaybackDelivery.ORIGINAL_HTTP && plan.source.dynamicRange != "sdr"
+
+// An EGL startup failure must not hand VLC an original that requires the
+// GPU renderer. Withdraw the claim for future quality and track changes too.
+internal suspend fun DesktopPlaybackSession.withoutToneMapping(
+    app: SiloAppState,
+    position: Double = timeline.sourceStartSeconds,
+): DesktopPlaybackResult {
+    if (!managesRange) return DesktopPlaybackResult.Ready(this)
+    val context = request.clientPlaybackContext
+    val original = context.deliveries.getValue(DELIVERY_CLASS_ORIGINAL_HTTP)
+    val sdr = original.copy(validatedClaims = original.validatedClaims - CLIENT_MANAGED_DYNAMIC_RANGE_V1_CLAIM)
+    val fallback = context.copy(deliveries = context.deliveries + (DELIVERY_CLASS_ORIGINAL_HTTP to sdr))
+    val next = copy(request = request.copy(clientPlaybackContext = fallback))
+    return if (toneMapsOriginal) next.replan(app, position, failure = "decoder_failed") else DesktopPlaybackResult.Ready(next)
 }
 
 internal val DesktopPlaybackSession.localAudioSelection: Boolean
@@ -760,7 +797,7 @@ suspend fun DesktopPlaybackSession.replan(
     }
     val file = if (operation == QUALITY_CHANGE_V3_OPERATION) versions.firstOrNull { it.fileId == request.fileId } else sourceVersion
     val caps = if (reanchor) request.capabilities else request.capabilities.copy(
-        maxResolution = decoderLimit?.let { "${it}p" } ?: app.autoVideo(quality, cap, estimate)?.maxResolution(file),
+        maxResolution = decoderLimit?.let { "${it}p" } ?: app.autoVideo(quality, cap, estimate, managesRange)?.maxResolution(file),
     )
     val change = PlaybackReplanRequestV3(
         clientFeatures = request.clientFeatures,

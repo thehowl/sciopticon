@@ -122,6 +122,10 @@ val SUBTITLE_SELECTION_FAILURE_CLASSIFICATIONS = setOf(
  */
 const val CLIENT_SELECTED_AUDIO_TRACK_V1_CLAIM = "client_selected_audio_track_v1"
 
+/** The original-file player maps the source range to the active output locally. */
+const val CLIENT_MANAGED_DYNAMIC_RANGE_V1_CLAIM = "client_managed_dynamic_range_v1"
+const val DECISION_REASON_CLIENT_MANAGED_DYNAMIC_RANGE = "client_managed_dynamic_range"
+
 /**
  * Delivery-scoped claim that the original-file player decodes a single-layer
  * Dolby Vision Profile 8 stream through an ordinary HEVC decoder and presents
@@ -1325,8 +1329,9 @@ fun PlaybackPlanV3.activeOriginalHttpClaims(): List<String> =
     activeOriginalHttpClaimsFor(delivery, decisionReason)
 
 private fun activeOriginalHttpClaimsFor(delivery: PlaybackDelivery, decisionReason: String?): List<String> =
-    if (delivery == PlaybackDelivery.ORIGINAL_HTTP && decisionReason == DECISION_REASON_CLIENT_DV8_BASE_LAYER) {
-        listOf(CLIENT_DV8_BASE_LAYER_FALLBACK_V1_CLAIM)
-    } else {
-        emptyList()
+    when {
+        delivery != PlaybackDelivery.ORIGINAL_HTTP -> emptyList()
+        decisionReason == DECISION_REASON_CLIENT_MANAGED_DYNAMIC_RANGE -> listOf(CLIENT_MANAGED_DYNAMIC_RANGE_V1_CLAIM)
+        decisionReason == DECISION_REASON_CLIENT_DV8_BASE_LAYER -> listOf(CLIENT_DV8_BASE_LAYER_FALLBACK_V1_CLAIM)
+        else -> emptyList()
     }

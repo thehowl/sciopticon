@@ -4,13 +4,29 @@ import org.siloserver.silo.model.catalog.FileVersion
 import org.siloserver.silo.model.playback.ClientCodecCapabilities
 import org.siloserver.silo.player.DolbyVisionDetection
 
+private fun FileVersion.isDolbyVision(): Boolean {
+    val track = videoTracks?.firstOrNull()
+    return track?.dolbyVisionConfigPresent == true || !track?.dolbyVision.isNullOrBlank() ||
+        DolbyVisionDetection.isDolbyVision(track?.dolbyVisionProfile, track?.hdrFormat, codecVideo) ||
+        DolbyVisionDetection.isDolbyVision(hdrFormat = track?.videoRangeType, videoCodec = track?.codec)
+}
+
+/** Require the source tags the GPU renderer uses. A Dolby Vision base layer
+ * can carry the same tags without being a usable standalone HDR image. */
+fun FileVersion.canToneMapToSdr(): Boolean {
+    val track = videoTracks?.firstOrNull() ?: return false
+    return track.colorTransfer?.lowercase() in setOf("smpte2084", "arib-std-b67") &&
+        track.colorPrimaries.equals("bt2020", ignoreCase = true) && !isDolbyVision()
+}
+
 /** Auto on an SDR player that can downscale locally. Silo still validates the route. */
 class AutoVideoQuality(
     private val width: Int,
     private val height: Int,
     private val caps: ClientCodecCapabilities,
-    capKbps: Int? = null,
+    private val capKbps: Int? = null,
     estimateKbps: Int? = null,
+    private val toneMapHdr: Boolean = false,
 ) {
     // Silo reserves a fifth of a measured link. A viewer's explicit cap has no reserve.
     private val budget = minOf(capKbps ?: Int.MAX_VALUE, estimateKbps?.let { (it * 4L / 5).toInt() } ?: Int.MAX_VALUE)
@@ -20,18 +36,22 @@ class AutoVideoQuality(
 
     private fun needsVideoConversion(file: FileVersion): Boolean {
         val track = file.videoTracks?.firstOrNull()
-        val codec = when (val name = (track?.codec ?: file.codecVideo)?.trim()?.lowercase()) {
+        val codec = when (val name = (track?.codec?.takeIf { it.isNotBlank() } ?: file.codecVideo)?.trim()?.lowercase()) {
             "h265", "h.265", "x265" -> "hevc"
             "h.264", "avc", "x264" -> "h264"
             else -> name
         }
         if (!codec.isNullOrEmpty() && codec !in caps.codecsVideo) return true
-        if (file.hdr || track?.hdr == true || !track?.dolbyVision.isNullOrBlank() ||
-            DolbyVisionDetection.isDolbyVision(track?.dolbyVisionProfile, track?.hdrFormat, codec) ||
-            track?.hdrFormat?.contains("hdr", ignoreCase = true) == true ||
-            track?.colorTransfer?.lowercase() in setOf("smpte2084", "arib-std-b67")) return true
+        val hdr = file.hdr || track?.hdr == true || file.isDolbyVision() ||
+            listOfNotNull(track?.videoRangeType, track?.hdrFormat).any {
+                it.contains("hdr", ignoreCase = true) || it.contains("hlg", ignoreCase = true)
+            } ||
+            track?.colorTransfer?.lowercase() in setOf("smpte2084", "arib-std-b67")
+        if (hdr && !(toneMapHdr && file.canToneMapToSdr())) return true
         // Match Silo's video bitrate, including older catalog entries stored in bps.
         val rate = track?.bitrate?.takeIf { it > 0 } ?: file.bitrate
+        // Silo cannot allow an unmeasured original under an explicit bitrate cap.
+        if (rate <= 0) return capKbps != null
         return (if (rate > 10_000_000) rate / 1000 else rate) > budget
     }
 
@@ -49,14 +69,19 @@ class AutoVideoQuality(
 
     internal fun choose(versions: List<FileVersion>): FileVersion? {
         if (width <= 0 || height <= 0) return null
-        val playable = versions.filterNot(::needsVideoConversion)
-        val original = playable.filter {
-            it.container?.lowercase() in caps.containers && (it.codecAudio == null || it.codecAudio.lowercase() in caps.codecsAudio)
+        // Older servers can include later parts of a split film in the flat list.
+        val playable = versions.filter { (it.presentationPartIndex ?: 1) <= 1 && !needsVideoConversion(it) }
+        val original = playable.filter { file ->
+            val tracks = file.audioTracks.orEmpty()
+            val chosen = file.effectiveAudioTrackIndex?.let { tracks.getOrNull(it) } ?: tracks.singleOrNull()
+            val audio = chosen?.codec?.takeIf { it.isNotBlank() } ?: file.codecAudio
+            file.container?.lowercase() in caps.containers && (audio.isNullOrBlank() || audio.lowercase() in caps.codecsAudio)
         }
         // The smallest source that fills the fitted picture, else the largest
         // available. Equal fits retain server order. A scope film may fill
         // the width long before it fills the height.
-        val fits = original.ifEmpty { playable }.mapNotNull { file ->
+        val candidates = original.ifEmpty { playable }
+        val fits = candidates.mapNotNull { file ->
             val track = file.videoTracks?.firstOrNull()
             val size = if (track?.width != null && track.width > 0 && track.height != null && track.height > 0) {
                 maxOf(track.width.toDouble() / width, track.height.toDouble() / height)
@@ -66,5 +91,6 @@ class AutoVideoQuality(
             if (size > 0) file to size else null
         }
         return (fits.filter { it.second >= 1 }.minByOrNull { it.second } ?: fits.maxByOrNull { it.second })?.first
+            ?: candidates.firstOrNull()
     }
 }

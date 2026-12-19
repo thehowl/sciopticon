@@ -1,5 +1,6 @@
 package org.siloserver.silo.playback
 
+import org.siloserver.silo.model.catalog.AudioTrack
 import org.siloserver.silo.model.catalog.FileVersion
 import org.siloserver.silo.model.catalog.VideoTrack
 import org.siloserver.silo.model.playback.ClientCodecCapabilities
@@ -40,6 +41,7 @@ class AutoVideoQualityTest {
         assertEquals(uhd, AutoVideoQuality(2560, 1080, caps).pick(listOf(scope, uhd)))
         val unknown = full.copy(resolution = null)
         assertEquals(hd, deck.pick(listOf(unknown, hd)))
+        assertEquals(unknown, deck.pick(listOf(uhd.copy(codecVideo = "unsupported"), unknown)))
         assertNull(deck.maxResolution(unknown))
     }
 
@@ -70,6 +72,31 @@ class AutoVideoQualityTest {
     }
 
     @Test
+    fun ranksOriginalsByTheAudioTrackSiloChose() {
+        val alternate = uhd.copy(container = "mkv", effectiveAudioTrackIndex = 1,
+            audioTracks = listOf(AudioTrack(codec = "aac"), AudioTrack(codec = "other")))
+        assertEquals(full, tv.pick(listOf(alternate, full)))
+        val playable = alternate.copy(codecAudio = "other",
+            audioTracks = listOf(AudioTrack(codec = "other"), AudioTrack(codec = "aac")))
+        assertEquals(playable, tv.pick(listOf(playable, full)))
+    }
+
+    @Test
+    fun localToneMappingRequiresAKnownTransferAndExcludesDolbyVision() {
+        val gpu = AutoVideoQuality(1280, 800, caps, toneMapHdr = true)
+        val track = VideoTrack(codec = "hevc", colorTransfer = "smpte2084", colorPrimaries = "bt2020")
+        fun source(video: VideoTrack) = uhd.copy(hdr = true, videoTracks = listOf(video))
+        assertEquals("2160p", gpu.maxResolution(source(track)))
+        assertEquals("2160p", gpu.maxResolution(source(track.copy(colorTransfer = "arib-std-b67"))))
+        assertEquals("800p", deck.maxResolution(source(track)))
+        assertEquals("800p", gpu.maxResolution(source(track.copy(dolbyVisionProfile = 8))))
+        assertEquals("800p", gpu.maxResolution(source(track.copy(dolbyVisionConfigPresent = true))))
+        assertEquals("800p", gpu.maxResolution(source(track.copy(videoRangeType = "DOVIWithHDR10"))))
+        assertEquals("800p", gpu.maxResolution(source(track.copy(colorTransfer = null))))
+        assertEquals("800p", gpu.maxResolution(source(track.copy(colorPrimaries = null))))
+    }
+
+    @Test
     fun prefersAnExistingEncodeInsideTheLinkBudgetAndHardCap() {
         assertEquals(full, AutoVideoQuality(3840, 2160, caps, estimateKbps = 7_500).pick())
         assertEquals(hd, AutoVideoQuality(3840, 2160, caps, estimateKbps = 7_499).pick())
@@ -78,6 +105,10 @@ class AutoVideoQualityTest {
         assertEquals("800p", limited.maxResolution(uhd))
         assertEquals("1080p", limited.maxResolution(full))
         assertEquals("2160p", limited.maxResolution(uhd.copy(videoTracks = listOf(VideoTrack(bitrate = 5_000)))))
+        assertEquals(full, limited.pick(listOf(uhd.copy(bitrate = 0), full)))
+        assertEquals("800p", limited.maxResolution(uhd.copy(bitrate = 0)))
+        assertEquals("2160p", AutoVideoQuality(1280, 800, caps, capKbps = 20_000)
+            .maxResolution(uhd.copy(bitrate = 20_000_000)))
         assertEquals("2160p", deck.maxResolution(uhd.copy(bitrate = 0)))
     }
 
@@ -87,5 +118,6 @@ class AutoVideoQualityTest {
         assertEquals(uhd, selectPlaybackVersion(files, uhd.fileId, "auto", auto = deck))
         assertEquals(hd, selectPlaybackVersion(files, -1, "auto", auto = deck))
         assertEquals(uhd, deck.pick(listOf(uhd, hd.copy(editionKey = "different-cut"))))
+        assertEquals(uhd, deck.pick(listOf(uhd, hd.copy(presentationPartIndex = 2))))
     }
 }

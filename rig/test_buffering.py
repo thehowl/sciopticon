@@ -69,15 +69,19 @@ class SlowLink(http.server.BaseHTTPRequestHandler):
     do_GET = do_POST = do_HEAD = do_PATCH = do_PUT = do_DELETE = dispatch
 
 
-def exercise(root, link):
+def setup_movie(base):
     password = secrets.token_hex(8)
-    base = link.origin
     owner = api(base, "auth/setup", dict(username="owner", email="owner@example.test", password=password))
     headers = {"Authorization": "Bearer " + owner["access_token"]}
     api(base, "profiles", dict(name="Test"), headers)
     headers["X-Profile-Id"] = api(base, "profiles", headers=headers)["items"][0]["id"]
     api(base, "libraries", dict(name="Movies", type="movies", paths=["/mnt/media/movies"]), headers)
     eventually(lambda: len(api(base, "catalog", headers=headers)["items"]) == 1)
+    return password
+
+
+def exercise(root, link):
+    password = setup_movie(link.origin)
     connect("http://127.0.0.1:%s" % link.server_port, root / "app")
     fill("owner", password)
     actions("Select")

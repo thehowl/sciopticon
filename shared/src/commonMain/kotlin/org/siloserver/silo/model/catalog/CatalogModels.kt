@@ -505,7 +505,9 @@ data class VideoTrack(
     @SerialName("color_transfer") val colorTransfer: String? = null,
     @SerialName("color_range") val colorRange: String? = null,
     val title: String? = null,
-    val language: String? = null
+    val language: String? = null,
+    @SerialName("video_range_type") val videoRangeType: String? = null,
+    @SerialName("dv_config_present") val dolbyVisionConfigPresent: Boolean = false,
 )
 
 @Serializable

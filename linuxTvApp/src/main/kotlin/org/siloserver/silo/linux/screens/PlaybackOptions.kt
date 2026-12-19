@@ -41,6 +41,7 @@ import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
 import org.siloserver.silo.linux.playback.MpvVideoEngine
 import org.siloserver.silo.linux.playback.atBrightness
+import org.siloserver.silo.linux.playback.toneMapsOriginal
 import org.siloserver.silo.linux.playback.VideoEngine
 import org.siloserver.silo.linux.playback.VideoSizing
 import org.siloserver.silo.linux.playback.VideoChoices
@@ -287,6 +288,7 @@ internal fun PlaybackOptions(
             val range = source.dynamicRange.rangeLabel() ?: "HDR".takeIf { file?.hdr == true }
             row("Source range", range)
             row("Planned range", plan.effectiveRecipe.dynamicRange.rangeLabel()?.takeUnless { it == range })
+            if (session.toneMapsOriginal) row("Player output", "SDR · mpv tone mapping")
             val rate = when {
                 source.bitrateKbps > 0 -> source.bitrateKbps * 1000.0
                 file != null && file.duration > 0 && file.fileSize > 0 -> file.fileSize * 8.0 / file.duration

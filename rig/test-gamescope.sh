@@ -15,7 +15,8 @@ suite=test_linux_tv.py
 case "${1:-}" in
   "") ;;
   --overlay) options+=(--steam); suite=test_gamescope_overlay.py ;;
-  *) echo "usage: $0 [--overlay]" >&2; exit 2 ;;
+  --hdr) suite=test_hdr_playback.py ;;
+  *) echo "usage: $0 [--overlay|--hdr]" >&2; exit 2 ;;
 esac
 gamescope "${options[@]}" --backend headless -W 1280 -H 800 -w 1280 -h 800 -r 60 -- \
   bash -ec 'export RIG_DISPLAY="${DISPLAY:?}" RIG_GAMESCOPE=1

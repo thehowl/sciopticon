@@ -102,6 +102,8 @@ import org.siloserver.silo.linux.playback.missingPlaybackSession
 import org.siloserver.silo.linux.playback.renewVideo
 import org.siloserver.silo.linux.playback.serverEnd
 import org.siloserver.silo.linux.playback.startDesktopPlayback
+import org.siloserver.silo.linux.playback.toneMapsOriginal
+import org.siloserver.silo.linux.playback.withoutToneMapping
 import org.siloserver.silo.linux.playback.withPlayingAudio
 import org.siloserver.silo.linux.playback.withServerEvent
 import org.siloserver.silo.linux.ui.BackdropCard
@@ -699,8 +701,11 @@ private fun PlayerAttempt(
             return@LaunchedEffect
         }
         appState.awaitPlaybackStop()
-        val result = replacement?.let { DesktopPlaybackResult.Ready(it) }
-            ?: startDesktopPlayback(appState, route, embeddedSubtitles = video is MpvVideoEngine)
+        val result = when {
+            replacement == null -> startDesktopPlayback(appState, route, video)
+            video is MpvVideoEngine -> DesktopPlaybackResult.Ready(replacement)
+            else -> replacement.withoutToneMapping(appState)
+        }
         val session = when (result) {
             is DesktopPlaybackResult.Ended -> return@LaunchedEffect serverEnded(result)
             is DesktopPlaybackResult.Failed -> return@LaunchedEffect fail(result.message)
@@ -799,6 +804,7 @@ private fun PlayerAttempt(
                     val mounted = activeSession ?: return@LaunchedEffect
                     val subtitle = mounted.plan.subtitle
                     appState.trace("video-engine:${video.name}:decoder=${video.decoder()}")
+                    if (session.toneMapsOriginal) appState.trace("tone-map:mpv:${session.plan.source.dynamicRange}")
                     loading = false
                     if (session.audio == null) {
                         appState.lastVideoDecoder = listOf(video.name, video.decoder()).distinct().joinToString(" · ")
