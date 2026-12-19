@@ -54,7 +54,7 @@ Sciopticon on `main` and [Silo for Android](https://github.com/Silo-Server/silo-
 | Edit metadata and artwork | No | With permission | No |
 | Link another sign-in provider | No | Yes | No |
 
-**Auto quality** (after 0.3.7) prefers an original that fits your screen and connection. It can downscale a larger file locally and keeps the current stream playing when you dock or undock. Set resolution and bitrate limits or choose how to handle buffering and dropped frames in **Playback and spoilers**.
+**Auto quality** prefers an original that fits your screen and connection. It can downscale a larger file locally and keeps the current stream playing when you dock or undock. Set resolution and bitrate limits or choose how to handle buffering and dropped frames in **Playback and spoilers**.
 
 ## Controller
 

@@ -614,6 +614,19 @@ Text goes directly to the focused test window. The main suite connects to
 a local Silo on `127.0.0.1:8091`. Tests that change server settings, media
 or accounts start a disposable Silo instead.
 
+### Packaged checks for 0.3.8
+
+The playback build passed 2,703 shared tests, seven installer checks and
+252 checks across 47 headless runs. On a 1280×800 Gamescope display,
+bundled mpv played a 4K HDR10 original at 22.7 Mbps for 23 seconds with
+SDR tone mapping, no dropped frames and no stalls.
+
+After a simulated undock, sustained frame loss switched playback from
+4K to a 1080p original. With a 720p original available, Auto selected it
+instead. Undo restored 4K in the same session with the selected audio,
+subtitles and bitrate limit. Both mpv and VLC kept the player running
+through display changes. Physical HDMI hotplug still needs a Deck check.
+
 ### Packaged checks for 0.3.7
 
 The native package passed 2,688 shared tests and seven installer checks.
