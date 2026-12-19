@@ -46,7 +46,13 @@ def check_display(name, label, video=False):
     frame = rig.shot("resize-" + label)
     if video:
         # On the TV this colour bar is beyond the original Deck window.
-        assert rig.is_video_color(rig.pixel(frame, int(width * .78), height // 2)), label
+        # The decoder can report PLAYING before the loading overlay clears.
+        # Wait only for startup; every subsequent resize must show video immediately.
+        while not rig.is_video_color(rig.pixel(frame, int(width * .78), height // 2)):
+            if label != "start" or time.monotonic() >= deadline:
+                raise AssertionError(f"No video at {label} ({name})")
+            wait_screen(.1)
+            frame = rig.shot("resize-" + label)
     print(f"PASS {label}: {name} covers the display with " + " and ".join(windows))
     return frame
 
@@ -76,6 +82,7 @@ def exercise():
     wait_log("detail-actions:")
     mark = len(read_log())
     actions("Select")
+    wait_log("player-started:", after=mark)
     wait_log("video-state:PLAYING", after=mark)
     # Opening the mpv controls used to put the entire display back into the launch mode.
     check_display("1920x1080", "start", video=True)
