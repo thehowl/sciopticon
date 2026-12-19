@@ -149,8 +149,8 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
             settings.save(key, null)
             picker = null
         }) else emptyList()
-        TvOptionList("Lower quality when buffering", choices, { picker = null },
-            "Choose how Auto responds to repeated buffering. You’ll always be asked before a manual quality is lowered.",
+        TvOptionList("Lower quality if video stutters", choices, { picker = null },
+            "Choose how Auto handles repeated buffering or dropped frames. You’ll always be asked before a manual quality is lowered.",
             focus = remember { mutableIntStateOf(settings.bufferingMode.ordinal) })
         return
     }
@@ -184,7 +184,7 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
             }
         }
         TvOptionList(if (ceiling) "Maximum resolution" else "Maximum bitrate", options, { picker = null },
-            if (ceiling) "Auto lets Silo choose a version for your screen and connection."
+            if (ceiling) "Auto prefers an original that fits your screen and connection. Larger videos can scale down on this device."
             else "Choose a bitrate limit for new videos on this device, or follow the profile’s setting.",
             focus = remember(key) { mutableIntStateOf(choices.indexOfFirst { it.second == current }.coerceAtLeast(0)) })
         return
@@ -299,7 +299,7 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         })
 
         headings[size] = "Advanced video"
-        choice(Keys.BufferingQualityMode, "Lower quality when buffering", settings.bufferingMode.label())
+        choice(Keys.BufferingQualityMode, "Lower quality if video stutters", settings.bufferingMode.label())
         if (settings.supports(Keys.VideoGravity)) add(TvOption("Default video sizing    ·    ${settings.videoSizing.name}") {
             picker = Keys.VideoGravity
         })

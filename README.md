@@ -19,7 +19,7 @@ Watch the 28-second demo (silent, 60 fps): [WebM](https://drop.howl.moe/87672343
 
 ## Feature comparison
 
-Sciopticon 0.3.7 and [Silo for Android](https://github.com/Silo-Server/silo-android/tree/ee5370fbe436bac748aa22a1513ad194ed6f81ee) as of 19 December 2026. Availability depends on your server, profile permissions, media and hardware.
+Sciopticon on `main` and [Silo for Android](https://github.com/Silo-Server/silo-android/tree/ee5370fbe436bac748aa22a1513ad194ed6f81ee) as of 19 December 2026. Availability depends on your server, profile permissions, media and hardware.
 
 **All three apps support:**
 
@@ -36,7 +36,7 @@ Sciopticon 0.3.7 and [Silo for Android](https://github.com/Silo-Server/silo-andr
 | Picture-in-picture | No | Outside Watch Party | No |
 | Phone remote | Start and control playback | Control a TV or paired Roku | Control solo video already playing, with approval |
 | Send to Chromecast | No | Yes | No |
-| 4K, HDR and Dolby Vision | On supported devices | On supported devices | Requests up to 1080p SDR by default |
+| 4K, HDR and Dolby Vision | On supported devices | On supported devices | 4K direct play; bundled mpv can map HDR10 and HLG to SDR on the GPU. No Dolby Vision output. |
 | Match display refresh rate to video | Optional | Automatic when supported | No |
 | Audio passthrough | Yes, including HD audio | On supported devices | No |
 | Choose a file version | Before or during playback | Before or during playback | Before playback |
@@ -53,6 +53,8 @@ Sciopticon 0.3.7 and [Silo for Android](https://github.com/Silo-Server/silo-andr
 | Rate a title yourself | No | No | One to five stars |
 | Edit metadata and artwork | No | With permission | No |
 | Link another sign-in provider | No | Yes | No |
+
+**Auto quality** (after 0.3.7) prefers an original that fits your screen and connection. It can downscale a larger file locally and keeps the current stream playing when you dock or undock. Set resolution and bitrate limits or choose how to handle buffering and dropped frames in **Playback and spoilers**.
 
 ## Controller
 

@@ -393,6 +393,12 @@ Added desktop platform actuals/sources:
     messages and playback state. No signed media URL is passed on the command
     line. If mpv cannot show the first frame, the app tries VLC on the same
     session.
+  - For solo playback, bundled mpv with GPU output can map BT.2020 sources
+    tagged PQ or HLG to SDR. The original-file claim applies only to
+    eligible sources. Sciopticon checks Silo's chosen file again before
+    playback and asks for a new plan if it cannot map the range. Dolby
+    Vision, VLC and XImage output rely on Silo for conversion. A fallback
+    to VLC withdraws the claim. Native HDR output is unsupported.
   - Windowed playback, non-composited displays and `SCIOPTICON_VIDEO_BACKEND=vlc`
     use **libvlc via VLCJ**. VLC copies RV32 frames into a reusable byte
     array. Only the UI thread updates the Skia bitmap. Fit and Zoom use
@@ -449,8 +455,8 @@ Added desktop platform actuals/sources:
     Audio, Subtitles and Playback above the timeline. **Media info** shows
     decoder statistics, subtitle delivery and the source Silo actually
     selected. Catalog sizes and audio tracks appear only when that file
-    matches the playback plan. Source and planned dynamic range describe
-    the file and playback plan. The display’s HDR output can differ.
+    matches the playback plan. When mpv maps HDR to SDR, **Player output**
+    distinguishes that from the source range.
     Chapters, skip markers, audio options and seek previews follow the
     playing file when Silo switches versions. If that file isn't listed,
     the player leaves out the original's chapters and markers. Browsing
@@ -501,13 +507,31 @@ Added desktop platform actuals/sources:
     uses the shared episode watch-state and artwork provenance rules.
   - Autoplay stops for confirmation after the configured number of
     consecutive automatic starts. The limit defaults to three, per viewer.
-  - Video starts use the shared file selector and this device’s effective
-    resolution and bitrate limits. In Playback and spoilers, **No limit**
+  - Auto uses the current window size in pixels. For a fresh start in the
+    recommended edition, it prefers an original that fits the link and
+    fills the picture without upscaling. For example, 1280×720 fills the
+    width of a 1280×800 Deck. With only larger originals, the player
+    downscales locally. A version pick, the last file and Watch Party
+    keep their existing priority. Resizing leaves the decoder running.
+    New starts and quality changes read the new size.
+  - Silo applies `max_resolution` to original files and remuxes too.
+    Auto allows the larger of the display and compatible source heights.
+    It omits the ceiling for an unknown source size and uses the display
+    height when it can predict a conversion. Silo checks the actual route,
+    tracks, server policy and connection budget.
+  - In Playback and spoilers, **No limit**
     removes the bitrate cap on this device. **Use profile setting** follows
     the profile’s current limit and future changes. Both quality menus open
     on the saved choice. A manual quality pick carries the selected
     stream’s bitrate through track changes and retries. Auto restores the cap.
     `BufferingQualityController` handles sustained stalls, prompts and undo.
+    At normal speed, Auto also checks for dropped frames on original and
+    remuxed video up to 60 fps. After five seconds of playback, two
+    consecutive five-second intervals losing at least 20% of frames can
+    trigger one reduction to a lower resolution offered by Silo. This
+    follows the same **Ask first**, **Automatically** or **Never** setting.
+    A decoder reduction and its undo leave the server’s learned connection
+    limit alone.
     The local relay measures upstream media reads separately from decoder
     backpressure. Subtitle traffic and network outages don't teach the
     server a slower bitrate. On servers with `connection_recovery_v1`,
@@ -683,6 +707,11 @@ of a manual pause.
   profile overrides, recommendation changes and media filters.
   The large-poster layout was checked at 1280×720 and
   1280×800.
+- The display test plays a 4K original through mode changes at 1280×800,
+  1280×720 and 1920×1080. It checks the rendered picture, controller
+  focus, pause and position, and counts decoder starts.
+- The Gamescope HDR test checks direct delivery of HDR10 and HLG originals
+  and samples the tone-mapped video on an SDR output.
 - The buffering suite throttles playback and checks a lower HLS plan
   and restoration of the original stream. Connection tests verify the
   parallel Direct Play reads, recovery at the first unread byte, stopping
@@ -727,8 +756,8 @@ No external transcription or translation service was used.
   automatic keyboard opening and suspend/resume still require SteamOS hardware.
   Under Steam, Sciopticon requests `steam://open/keyboard` with xdg-open once
   per edit. The editor shows Steam’s keyboard shortcut as a fallback.
-- **Playback:** the default declared ceiling is 1080p SDR. Driver and codec
-  support vary, particularly for high-bitrate video. VLC copies frames to
+- **Playback:** output is SDR. Driver and codec support vary, particularly
+  for high-bitrate video. VLC copies frames to
   the UI, which costs CPU at high resolutions. Automatic bandwidth tests
   stay off when NetworkManager cannot establish the route's metering status.
 - **Platform scope:** the UI is in English. The app runs through Xwayland
