@@ -146,8 +146,11 @@ Added desktop platform actuals/sources:
     Settings, Sign out and Exit Sciopticon are always available. Requests
     and Watch Party appear when available.
   - Home rows from `HomeViewModel`, with poster rows and 16:9 backdrop/progress
-    rows, a preview of the focused item and per-card actions. Audiobooks in
-    progress get a separate Continue Listening row. For mixed rows, Explore all
+    rows, a preview of the focused item and per-card actions. Home refreshes
+    watch status when you return to its tab or switch back to Sciopticon.
+    Home and library grids wait up to two seconds for the final playback
+    position before reading progress. Audiobooks in progress get a
+    separate Continue Listening row. For mixed rows, Explore all
     uses the original server section and keeps video and books separate.
     Home and title pages show personal collections and server collections
     from the profile’s visible video and audio libraries. A library page keeps

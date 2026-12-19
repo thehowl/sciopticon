@@ -121,6 +121,18 @@ def exercise(root, base, password, headers, movie, series):
     wait_screen(.6)
     saved = detail()["user_data"]["position_seconds"]
     assert 40 <= saved <= 48, saved
+    # The fixture starts with a movie row and a series row. A library
+    # playback adds Continue Watching before both, without a relaunch.
+    mark = len(read_log())
+    drive.tap("LB", .5)
+    wait_log("home-loaded:rows=3:items=3", after=mark)
+    actions("Up")
+    wait_screen(.5)
+    rig.shot("home-resume")
+    print("PASS Continue Watching appears when returning from the movie library")
+    mark = len(read_log())
+    drive.tap("RB", .5)
+    wait_log("library-loaded:Movies:", after=mark)
     drive.tap("RB", .6)
     wait_log("library-loaded:Shows:")
     mark = len(read_log())

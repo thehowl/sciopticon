@@ -607,10 +607,7 @@ class SiloAppState(
         if (backStack.isNotEmpty()) {
             route = backStack.removeAt(backStack.lastIndex)
             trace("back:" + route::class.simpleName)
-            if (route is AppRoute.Shell) {
-                registerHomeViewIfNeeded()
-                if (selectedTab == ShellTab.Home) homeViewModel?.refresh()
-            }
+            if (route is AppRoute.Shell) registerHomeViewIfNeeded()
             return true
         }
         return false

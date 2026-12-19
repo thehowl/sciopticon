@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -592,9 +593,18 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
         return
     }
     val state by viewModel.uiState.collectAsState()
-    DisposableEffect(viewModel) {
-        viewModel.onShown()
-        onDispose { viewModel.onHidden() }
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(viewModel, focused) {
+        if (!focused) return@LaunchedEffect
+        // A tab switch can bring Home back without popping a route. Let the
+        // final progress update reach Silo before refreshing the visible rows.
+        appState.awaitPlaybackStop()
+        viewModel.onShown(refreshOnResume = true)
+        try {
+            awaitCancellation()
+        } finally {
+            viewModel.onHidden()
+        }
     }
     val sections = remember(state.sections, appState.libraries) {
         state.sections.map { section ->
@@ -1183,6 +1193,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
         // Start on a row boundary with room to move up immediately.
         val position = if (jump != null) appState.browseFocus[tab] ?: 0 else 0
         first = if (position < 60) 0 else (position / columns - 3) * columns
+        appState.awaitPlaybackStop()
         var result = load(first.takeIf { it > 0 })
         if (first > 0 && result is ApiResult.Success && result.data.items.isEmpty()) {
             // The library may have shrunk since the server built its index.
