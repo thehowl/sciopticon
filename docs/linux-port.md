@@ -483,8 +483,11 @@ Added desktop platform actuals/sources:
     backpressure. Subtitle traffic and network outages don't teach the
     server a slower bitrate.
   - Audio and subtitle preferences use the effective settings for the
-    selected profile and device. The shared automatic subtitle resolver
-    considers the server's full inventory, including external subtitles.
+    selected profile and device. Language and subtitle mode lists open on
+    the current choice. **No preference** clears the subtitle language on
+    this device; **Use profile setting** restores inheritance. Subtitle mode
+    still controls when captions appear. The shared automatic subtitle
+    resolver considers the server's full inventory, including external subtitles.
     For selected Matroska audio on Original HTTP, both players start
     paused, match the source ordinal against the complete decoder inventory
     and confirm the selected ID. A mismatch requests a recovery plan with

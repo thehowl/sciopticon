@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.ViewingSettings
@@ -83,23 +84,38 @@ internal fun LanguageOptions(app: SiloAppState, onBack: () -> Unit) {
     val titles = mapOf(Keys.AudioLanguage to "Audio language", subtitleLanguage to "Subtitle language",
         subtitleMode to "Subtitles", descriptions to "Description language")
     if (key != null) {
-        val choices = buildList {
-            fun choose(label: String, value: JsonPrimitive?) {
-                add(TvOption(label) { settings.save(key, value); picker = null })
+        val value = settings.value(key)?.takeIf { it.isNotBlank() }
+        val current = when {
+            key == subtitleMode -> value?.takeIf { it in modes } ?: "auto"
+            key == subtitleLanguage -> value.orEmpty()
+            key == Keys.AudioLanguage && (value == null || Languages.isOriginalLanguage(value)) -> Languages.ORIGINAL
+            else -> value
+        }
+        val choices = buildList<String?> {
+            if (key == descriptions || settings.overridden(key)) add(null)
+            if (key == subtitleLanguage) add(Languages.UNSET)
+            if (key == subtitleMode) addAll(modes.keys) else addAll(settings.tags(key, current))
+        }
+        val options = choices.map { id ->
+            val label = when {
+                id == null -> if (key == descriptions) "Use library language" else "Use profile setting"
+                key == subtitleMode -> modes.getValue(id)
+                else -> language(id)
             }
-            if (key == descriptions) choose("Use library language", null)
-            else if (settings.overridden(key)) choose("Use profile setting", null)
-            if (key == subtitleMode) modes.forEach { (id, name) -> choose(name, JsonPrimitive(id)) }
-            else {
-                settings.tags(key, settings.value(key)).forEach {
-                    val current = if (it == settings.value(key)) "    ·    Selected" else ""
-                    choose(language(it) + current, JsonPrimitive(it))
-                }
+            TvOption(label + if (id == current) "    ·    Selected" else "") {
+                // JSON null removes a language preference on this device. Deleting the override follows the profile.
+                settings.save(key, when (id) {
+                    null -> null
+                    Languages.UNSET -> JsonNull
+                    else -> JsonPrimitive(id)
+                })
+                picker = null
             }
         }
-        TvOptionList(titles.getValue(key), choices, { picker = null },
+        TvOptionList(titles.getValue(key), options, { picker = null },
             if (key == descriptions) "Changes catalog descriptions for this profile on every device."
-            else "{Select} Set for this device     {Back} Cancel")
+            else "{Select} Set for this device     {Back} Cancel",
+            focus = remember(key) { mutableIntStateOf(choices.indexOf(current).coerceAtLeast(0)) })
         return
     }
     val options = buildList {

@@ -13,6 +13,10 @@ from test_titles import alternate_audio, media, setup
 
 
 def exercise(root, base, password, headers):
+    # The profile prefers a language absent from this film. Let this device
+    # use the available English track when subtitles are always on.
+    language = "playback.subtitle_language"
+    api(base, f"settings/values/{language}?scope=profile", dict(value="ar"), headers, method="PUT")
     connect(base, root / "app")
     fill("owner", password)
     actions("Select")
@@ -33,6 +37,17 @@ def exercise(root, base, password, headers):
         mark = len(read_log())
         actions(sequence)
         wait_log("viewing-settings:", 5, after=mark)
+
+    actions("Down Select")
+    rig.shot("profile-language")
+    change("Up Select")  # Arabic → No preference
+    actions("Select")
+    rig.shot("device-language")
+    actions("Back Up")
+    other = api(base, f"settings/values/effective?keys={language}",
+                headers={**headers, "X-Silo-Device-Id": "other-display"})["items"][0]
+    assert other["scope"] == "profile" and other["value"] == "ar"
+    print("PASS clearing the subtitle language on this device preserves the profile language")
 
     # Sharing is opt-in. A second device lets us observe the profile's values.
     def profile_style():
@@ -91,7 +106,7 @@ def exercise(root, base, password, headers):
     wait_log("library-loaded:Movies:")
     drive.tap("X", .5)
     log = wait_log("player-started:", 20)
-    assert ":subtitles=1:" in log
+    assert ":subtitles=1:" in log and ":subtitle=0" in log
     wait_log("video-state:PLAYING")
     wait_log("hud-hidden", 10)
     wait_screen(.55)
