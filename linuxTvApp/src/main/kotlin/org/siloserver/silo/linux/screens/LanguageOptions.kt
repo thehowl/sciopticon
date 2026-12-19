@@ -289,6 +289,22 @@ internal fun SubtitleOptions(
     onBack: () -> Unit,
 ) {
     val focus = remember { mutableIntStateOf(0) }
+    var confirmingReset by remember { mutableStateOf(false) }
+    if (confirmingReset) {
+        val cancel = { confirmingReset = false }
+        val scope = if (settings.profileSubtitles) "for this profile across devices" else "on this device"
+        val fields = if (settings.supports(Keys.SubtitleBrightness)) "style and SDR brightness" else "style"
+        TvOptionList("Reset subtitle style?", listOf(
+            TvOption("Cancel", cancel),
+            TvOption("Reset style") {
+                settings.resetSubtitleStyle()
+                positionOverride?.value = null
+                focus.intValue = 0
+                confirmingReset = false
+            },
+        ), cancel, "Restore the default $fields $scope. Subtitle language and timing stay the same.")
+        return
+    }
     var picker by remember { mutableStateOf<SubtitlePicker?>(null) }
     val page = picker
     if (page != null) {
@@ -367,6 +383,9 @@ internal fun SubtitleOptions(
             positionOverride?.value = null
             settings.save(Keys.SubtitleAppearance, null)
         })
+        if (settings.canResetSubtitleStyle || positionOverride?.value != null) {
+            add(TvOption("Reset subtitle style…") { confirmingReset = true })
+        }
         add(TvOption("Back", onBack))
     }
     TvOptionList("Subtitle appearance", options, onBack,

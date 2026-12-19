@@ -501,7 +501,10 @@ Added desktop platform actuals/sources:
     profile changes. Switching to the profile clears local overrides for
     appearance, brightness and timing (timing from settings revision 19).
     Switching back seeds the effective style and all advertised brightness
-    ranges. Phone adjustments stay temporary in either mode. A subtitle
+    ranges. **Reset subtitle style** restores the dark caption style
+    and SDR brightness for the selected scope after confirmation. It
+    leaves language, timing, HDR and Dolby Vision brightness unchanged.
+    Phone adjustments stay temporary in either mode. A subtitle
     picker previews the focused value and opens at the current choice,
     including custom colors and percentages from another client.
     Both players apply text styles and SDR brightness. The bundled mpv

@@ -50,11 +50,16 @@ def exercise(root, base, password, headers):
     print("PASS clearing the subtitle language on this device preserves the profile language")
 
     # Sharing is opt-in. A second device lets us observe the profile's values.
-    def profile_style():
-        values = api(base, "settings/values/effective?keys=playback.subtitle_appearance",
+    def profile_value(key):
+        values = api(base, f"settings/values/effective?keys=playback.{key}",
                      headers={**headers, "X-Silo-Device-Id": "other-display"})
         return values["items"][0]
 
+    def profile_style():
+        return profile_value("subtitle_appearance")
+
+    brightness = dict(sdr=40, hdr=70, dolbyVision=60)
+    api(base, "settings/values/playback.subtitle_brightness?scope=profile", dict(value=brightness), headers, method="PUT")
     # Other clients allow percentages between our five-point steps.
     style = profile_style()["value"]
     if "textOpacity" in style:
@@ -78,6 +83,17 @@ def exercise(root, base, password, headers):
     change("Select Up Select")
     shared = profile_style()
     assert shared["scope"] == "profile" and shared["value"]["fontSize"] == "medium"
+    # Reset follows the chosen scope. SDR is the only brightness range the Linux player uses.
+    actions("Down " * 16 + "Up Select")
+    rig.shot("reset-style")
+    actions("Select")
+    assert profile_style()["value"] == shared["value"]
+    assert profile_value("subtitle_brightness")["value"] == brightness
+    change("Select Down Select")
+    assert profile_style()["value"] == style
+    assert profile_value("subtitle_brightness")["value"] == dict(brightness, sdr=100)
+    print("PASS reset defaults to Cancel and restores the profile style and SDR brightness without changing HDR")
+    change("Select Up Select")
     mark = len(read_log())
     change("Back Down Down Down Select Down Select")
     wait_log("subtitle-scope:profile=false:confirmed=true", after=mark)

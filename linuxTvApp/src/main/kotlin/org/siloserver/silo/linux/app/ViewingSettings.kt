@@ -119,13 +119,16 @@ internal class ViewingSettings(
     fun suggestions(key: String) = values[key]?.suggestedValues.orEmpty()
     val supportsOpacity get() = (values[Keys.SubtitleAppearance]?.value as? JsonObject)
         ?.containsKey(SubtitleAppearance.TEXT_OPACITY_FIELD) == true
+    private fun SubtitleAppearance.withDarkBackground() =
+        copy(backgroundStyle = SubtitleBackgroundStylePreset.Box, backgroundColor = "#000000", backgroundOpacity = 75)
+
     val appearance: SubtitleAppearance get() {
         val setting = values[Keys.SubtitleAppearance]
         val style = SubtitleAppearance.decode(setting?.value?.toString())
         // Give plain text a dark backing on the Deck. Leave saved styles and server policy intact.
         return if (setting == null || setting.source == EffectiveSettingValue.SOURCE_DEFAULT &&
             setting.scope == null && !setting.constrained) {
-            style.copy(backgroundStyle = SubtitleBackgroundStylePreset.Box, backgroundColor = "#000000", backgroundOpacity = 75)
+            style.withDarkBackground()
         } else style
     }
     val brightness get() = SubtitleBrightness.decode(values[Keys.SubtitleBrightness]?.value?.toString())
@@ -329,7 +332,22 @@ internal class ViewingSettings(
     }
 
     // Both Linux video paths render to SDR. Keep the profile's other ranges intact.
-    fun saveBrightness(sdr: Int) = save(Keys.SubtitleBrightness, Json.parseToJsonElement(brightness.copy(sdr = sdr).toJsonString()))
+    private fun brightnessValue(sdr: Int) = Json.parseToJsonElement(brightness.copy(sdr = sdr).toJsonString())
+
+    fun saveBrightness(sdr: Int) = save(Keys.SubtitleBrightness, brightnessValue(sdr))
+
+    private val defaultStyle = SubtitleAppearance.DEFAULT.withDarkBackground()
+    val canResetSubtitleStyle get() = appearance != defaultStyle || brightness.sdr != SubtitleBrightness.DEFAULT.sdr
+
+    fun resetSubtitleStyle() {
+        val changes = buildMap {
+            if (appearance != defaultStyle) put(Keys.SubtitleAppearance, appearanceValue(defaultStyle))
+            if (supports(Keys.SubtitleBrightness) && brightness.sdr != SubtitleBrightness.DEFAULT.sdr) {
+                put(Keys.SubtitleBrightness, brightnessValue(SubtitleBrightness.DEFAULT.sdr))
+            }
+        }
+        if (changes.isNotEmpty()) resolve(null, null, styleReset = changes)
+    }
 
     fun saveAppearance(style: SubtitleAppearance) = save(Keys.SubtitleAppearance, appearanceValue(style))
 
@@ -371,6 +389,7 @@ internal class ViewingSettings(
         key: String?, value: JsonElement?, tvFamily: Boolean = false,
         deviceChanges: Map<String, JsonElement?> = emptyMap(), shareSubtitles: Boolean? = null,
         tapChanges: Map<String, Int> = emptyMap(),
+        styleReset: Map<String, JsonElement> = emptyMap(),
     ) {
         if (busy) return
         busy = true
@@ -395,6 +414,13 @@ internal class ViewingSettings(
                 // mean success, so read both directions back before offering a retry.
                 for ((id, seconds) in tapChanges) {
                     repo.setProfileValue(id, JsonPrimitive(seconds), owner)
+                    if (!isActive) return@launch
+                }
+                // Keep both parts of a style reset on the scope shown in the confirmation.
+                val shareStyle = styleReset.isNotEmpty() && profileSubtitles
+                for ((id, setting) in styleReset) {
+                    if (shareStyle) repo.setProfileValue(id, setting, owner)
+                    else repo.setProfileDeviceValue(id, setting, owner)
                     if (!isActive) return@launch
                 }
                 if (key == SettingKeys.CATALOG_METADATA_LANGUAGE) {
@@ -427,7 +453,8 @@ internal class ViewingSettings(
                 }
                 // Older servers reject the entire batch if they don't know a key.
                 val mode = Keys.BufferingQualityMode
-                val refresh = key == null && deviceChanges.isEmpty() && shareSubtitles == null && tapChanges.isEmpty()
+                val refresh = key == null && deviceChanges.isEmpty() && shareSubtitles == null &&
+                    tapChanges.isEmpty() && styleReset.isEmpty()
                 val manifest = if (refresh) app.settingsApi.contractKeys() else null
                 if (!isActive) return@launch
                 val extras = (badgeKeys + mode + Keys.SubtitleBrightness + SettingKeys.CATALOG_SHOW_ADVISORY_AGE +
@@ -456,6 +483,11 @@ internal class ViewingSettings(
                                 "Saved Skip forward. Couldn't confirm Skip back. Try again."
                             else -> "Saved Skip back. Couldn't confirm Skip forward. Try again."
                         }
+                    }
+                    if (styleReset.isNotEmpty()) {
+                        val confirmed = styleReset.all { (id, expected) -> values[id]?.value == expected }
+                        app.trace("subtitle-style-reset:profile=$shareStyle:requested=${styleReset.size}:confirmed=$confirmed")
+                        if (!confirmed) error = "Some subtitle settings couldn’t be reset. Try again."
                     }
                     if (shareSubtitles != null) {
                         val confirmed = if (shareSubtitles) {
