@@ -2,9 +2,9 @@
 
 A native [Silo](https://github.com/Silo-Server) client for Steam Deck Gaming Mode and x86-64 Linux. The download includes Java, mpv and its codecs.
 
-<video controls width="800" src="https://drop.howl.moe/6d9bca724d-sciopticon-demo.mp4?v=2" aria-label="Browse a series, play an episode, skip ahead and explore On Deck in Sciopticon"></video>
+<video controls width="800" src="https://drop.howl.moe/8767234373-sciopticon-demo.webm?v=2" aria-label="Browse a series, play an episode, skip ahead and explore On Deck in Sciopticon"></video>
 
-Watch the 28-second demo (silent, 60 fps): [MP4](https://drop.howl.moe/6d9bca724d-sciopticon-demo.mp4?v=2) · [WebM](https://drop.howl.moe/8767234373-sciopticon-demo.webm?v=2)
+Watch the 28-second demo (silent, 60 fps): [WebM](https://drop.howl.moe/8767234373-sciopticon-demo.webm?v=2) · [MP4](https://drop.howl.moe/6d9bca724d-sciopticon-demo.mp4?v=2)
 
 ## Installation
 
@@ -37,7 +37,7 @@ Sciopticon 0.3.7 and [Silo for Android](https://github.com/Silo-Server/silo-andr
 | Phone remote | Start and control playback | Control a TV or paired Roku | Control solo video already playing, with approval |
 | Send to Chromecast | No | Yes | No |
 | 4K, HDR and Dolby Vision | On supported devices | On supported devices | Requests up to 1080p SDR by default |
-| Match display refresh rate to video | Optional | Automatic on seamless displays | No |
+| Match display refresh rate to video | Optional | Automatic when supported | No |
 | Audio passthrough | Yes, including HD audio | On supported devices | No |
 | Choose a file version | Before or during playback | Before or during playback | Before playback |
 | Watch Party | On by default | On by default | Turn on in **Settings → Experimental** |
