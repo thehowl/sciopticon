@@ -133,7 +133,7 @@ private fun ControllerGuide(onBack: () -> Unit) {
         "{Left}  {Right}" to "Tap to skip. Hold to preview the timeline, then release to seek.",
         "{Down}" to "Open Up Next during playback. Repeat to browse On deck when available.",
         "{Up}" to "Return from On deck to Up Next, then to the video. During playback, open options.",
-    ), onBack)
+    ), onBack = onBack)
 }
 
 @Composable
@@ -165,7 +165,7 @@ private fun SystemInformation(app: SiloAppState, useMpv: Boolean, onBack: () -> 
         "Last decoder" to (app.lastVideoDecoder ?: "No video played this session"),
         "Saved session" to if (app.preferences.persistent) "Encrypted on this device" else "Memory only",
         "Server" to server,
-    ), onBack)
+    ), onBack = onBack)
 }
 
 @Composable

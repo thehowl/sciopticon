@@ -800,14 +800,10 @@ private fun EpisodeOptions(
     val parts = EpisodeRange.partTabs(episode, hide, 0)?.parts
     var information by remember { mutableStateOf(false) }
     if (information) {
-        InformationPage(title, description.takeIf { parts == null }, buildList {
-            parts?.forEach { part ->
-                val heading = "E${part.episodeNumber}   ${part.title.orEmpty()}"
-                add(heading to (part.overview?.markTranslation(part.machineTranslatedFields) ?: "No description available."))
-            }
-            episode.airDate?.let { add("Aired" to it) }
+        InformationPage(if (parts == null) title else episode.label(labels), description, buildList {
+            episode.airDate?.let { add((if (parts == null) "Aired" else "E${episode.episodeNumber} aired") to it) }
             if (episode.runtime > 0) add("Duration" to formatRuntime(episode.runtime))
-        }) { information = false }
+        }, parts) { information = false }
         return
     }
     var versions by remember { mutableStateOf(false) }
@@ -1163,7 +1159,10 @@ private fun DetailHero(
                                             spoilers.hidesImage(EpisodeSpoilers.isUnwatched(episode.userData), episode.stillIsEpisodeStill)
                                         }.artworkRef(episode.stillThumbhash) ?: item.backdropUrl.artworkRef(item.backdropThumbhash),
                                         focused = focused,
-                                        caption = episode.runtime.takeIf { it > 0 }?.let { it.toString() + " min" },
+                                        caption = listOfNotNull(
+                                            episode.runtime.takeIf { it > 0 }?.let { "$it min" },
+                                            EpisodeRange.countOrNull(episode)?.takeIf { it > 1 }?.let { "$it episodes" },
+                                        ).joinToString("   ·   "),
                                         progress = progress,
                                         watched = episode.userData?.played == true,
                                         overlays = remember(episode) { OverlayDataExtractor.fromEpisode(episode) },

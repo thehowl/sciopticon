@@ -330,7 +330,10 @@ Added desktop platform actuals/sources:
     ordering stays numeric.
     Missing and upcoming episodes load separately through
     `EpisodeGapsController`. Only playable rows reach Play, Watch Party or
-    watched-status actions. Shared videos show the full episode range.
+    watched-status actions. A video containing multiple episodes shows the
+    range and episode count. When the descriptions differ, open
+    **Episode descriptions** in the episode options to switch between
+    parts. Spoiler settings apply to the whole video.
   - Resume and Start Over use the same progress rules as the player, including
     partially watched repeats of titles already marked watched. A shaded
     portion of Resume shows how much of the selected episode, movie or

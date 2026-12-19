@@ -7,11 +7,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -24,6 +31,8 @@ import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
+import org.siloserver.silo.linux.ui.TvPillButton
+import org.siloserver.silo.model.catalog.EpisodeRange
 import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.catalog.isAudiobookItemType
 import org.siloserver.silo.model.catalog.titleRatings
@@ -75,7 +84,7 @@ internal fun TitleInformation(item: ItemDetail, onBack: () -> Unit) {
         item.overview?.markTranslation(item.machineTranslatedFields),
     )
         .filter { it.isNotBlank() }.joinToString("\n\n")
-    InformationPage(if (item.audiobook != null) item.bookTitle() else item.title, description, facts, onBack)
+    InformationPage(if (item.audiobook != null) item.bookTitle() else item.title, description, facts, onBack = onBack)
 }
 
 @Composable
@@ -83,12 +92,19 @@ internal fun InformationPage(
     title: String,
     description: String?,
     facts: List<Pair<String, String>>,
+    parts: List<EpisodeRange.Part>? = null,
     onBack: () -> Unit,
 ) {
-    val scroll = rememberScrollState()
+    val index = remember(parts) { mutableIntStateOf(0) }
+    val part = parts?.getOrNull(index.intValue)
+    val scroll = key(part?.contentId) { rememberScrollState() }
     val scope = rememberCoroutineScope()
     RegisterTvInput { action ->
         when (action) {
+            TvAction.Left, TvAction.Right -> if (parts != null) {
+                val step = if (action == TvAction.Left) -1 else 1
+                index.intValue = (index.intValue + step).coerceIn(parts.indices)
+            }
             TvAction.Up, TvAction.Down -> {
                 val distance = scroll.viewportSize * 2 / 3
                 val position = scroll.value + if (action == TvAction.Up) -distance else distance
@@ -100,11 +116,31 @@ internal fun InformationPage(
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 98.dp, vertical = 48.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        Text(title, color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall,
+        val name = part?.title?.trim()?.takeIf { it.isNotEmpty() }
+        Text(if (name == null) title else "$title   \u2068$name\u2069",
+            color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (parts != null) {
+            val row = rememberLazyListState()
+            val viewport = remember { derivedStateOf { row.layoutInfo.viewportSize } }
+            LaunchedEffect(index.intValue, viewport.value) {
+                val layout = row.layoutInfo
+                val selected = layout.visibleItemsInfo.firstOrNull { it.index == index.intValue }
+                if (selected == null || selected.offset < 0 || selected.offset + selected.size > layout.viewportEndOffset) {
+                    row.scrollToItem((index.intValue - 1).coerceAtLeast(0))
+                }
+            }
+            LazyRow(state = row, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(parts) { i, episode ->
+                    TvPillButton("E${episode.episodeNumber}", i == index.intValue, { index.intValue = i })
+                }
+            }
+        }
+        val overview = if (part == null) description else part.overview?.trim()?.takeIf { it.isNotEmpty() }
+            ?.markTranslation(part.machineTranslatedFields) ?: "No description available."
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (!description.isNullOrBlank()) {
-                Text(description, color = TvColors.OnSurface, style = MaterialTheme.typography.bodyLarge,
+            if (!overview.isNullOrBlank()) {
+                Text(overview, color = TvColors.OnSurface, style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.padding(bottom = 12.dp))
             } else if (facts.isEmpty()) {
                 Text("No information available.", color = TvColors.SecondaryText)
@@ -117,6 +153,7 @@ internal fun InformationPage(
             }
         }
         val hint = if (scroll.maxValue > 0) "{Up}{Down} Scroll     " else ""
-        PromptText("$hint{Back} Back", color = TvColors.SecondaryText)
+        val switch = if (parts != null) "{Left}{Right} Episode     " else ""
+        PromptText("$switch$hint{Back} Back", color = TvColors.SecondaryText)
     }
 }
