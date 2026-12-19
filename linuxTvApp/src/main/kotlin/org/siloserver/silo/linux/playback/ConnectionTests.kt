@@ -117,6 +117,7 @@ internal class ConnectionTests(private val app: SiloAppState) {
     private var owner: AuthScopeSnapshot? = null
     private var network: Link? = null
     private var lifetime = 0L
+    private var targetKbps: Int? = null
     private var probe: Reading? = null
     private var playback: Reading? = null
 
@@ -131,6 +132,15 @@ internal class ConnectionTests(private val app: SiloAppState) {
 
     private fun currentReadings() = listOfNotNull(probe, playback).filter {
         it.kbps in SpeedTestMeter.MIN_KBPS..SpeedTestMeter.MAX_KBPS && System.currentTimeMillis() - it.measured < lifetime
+    }
+
+    // Mirror Silo's recovery rule until the next connection read replaces this lower bound.
+    fun noteRecovery(scope: AuthScopeSnapshot, address: InetAddress?, headroomKbps: Int, cleanPlayedMs: Long) {
+        val reading = probe?.takeIf { it.settled } ?: return
+        if (scope != owner || network?.metered != false || network?.address != address) return
+        val now = System.currentTimeMillis()
+        if (reading.measured > now - cleanPlayedMs || reading.kbps >= (targetKbps ?: Int.MAX_VALUE)) return
+        if (headroomKbps * 4L >= reading.kbps * 5L) probe = Reading(headroomKbps, now)
     }
 
     suspend fun playbackStarting(scope: AuthScopeSnapshot): Int? {
@@ -189,6 +199,7 @@ internal class ConnectionTests(private val app: SiloAppState) {
             }
             owner = scope
             network = route
+            targetKbps = target
             val storedProbe = stored.probe?.let { reading(it.kbps, it.measuredAt, !it.lowerBound) }
             // Only a newer result without a server response survives a fresh read.
             probe = probe?.takeIf { it.unsent && it.measured > (storedProbe?.measured ?: 0L) } ?: storedProbe
@@ -286,6 +297,7 @@ internal class ConnectionTests(private val app: SiloAppState) {
         if (saved || result is ApiResult.NetworkError) {
             owner = scope
             network = route
+            targetKbps = target
             probe = Reading(sample.kbps, System.currentTimeMillis(), !sample.lowerBound, unsent = !saved)
             if (manual) playback = null
         }

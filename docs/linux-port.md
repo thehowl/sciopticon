@@ -484,7 +484,11 @@ Added desktop platform actuals/sources:
     `BufferingQualityController` handles sustained stalls, prompts and undo.
     The local relay measures upstream media reads separately from decoder
     backpressure. Subtitle traffic and network outages don't teach the
-    server a slower bitrate.
+    server a slower bitrate. On servers with `connection_recovery_v1`,
+    two minutes of uninterrupted playback can raise a low Auto estimate
+    for the next start. A pause, counted stall or outage restarts that
+    window. Short HLS segments count only after eight qualifying downloads
+    and contribute 40% of their measured rate.
   - Audio and subtitle preferences use the effective settings for the
     selected profile and device. Language and subtitle mode lists open on
     the current choice. **No preference** clears the subtitle language on

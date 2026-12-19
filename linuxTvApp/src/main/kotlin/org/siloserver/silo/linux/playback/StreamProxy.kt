@@ -82,6 +82,7 @@ class StreamProxy(source: String, headers: Map<String, String>, originalVideo: B
             }
             val request = builder.build()
             if (media && target == origin && ranges?.serve(request, exchange) == true) return
+            val segmentStart = if (media && target != origin) elapsedMs() else null
             client.newCall(request).execute().use { response ->
                 val body = response.body
                 val url = response.request.url
@@ -105,8 +106,10 @@ class StreamProxy(source: String, headers: Map<String, String>, originalVideo: B
                 } else {
                     exchange.sendResponseHeaders(response.code, body.contentLength().coerceAtLeast(0))
                     val output = exchange.responseBody
-                    if (media && response.isSuccessful) transfers.relay(body.byteStream(), output)
-                    else body.byteStream().copyTo(output)
+                    if (media && response.isSuccessful) {
+                        val type = body.contentType()?.type
+                        transfers.relay(body.byteStream(), output, segmentStart?.takeIf { type == "video" || type == "audio" })
+                    } else body.byteStream().copyTo(output)
                 }
             }
         } catch (_: IOException) {

@@ -36,6 +36,7 @@ internal class DesktopBuffering(private val app: SiloAppState, scope: CoroutineS
     var notice: (BufferingQualityNotice) -> Unit = {}
     val controller = BufferingQualityController(
         scope, ::elapsedMs, { replan(it) }, { notice(it) }, ::report, ::throughput,
+        onCleanWindowReset = { transfers?.resetRecovery() },
     )
 
     fun throughput() = transfers?.kbps()
@@ -119,6 +120,11 @@ internal class DesktopBuffering(private val app: SiloAppState, scope: CoroutineS
         val attempt = active.request.playbackAttemptId
         val supported = app.playbackRepository.playbackServerFeatures(attempt)
         if (PLAYBACK_PLAN_SUMMARY_V1_FEATURE !in supported) return
+        val recovery = CONNECTION_RECOVERY_V1_FEATURE in supported
+        val headroom = if (recovery) transfers?.headroomKbps(summary.cleanPlayedMs) else null
+        if (headroom != null) {
+            app.connectionTests.noteRecovery(active.owner, transfers?.address, headroom, summary.cleanPlayedMs)
+        }
         val event = PlaybackRouteEventV3(
             playbackAttemptId = attempt, sessionId = active.sessionId,
             planId = summary.planId, planAttemptId = summary.adoptionId, planAttemptKey = active.plan.planAttemptKey,
@@ -133,7 +139,8 @@ internal class DesktopBuffering(private val app: SiloAppState, scope: CoroutineS
                 summary.deliveredKbps?.let { put("delivered_kbps", it.toString()) }
                 active.request.bandwidthEstimateKbps?.let { put("bandwidth_estimate_kbps", it.toString()) }
                 if (CONNECTION_SPEED_V1_FEATURE in supported) throughput()?.let { put("throughput_kbps", it.toString()) }
-                if (CONNECTION_RECOVERY_V1_FEATURE in supported) put("clean_played_ms", summary.cleanPlayedMs.toString())
+                if (recovery) put("clean_played_ms", summary.cleanPlayedMs.toString())
+                headroom?.let { put("headroom_kbps", it.toString()) }
             },
         )
         summaryJob = app.scope.launch {

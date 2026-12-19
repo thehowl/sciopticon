@@ -1,7 +1,10 @@
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.util.Arrays;
@@ -12,6 +15,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.siloserver.silo.linux.playback.MediaTransfers;
 import org.siloserver.silo.linux.playback.StreamProxy;
 
 // Run in its own JVM with a private hosts file pointing media.test at the loopback fixture.
@@ -131,9 +135,41 @@ class CheckDirect {
         System.out.println("PASS Direct Play " + mode);
     }
 
+    // Exercise the same relay as the player without making every run play two minutes of video.
+    static void recovery() throws IOException {
+        var time = new java.util.concurrent.atomic.AtomicLong();
+        var transfers = new MediaTransfers(time::get);
+        var sink = OutputStream.nullOutputStream();
+        for (int i = 0; i < 8; i++) {
+            long start = time.getAndAdd(30);
+            transfers.relay(new ByteArrayInputStream(VIDEO, 0, 375_000), sink, start);
+            assert i == 7 || transfers.headroomKbps(120_000) == null;
+        }
+        assert transfers.kbps() == null && transfers.headroomKbps(119_999) == null;
+        assert transfers.headroomKbps(120_000) == 40_000;
+
+        // A reset during a progressive transfer starts counting from its next read.
+        transfers.relay(new ByteArrayInputStream(VIDEO, 0, 4 * 32768) {
+            @Override public int read(byte[] b, int off, int len) {
+                if (pos == 2 * 32768) transfers.resetRecovery();
+                time.addAndGet(1000);
+                return super.read(b, off, len);
+            }
+        }, sink, null);
+        assert transfers.headroomKbps(120_000) == 262;
+        assert transfers.kbps() > 262;
+        transfers.resetRecovery();
+        assert transfers.headroomKbps(120_000) == null && transfers.kbps() != null;
+        transfers.connected(InetAddress.getByName("127.0.0.1"));
+        transfers.connected(InetAddress.getByName("127.0.0.2"));
+        assert transfers.kbps() == null;
+        System.out.println("PASS clean playback, discounted HLS segments, mid-stream reset and network change");
+    }
+
     public static void main(String[] args) throws Exception {
         if (!CheckDirect.class.desiredAssertionStatus()) throw new IllegalStateException("Use -ea");
         new Random(42).nextBytes(VIDEO);
+        recovery();
         for (String mode : new String[]{"parallel", "short", "error", "wrong-offset", "untagged", "changed", "local", "bounded", "hls", "cancel"}) {
             new CheckDirect(mode).check();
         }
