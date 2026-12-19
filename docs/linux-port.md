@@ -586,6 +586,20 @@ Text goes directly to the focused test window. The main suite connects to
 a local Silo on `127.0.0.1:8091`. Tests that change server settings, media
 or accounts start a disposable Silo instead.
 
+### Packaged checks for 0.3.7
+
+The native package passed 2,688 shared tests and seven installer checks.
+Headless Gamescope with mpv and Xvfb with VLC each passed 103 controller
+checks. A held seek crossed two hours in under nine seconds with a single
+decoder seek. Both players kept their position through live display changes
+during playback and while paused.
+
+On a disposable Silo, a second client changed a watched mark while Home
+stayed open. The active profile picked it up and ignored changes on another
+profile. Playback tests covered a lost session, alternate files, and switching
+between embedded SubRip, styled ASS and Off without restarting mpv.
+Physical docking and Wi-Fi discovery still need a Steam Deck.
+
 ### Packaged checks for 0.3.6
 
 The clean Linux build passed 2,682 shared tests and seven installer checks.

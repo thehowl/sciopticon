@@ -35,7 +35,7 @@ A native [Silo](https://github.com/Silo-Server) client for Steam Deck Gaming Mod
 
 ## Configuration
 
-These names apply to builds from `main` after 0.3.6. In Steam, set them in **Properties → Launch Options**, for example `SCIOPTICON_SOFTWARE_DECODE=1 %command%`.
+Since 0.3.7, all variables use the `SCIOPTICON_` prefix. Update any custom Steam settings in **Properties → Launch Options**, for example `SCIOPTICON_SOFTWARE_DECODE=1 %command%`.
 
 | Variable | Effect |
 | --- | --- |

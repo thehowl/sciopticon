@@ -13,7 +13,7 @@ body=$(python3 - "$TAG" <<'PY'
 import json, sys
 tag = sys.argv[1]
 print(json.dumps(dict(tag_name=tag, name=f"Sciopticon {tag}", draft=True,
-    body="Native Linux client with bundled Java and mpv. In Desktop Mode, save `install-sciopticon.sh`, mark it executable in Dolphin and double-click it to install and add the Steam shortcut. Existing users can update from Start. See the [installation guide](https://zxq.co/howl/sciopticon#installation).")))
+    body="Native Linux client with bundled Java and mpv. In Desktop Mode, save `install-sciopticon.sh`, mark it executable in Dolphin and double-click it to install and add the Steam shortcut. Existing users can update from the profile menu. See the [installation guide](https://zxq.co/howl/sciopticon#installation).")))
 PY
 )
 id=$(curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' \
