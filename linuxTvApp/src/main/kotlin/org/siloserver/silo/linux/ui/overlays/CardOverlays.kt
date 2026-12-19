@@ -10,12 +10,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -37,9 +39,7 @@ import org.siloserver.silo.overlays.OverlayPosition
 import org.siloserver.silo.overlays.OverlayPreset
 import org.siloserver.silo.overlays.OverlayPresets
 import org.siloserver.silo.overlays.OverlayRegistry
-import org.siloserver.silo.overlays.POSTER_REFERENCE_WIDTH
 import org.siloserver.silo.overlays.PresetId
-import org.siloserver.silo.overlays.WATCH_STATUS_RESERVE
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -68,15 +68,14 @@ enum class CardOverlayVariant {
  * them: the top-left corner, a rail centred on each side edge, and the two
  * bottom corners. Fills the artwork box it is placed in, over the image and
  * under any focus chrome, and never takes touches or focus. Draws nothing,
- * and costs no layout, when no badge has a value.
+ * and costs no layout, when there is no watch status or metadata.
  *
  * The rules are the web's (`web/src/components/overlays/CardOverlays.tsx`,
  * `docs/architecture/card-overlays.md` in silo-server):
  *
  * - A corner draws at most three badges and a rail four, counted after
  *   badges without a value are skipped; the rest are dropped.
- * - The top-right corner belongs to the watch indicator: on poster cards
- *   the top row stops short of it, and a long badge truncates instead.
+ * - Top badges share the available width with the watch indicator.
  * - A filled badge on a rail is a tab, flush against the card edge.
  * - The bottom corners share the bottom edge row by row ([OverlayLayoutMath.bottomRows]).
  * - The band preset draws each edge's badges as one strip of marks over a
@@ -106,7 +105,7 @@ enum class CardOverlayVariant {
  *   are drawn at the wrong scale.
  */
 @Composable
-internal fun CardOverlays(
+internal fun BoxScope.CardOverlays(
     data: OverlayData?,
     modifier: Modifier = Modifier,
     variant: CardOverlayVariant = CardOverlayVariant.Poster,
@@ -114,9 +113,10 @@ internal fun CardOverlays(
     bottomInset: Dp? = null,
     hasProgressBar: Boolean = false,
     cardWidth: Dp? = null,
+    indicator: (@Composable () -> Unit)? = null,
 ) {
-    val uiState = LocalCardOverlayUiState.current ?: return
-    if (!uiState.enabled || data == null) return
+    val uiState = LocalCardOverlayUiState.current
+    if (uiState?.enabled != true || data == null) return IndicatorOnly(indicator)
     val prefs = uiState.prefs
     val preset = remember(prefs.preset, prefs.style) { OverlayPresets.resolved(prefs) }
     // Resolved once per item and prefs: this runs for every card in grids
@@ -124,7 +124,7 @@ internal fun CardOverlays(
     val badges = remember(data, prefs, preset, uiState) {
         ResolvedOverlays.resolve(data, prefs, preset, uiState::imageUrl)
     }
-    if (badges.isEmpty) return
+    if (badges.isEmpty) return IndicatorOnly(indicator)
 
     val fontScale = LocalDensity.current.fontScale
     val posterSize = LocalCards.current.posterSize
@@ -136,7 +136,7 @@ internal fun CardOverlays(
         if (variant == CardOverlayVariant.Poster && cardWidth != null && cardWidth.isSpecified && cardWidth > 0.dp) {
             Box(modifier = modifier.fillMaxSize()) {
                 val unit = unitFor(with(density) { cardWidth.toPx() })
-                OverlayLayer(badges, preset, unit, density, variant, scale, bottomInset, hasProgressBar)
+                OverlayLayer(badges, preset, unit, density, variant, scale, bottomInset, hasProgressBar, indicator)
             }
         } else if (variant == CardOverlayVariant.Poster) {
             BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -145,17 +145,23 @@ internal fun CardOverlays(
                 } else {
                     scale.coerceAtLeast(MIN_SCALE) * density.density * OverlayScale.textFactor(fontScale)
                 }
-                OverlayLayer(badges, preset, unit, density, variant, scale, bottomInset, hasProgressBar)
+                OverlayLayer(badges, preset, unit, density, variant, scale, bottomInset, hasProgressBar, indicator)
             }
         } else {
             // Wide and hero cards use fixed reference lengths, so nothing
             // depends on the measured width at composition time.
             Box(modifier = modifier.fillMaxSize()) {
                 val unit = unitFor(cardWidthPx = 0f, base = scale.coerceAtLeast(MIN_SCALE))
-                OverlayLayer(badges, preset, unit, density, variant, scale, bottomInset, hasProgressBar)
+                OverlayLayer(badges, preset, unit, density, variant, scale, bottomInset, hasProgressBar, indicator)
             }
         }
     }
+}
+
+@Composable
+private fun BoxScope.IndicatorOnly(indicator: (@Composable () -> Unit)?) {
+    // Metadata uses physical corners even when text runs right to left.
+    if (indicator != null) Box(Modifier.align(AbsoluteAlignment.TopRight)) { indicator() }
 }
 
 private const val MIN_SCALE = 0.1f
@@ -221,8 +227,6 @@ private data class OverlayInsets(
     val top: Int,
     /** From the bottom edge, including the progress-bar lift. */
     val bottom: Int,
-    /** From the right edge to the end of the top row. */
-    val topRight: Int,
     /** Web `EDGE_INSET` at this card's scale, for the band strips' inner padding. */
     val edge: Int,
     val edgeGap: Int,
@@ -245,15 +249,13 @@ private fun overlayInsets(
             side = edge,
             top = edge,
             bottom = aboveProgress(edge),
-            topRight = ((EDGE_INSET + WATCH_STATUS_RESERVE) * unit).roundToInt(),
             edge = edge,
             edgeGap = (EDGE_GAP * unit).roundToInt(),
         )
     }
     // Wide and hero cards keep their existing insets, at the overlay scale:
     // a title block or progress treatment usually sits along the bottom of
-    // the image. They never draw the status corner, so the top row runs to
-    // the inset.
+    // the image.
     fun Dp.px(): Int = (value * unit).roundToInt()
     val side = (if (variant == CardOverlayVariant.Hero) 16.dp else 8.dp).px()
     // The bottom inset never drops below its size at the caller's scale, so
@@ -264,7 +266,6 @@ private fun overlayInsets(
         side = side,
         top = side,
         bottom = aboveProgress(bottom),
-        topRight = side,
         edge = side,
         edgeGap = (EDGE_GAP * unit).roundToInt(),
     )
@@ -280,6 +281,7 @@ private fun BoxScope.OverlayLayer(
     scale: Float,
     bottomInset: Dp?,
     hasProgressBar: Boolean,
+    indicator: (@Composable () -> Unit)?,
 ) {
     val metrics = remember(preset, unit, density) { OverlayMetrics(preset, unit, density) }
     val insets = remember(unit, density, variant, scale, bottomInset, hasProgressBar) {
@@ -291,31 +293,33 @@ private fun BoxScope.OverlayLayer(
     val flushRails = !band && preset.id != PresetId.Minimal
     val railInset = if (flushRails) 0 else insets.side
 
-    if (badges.topLeft.isNotEmpty()) {
-        if (band) {
-            BandStrip(
-                marks = badges.topLeft,
-                metrics = metrics,
-                top = true,
-                paddingLeft = insets.side,
-                paddingRight = insets.topRight,
-                paddingTop = insets.top,
-                paddingBottom = insets.edge * 3,
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
-        } else {
-            EdgeStack(badges.topLeft, metrics, StackPlacement.TopLeft, insets.side, insets.top, insets.topRight, rail = null)
-        }
+    if (badges.topLeft.isEmpty()) {
+        IndicatorOnly(indicator)
+    } else if (band) {
+        BandStrip(
+            marks = badges.topLeft,
+            metrics = metrics,
+            top = true,
+            paddingLeft = insets.side,
+            paddingRight = insets.side,
+            paddingTop = insets.top,
+            paddingBottom = insets.edge * 3,
+            modifier = Modifier.align(Alignment.TopCenter),
+            watch = indicator,
+        )
+    } else {
+        EdgeStack(badges.topLeft, metrics, StackPlacement.TopLeft, insets.side, insets.top,
+            rail = null, watch = indicator)
     }
     if (badges.leftRail.isNotEmpty()) {
         EdgeStack(
-            badges.leftRail, metrics, StackPlacement.LeftRail, railInset, 0, 0,
+            badges.leftRail, metrics, StackPlacement.LeftRail, railInset, 0,
             rail = if (flushRails) OverlayRail.Left else null,
         )
     }
     if (badges.rightRail.isNotEmpty()) {
         EdgeStack(
-            badges.rightRail, metrics, StackPlacement.RightRail, railInset, 0, 0,
+            badges.rightRail, metrics, StackPlacement.RightRail, railInset, 0,
             rail = if (flushRails) OverlayRail.Right else null,
         )
     }
@@ -339,12 +343,17 @@ private fun BoxScope.OverlayLayer(
     }
 }
 
+// Keep whole format fields and scores. If even the shortest line cannot
+// fit beside the measured watch indicator, start below it.
+private fun Measurable.needsMoreRoom(badge: ResolvedBadge, available: Int): Boolean =
+    (badge.formatLines.size > 1 || badge.score != null) && minIntrinsicWidth(Constraints.Infinity) > available
+
 private enum class StackPlacement { TopLeft, LeftRail, RightRail }
 
 /**
  * One position's badges, stacked `stackGap` apart (web `BadgeStack`), placed
- * on the layer: the top-left corner between [start] and [end] from the left
- * and right edges, or a rail centred vertically, [start] from its edge and
+ * on the layer: the top-left corner beside [watch],
+ * or a rail centred vertically, [start] from its edge and
  * at most 60% of the card wide.
  */
 @Composable
@@ -354,37 +363,45 @@ private fun EdgeStack(
     placement: StackPlacement,
     start: Int,
     top: Int,
-    end: Int,
     rail: OverlayRail?,
+    watch: (@Composable () -> Unit)? = null,
 ) {
     Layout(
         content = {
             for (badge in badges) key(badge.id) { OverlayBadge(badge, metrics, rail) }
+            watch?.invoke()
         },
         modifier = Modifier.fillMaxSize(),
     ) { measurables, constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
+        val indicator = if (watch != null) measurables.last().measure(Constraints(maxWidth = width)) else null
         val available = when (placement) {
-            StackPlacement.TopLeft -> width - start - end
+            StackPlacement.TopLeft -> width - start * 2
             else -> min((width * RAIL_MAX_WIDTH).toInt(), width - start)
         }.coerceAtLeast(0)
-        val childConstraints = Constraints(maxWidth = available)
-        val placeables = arrayOfNulls<Placeable>(measurables.size)
-        var stackHeight = 0
-        for (index in measurables.indices) {
-            val placeable = measurables[index].measure(childConstraints)
-            placeables[index] = placeable
-            stackHeight += placeable.height + if (index > 0) metrics.stackGap else 0
+        val beside = (width - start - (indicator?.width ?: 0)).coerceAtLeast(0)
+        val rows = ArrayList<Placeable>(badges.size)
+        val offsets = IntArray(badges.size)
+        var y = top
+        for (index in badges.indices) {
+            val child = measurables[index]
+            if (indicator != null && y < indicator.height && child.needsMoreRoom(badges[index], beside)) {
+                y = indicator.height
+            }
+            val space = if (indicator != null && y < indicator.height) beside else available
+            val row = child.measure(Constraints(maxWidth = space))
+            rows.add(row)
+            offsets[index] = y
+            y += row.height + metrics.stackGap
         }
         layout(width, height) {
-            var y = if (placement == StackPlacement.TopLeft) top else (height - stackHeight) / 2
-            for (placeable in placeables) {
-                placeable ?: continue
-                val x = if (placement == StackPlacement.RightRail) width - start - placeable.width else start
-                placeable.place(x, y)
-                y += placeable.height + metrics.stackGap
+            val offset = if (placement == StackPlacement.TopLeft) 0 else (height - y + metrics.stackGap) / 2
+            rows.forEachIndexed { index, row ->
+                val x = if (placement == StackPlacement.RightRail) width - start - row.width else start
+                row.place(x, offset + offsets[index])
             }
+            indicator?.place(width - indicator.width, 0)
         }
     }
 }
@@ -455,6 +472,7 @@ private fun BandStrip(
     paddingTop: Int,
     paddingBottom: Int,
     modifier: Modifier,
+    watch: (@Composable () -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val dividerWidth = with(density) { 1.dp.roundToPx() }.coerceAtLeast(1)
@@ -468,6 +486,7 @@ private fun BandStrip(
                     OverlayBadge(badge, metrics)
                 }
             }
+            watch?.invoke()
         },
         modifier = modifier.drawWithCache {
             val brush = if (top) {
@@ -479,7 +498,11 @@ private fun BandStrip(
         },
     ) { measurables, constraints ->
         val width = constraints.maxWidth
-        val available = (width - paddingLeft - paddingRight).coerceAtLeast(0)
+        val indicator = if (watch != null) measurables.last().measure(Constraints(maxWidth = width)) else null
+        val beside = (width - paddingLeft - (indicator?.width ?: paddingRight)).coerceAtLeast(0)
+        val below = indicator != null && measurables.first().needsMoreRoom(marks.first(), beside)
+        val rowTop = if (below) indicator.height else paddingTop
+        val available = if (below) (width - paddingLeft - paddingRight).coerceAtLeast(0) else beside
         val gap = metrics.stackGap
         // Children: mark 0, then a divider and a mark for each further mark.
         val markConstraints = Constraints(maxWidth = available)
@@ -507,18 +530,19 @@ private fun BandStrip(
             rowWidth += mark.width
             rowHeight = max(rowHeight, mark.height)
         }
-        val stripHeight = paddingTop + rowHeight + paddingBottom
+        val stripHeight = max(rowTop + rowHeight, indicator?.height ?: 0) + paddingBottom
         val startX = if (top) paddingLeft else paddingLeft + max(0, (available - rowWidth) / 2)
         layout(width, stripHeight) {
+            indicator?.place(width - indicator.width, 0)
             var x = startX
             for (index in 0 until count) {
                 dividers[index]?.let { divider ->
                     x += gap
-                    divider.place(x, paddingTop + (rowHeight - divider.height) / 2)
+                    divider.place(x, rowTop + (rowHeight - divider.height) / 2)
                     x += divider.width + gap
                 }
                 val mark = markPlaceables[index]!!
-                mark.place(x, paddingTop + (rowHeight - mark.height) / 2)
+                mark.place(x, rowTop + (rowHeight - mark.height) / 2)
                 x += mark.width
             }
         }

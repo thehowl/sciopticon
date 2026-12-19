@@ -125,6 +125,7 @@ import org.siloserver.silo.model.section.SectionItem
 import org.siloserver.silo.model.settings.SeekIntervalPair
 import org.siloserver.silo.model.settings.SeekMedia
 import org.siloserver.silo.model.settings.SubtitlePositionPreset
+import org.siloserver.silo.overlays.OverlayDataExtractor
 import uk.co.caprica.vlcj.player.base.State
 import java.awt.Dialog
 import java.awt.Window
@@ -1473,7 +1474,10 @@ private fun PlaybackChoices(
                     itemsIndexed(onDeck, key = { _, item -> item.contentId }) { i, item ->
                         BackdropCard(item.cardTitle(),
                             item.artwork(wide = true), focused = card == i,
-                            caption = item.caption(), progress = item.progressFraction(), width = 242.dp, onClick = { pick(item) })
+                            caption = item.caption(), progress = item.progressFraction(),
+                            watched = item.userState?.played == true,
+                            overlays = remember(item) { OverlayDataExtractor.fromSectionItem(item) },
+                            width = 242.dp, onClick = { pick(item) })
                     }
                 }
             }

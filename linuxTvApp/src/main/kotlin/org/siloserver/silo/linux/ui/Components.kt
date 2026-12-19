@@ -253,6 +253,29 @@ private fun PosterLabel(text: String, modifier: Modifier = Modifier) {
         maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
+private fun watchIndicator(status: CardWatchStatus, unit: Dp): (@Composable () -> Unit)? {
+    if (status == CardWatchStatus.None) return null
+    return { WatchStatus(status, unit) }
+}
+
+@Composable
+private fun WatchStatus(status: CardWatchStatus, unit: Dp) {
+    val diameter = (unit * WATCH_STATUS_SIZE.toFloat()).coerceAtLeast(21.dp)
+    val watched = status == CardWatchStatus.Watched
+    val background = if (watched) Color(0xFF00BC7D) else TvColors.Scrim
+    Box(
+        Modifier.padding(unit * EDGE_INSET.toFloat())
+            .widthIn(min = diameter).height(diameter)
+            .background(background, TvPillShape).border(1.dp, Color.White.copy(alpha = .3f), TvPillShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (status is CardWatchStatus.EpisodesLeft) {
+            Text(status.count.toString(), modifier = Modifier.padding(horizontal = 6.dp),
+                color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 15.sp, maxLines = 1)
+        } else MediaIcon(MediaGlyph.Check, Color.White, Modifier.size(diameter * .66f), "Watched")
+    }
+}
+
 @Composable
 fun PosterCard(
     title: String,
@@ -307,31 +330,16 @@ fun PosterCard(
                     else -> MediaGlyph.Stack
                 })
             }
+            val indicator = watchIndicator(status, width / POSTER_REFERENCE_WIDTH.toFloat())
             CardOverlays(overlays, modifier = Modifier.padding(top = 24.dp * badges.size),
-                hasProgressBar = progress != null && progress > 0f)
+                hasProgressBar = progress != null && progress > 0f, indicator = indicator.takeIf { badges.isEmpty() })
             if (badges.isNotEmpty()) {
                 Column(Modifier.align(Alignment.TopStart).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     badges.forEach { PosterLabel(it) }
                 }
+                if (indicator != null) Box(Modifier.align(Alignment.TopEnd)) { indicator() }
             }
             if (airTime != null) PosterLabel(airTime, Modifier.align(Alignment.BottomEnd).padding(8.dp))
-            if (status != CardWatchStatus.None) {
-                val unit = width / POSTER_REFERENCE_WIDTH.toFloat()
-                val diameter = (unit * WATCH_STATUS_SIZE.toFloat()).coerceAtLeast(21.dp)
-                val watched = status == CardWatchStatus.Watched
-                val background = if (watched) Color(0xFF00BC7D) else TvColors.Scrim
-                Box(
-                    Modifier.align(Alignment.TopEnd).padding(unit * EDGE_INSET.toFloat())
-                        .widthIn(min = diameter).height(diameter)
-                        .background(background, TvPillShape).border(1.dp, Color.White.copy(alpha = .3f), TvPillShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (status is CardWatchStatus.EpisodesLeft) {
-                        Text(status.count.toString(), modifier = Modifier.padding(horizontal = 6.dp),
-                            color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 15.sp)
-                    } else MediaIcon(MediaGlyph.Check, Color.White, Modifier.size(diameter * .66f), "Watched")
-                }
-            }
             WatchProgressBar(progress)
         }
         Spacer(Modifier.height(7.dp))
@@ -402,16 +410,8 @@ fun BackdropCard(
                 }
             }
             CardOverlays(overlays, variant = CardOverlayVariant.Wide, bottomInset = 10.dp,
-                hasProgressBar = progress != null && progress > 0f)
-            if (watched) {
-                Text(
-                    "✓  Watched",
-                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
-                        .background(TvColors.Scrim, TvPillShape).padding(horizontal = 10.dp, vertical = 4.dp),
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
+                hasProgressBar = progress != null && progress > 0f,
+                indicator = if (watched) watchIndicator(CardWatchStatus.Watched, 1.dp) else null)
             WatchProgressBar(progress)
         }
         Spacer(Modifier.height(7.dp))

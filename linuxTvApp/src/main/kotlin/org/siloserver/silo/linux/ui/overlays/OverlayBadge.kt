@@ -2,6 +2,7 @@ package org.siloserver.silo.linux.ui.overlays
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -28,6 +29,8 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasurePolicy
@@ -58,6 +61,7 @@ import org.siloserver.silo.overlays.OverlayIconId
 import org.siloserver.silo.overlays.OverlayId
 import org.siloserver.silo.overlays.OverlayPreset
 import org.siloserver.silo.overlays.OverlayRadius
+import org.siloserver.silo.overlays.OverlayRegistry
 import org.siloserver.silo.overlays.OverlayShadow
 import kotlin.math.max
 import kotlin.math.min
@@ -74,6 +78,7 @@ import kotlin.math.roundToInt
 internal class ResolvedBadge(
     val id: OverlayId,
     val label: UiText,
+    val formatLines: List<String>,
     val paint: OverlayBadgePaint,
     /** The accent the badge is painted with: the item's, else the registry default. */
     val accent: OverlayColor?,
@@ -108,6 +113,7 @@ internal class ResolvedBadge(
             return ResolvedBadge(
                 id = def.id,
                 label = label,
+                formatLines = OverlayRegistry.formatLines(def.id, data),
                 paint = preset.paint(accent),
                 accent = accent,
                 iconId = if (showIcon) candidateIcon else null,
@@ -271,6 +277,8 @@ private fun TextBadge(
         scoreOnly -> score
         badgeWordmark != null && badgeWordmark.equals(label.trim(), ignoreCase = true) -> null
         badge.iconOnly && iconId != null -> null
+        // Allow a break between video and audio, keeping names such as DTS HD MA together.
+        badge.formatLines.size > 1 -> badge.formatLines.joinToString(" ") { it.replace(' ', '\u00A0') }
         else -> label
     }
     val textColor = remember(paint) { paint.text.toCompose() }
@@ -280,6 +288,7 @@ private fun TextBadge(
     }
     val hasLeading = iconImageUrl != null || sourceChip || iconId != null
     val hasText = text != null
+    val wrap = badge.formatLines.size > 1 || (score != null && !scoreOnly)
 
     val leftBorder = when {
         rail == OverlayRail.Left -> 0f
@@ -309,9 +318,8 @@ private fun TextBadge(
     }
     val policy = BadgeMeasurePolicy(
         hasLeading = hasLeading,
-        leadingIsImage = iconImageUrl != null,
         hasText = hasText,
-        textNeverTruncates = scoreOnly,
+        scoreOnly = scoreOnly,
         paddingLeft = (leftBorder + metrics.paddingInline).roundToInt(),
         paddingRight = (rightBorder + metrics.paddingInline).roundToInt(),
         paddingVertical = (metrics.borderWidth + metrics.paddingBlock).roundToInt(),
@@ -342,9 +350,9 @@ private fun TextBadge(
                 BasicText(
                     text = shown,
                     style = style,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = if (scoreOnly) TextOverflow.Visible else TextOverflow.Ellipsis,
+                    maxLines = if (wrap) 2 else 1,
+                    softWrap = wrap,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         },
@@ -356,47 +364,52 @@ private fun TextBadge(
 /**
  * A badge's row: an optional leading icon, chip or image, then the text,
  * `gap` apart, centred vertically inside the padding (which includes the
- * border). A glyph and a chip keep their own size (web `shrink-0`); an
- * uploaded image is at most the badge's content width (web `max-w-full` on
- * the `<img>`), so a wide logo cannot push the badge past its slot. The text
- * takes what width is left and truncates, unless it is a bare score, which
- * keeps its width.
+ * border). Combined labels can use two lines. A rating and its source
+ * may stack when they cannot share one line.
  */
 private data class BadgeMeasurePolicy(
     val hasLeading: Boolean,
-    val leadingIsImage: Boolean,
     val hasText: Boolean,
-    val textNeverTruncates: Boolean,
+    val scoreOnly: Boolean,
     val paddingLeft: Int,
     val paddingRight: Int,
     val paddingVertical: Int,
     val gap: Int,
 ) : MeasurePolicy {
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int {
+        val lead = if (hasLeading) measurables.first().minIntrinsicWidth(height) else 0
+        val text = if (hasText) measurables.last().minIntrinsicWidth(height) else 0
+        val content = if (scoreOnly) max(lead, text) else lead + text + if (hasLeading && hasText) gap else 0
+        return paddingLeft + content + paddingRight
+    }
+
     override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
         val chrome = paddingLeft + paddingRight
-        val leadConstraints = if (leadingIsImage && constraints.hasBoundedWidth) {
-            Constraints(maxWidth = max(0, constraints.maxWidth - chrome))
-        } else {
-            Constraints()
-        }
-        val lead = if (hasLeading) measurables.getOrNull(0)?.measure(leadConstraints) else null
-        val textMeasurable = if (hasText) measurables.getOrNull(if (hasLeading) 1 else 0) else null
-        val gapWidth = if (lead != null && textMeasurable != null) gap else 0
+        val available = (constraints.maxWidth - chrome).coerceAtLeast(0)
+        val lead = if (hasLeading) measurables.first().measure(Constraints(maxWidth = available)) else null
+        val gapWidth = if (lead != null && hasText) gap else 0
         val leadWidth = lead?.width ?: 0
-        val text = textMeasurable?.measure(
-            if (textNeverTruncates || !constraints.hasBoundedWidth) {
-                Constraints()
-            } else {
-                Constraints(maxWidth = max(0, constraints.maxWidth - chrome - leadWidth - gapWidth))
-            },
-        )
-        val contentHeight = max(lead?.height ?: 0, text?.height ?: 0)
-        val width = (chrome + leadWidth + gapWidth + (text?.width ?: 0))
-            .coerceIn(constraints.minWidth, constraints.maxWidth)
+        val beside = (available - leadWidth - gapWidth).coerceAtLeast(0)
+        // Keep a complete rating below its chip or uploaded logo on a tight card.
+        val label = if (hasText) measurables.last() else null
+        val stack = scoreOnly && label != null && label.maxIntrinsicWidth(Constraints.Infinity) > beside
+        val text = label?.measure(Constraints(maxWidth = if (stack) available else beside))
+        val textWidth = text?.width ?: 0
+        if (leadWidth == 0 && textWidth == 0) return layout(0, 0) {}
+        val leadHeight = lead?.height ?: 0
+        val textHeight = text?.height ?: 0
+        val contentWidth = if (stack) max(leadWidth, textWidth) else leadWidth + gapWidth + textWidth
+        val contentHeight = if (stack) leadHeight + gapWidth + textHeight else max(leadHeight, textHeight)
+        val width = (chrome + contentWidth).coerceIn(constraints.minWidth, constraints.maxWidth)
         val height = (contentHeight + paddingVertical * 2).coerceIn(constraints.minHeight, constraints.maxHeight)
         return layout(width, height) {
-            lead?.place(paddingLeft, paddingVertical + (contentHeight - lead.height) / 2)
-            text?.place(paddingLeft + leadWidth + gapWidth, paddingVertical + (contentHeight - text.height) / 2)
+            if (stack) {
+                lead?.place(paddingLeft + (contentWidth - leadWidth) / 2, paddingVertical)
+                text?.place(paddingLeft + (contentWidth - textWidth) / 2, paddingVertical + leadHeight + gapWidth)
+            } else {
+                lead?.place(paddingLeft, paddingVertical + (contentHeight - leadHeight) / 2)
+                text?.place(paddingLeft + leadWidth + gapWidth, paddingVertical + (contentHeight - textHeight) / 2)
+            }
         }
     }
 }
@@ -567,7 +580,7 @@ private fun UploadedImage(url: String, height: Int, contentDescription: String?,
         value = ImageCache.load(url)
         if (value == null) onFailed()
     }
-    val image = bitmap ?: return
+    val image = bitmap ?: return Box(Modifier)
     val aspect = image.width.toFloat() / image.height
     Image(
         bitmap = image,

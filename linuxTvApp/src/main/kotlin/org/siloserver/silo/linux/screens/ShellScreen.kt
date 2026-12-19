@@ -929,7 +929,7 @@ private fun SectionRow(
                         focused = focused,
                         caption = item.caption(),
                         progress = progress,
-                        watched = item.type == "episode" && item.userState?.played == true,
+                        watched = item.userState?.played == true,
                         overlays = remember(item) { OverlayDataExtractor.fromSectionItem(item) },
                         onClick = { open(colIndex) },
                     )
