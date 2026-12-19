@@ -46,6 +46,8 @@ data class BufferingQualityPlan(
      * differ from the label the viewer picked.
      */
     val activeQuality: String? = null,
+    /** Height of the delivered picture, when the player can report slow decoding. */
+    val videoHeight: Int? = null,
 )
 
 /**
@@ -70,6 +72,9 @@ data class BufferingQualityReplan(
     val bandwidthEstimateKbps: Int? = null,
     val bandwidthEstimateSource: String? = null,
     val learnedLimit: String? = null,
+    /** Temporary device limit. Neither applying nor undoing it changes the connection estimate. */
+    val decoderMaxHeight: Int? = null,
+    val restoreDecoder: Boolean = false,
 )
 
 /** Display-only notices. Copy keys match the vectors' `notice.key`. */
@@ -86,7 +91,7 @@ sealed interface BufferingQualityPill {
     data object Hidden : BufferingQualityPill
 
     /** "Playback keeps buffering", with "Lower quality" and "Keep quality". */
-    data class Prompt(val secondsRemaining: Int) : BufferingQualityPill
+    data class Prompt(val secondsRemaining: Int, val frameDrops: Boolean = false) : BufferingQualityPill
 
     /** "Quality lowered to stop buffering", with "Restore quality". */
     data class Undo(val secondsRemaining: Int) : BufferingQualityPill
@@ -485,8 +490,12 @@ class BufferingQualityController(
         settled ?: return
         if (!controllerInitiated || settled.kind == PendingKind.RESTORE) return
         val delivered = plan.deliveredKbps?.takeIf { it > 0 }
-        val noLower = plan.qualityReductionUnavailable ||
-            (delivered != null && settled.fromKbps != null && delivered >= settled.fromKbps)
+        val noLower = plan.qualityReductionUnavailable || if (settled.decoderMaxHeight != null) {
+            plan.videoHeight == null || plan.videoHeight > settled.decoderMaxHeight
+        } else {
+            delivered != null && settled.fromKbps != null && delivered >= settled.fromKbps
+        }
+        state.decoderUndo = settled.decoderMaxHeight != null
         // The viewer's pick on its way replaces this plan: it shows nothing.
         val quiet = pickPending
         when {
@@ -733,12 +742,31 @@ class BufferingQualityController(
         return true
     }
 
+    /** The decoder is dropping frames while data is available. Reuse the
+     * viewer's Auto recovery choice and undo without recording a network stall. */
+    fun onSlowDecoder(maxHeight: Int) {
+        val state = current ?: return
+        if (!enabled || suspended || paused || !state.played || transportTrouble || pickPending || isBusy() ||
+            viewHidden || otherPillVisible || state.plan.quality != PLAYBACK_QUALITY_AUTO ||
+            answeredQuality == PLAYBACK_QUALITY_AUTO || mode == BufferingQualityMode.NEVER ||
+            maxHeight <= 0 || maxHeight >= (state.plan.videoHeight ?: 0)) return
+        val now = clock()
+        if (state.cooldownUntil?.let { now < it } == true || reofferNotBefore?.let { now < it } == true) return
+        if (mode == BufferingQualityMode.ASK) {
+            state.decoderPrompt = maxHeight
+            showPill(PillKind.PROMPT)
+        } else {
+            sendLowering(state, BufferingQualityReplan(PLAYBACK_QUALITY_AUTO, decoderMaxHeight = maxHeight), PendingKind.AUTOMATIC)
+        }
+    }
+
     /** "Lower quality" on the prompt. True when a prompt was answered. */
     fun selectLower(): Boolean {
         if (activePill != PillKind.PROMPT) return false
         val state = current ?: return false
         // A prompt shows only for a plan with a lower rung, and adoption hides it.
-        val replan = loweringFor(state.plan) ?: return false
+        val replan = state.decoderPrompt?.let { BufferingQualityReplan(PLAYBACK_QUALITY_AUTO, decoderMaxHeight = it) }
+            ?: loweringFor(state.plan) ?: return false
         hidePill()
         sendLowering(state, replan, PendingKind.ACCEPTED)
         return true
@@ -763,7 +791,8 @@ class BufferingQualityController(
         answeredQuality = PLAYBACK_QUALITY_AUTO
         pending = Pending(PendingKind.RESTORE, fromKbps = null)
         startRearm()
-        onReplan(BufferingQualityReplan(qualityPreference = PLAYBACK_QUALITY_AUTO, learnedLimit = LEARNED_LIMIT_CLEAR))
+        onReplan(if (state.decoderUndo) BufferingQualityReplan(PLAYBACK_QUALITY_AUTO, restoreDecoder = true)
+            else BufferingQualityReplan(PLAYBACK_QUALITY_AUTO, learnedLimit = LEARNED_LIMIT_CLEAR))
         return true
     }
 
@@ -901,11 +930,11 @@ class BufferingQualityController(
     }
 
     private fun sendLowering(state: PlanState, replan: BufferingQualityReplan, kind: PendingKind) {
-        // "Lower" compares delivered bitrates: the plan the lowering left
-        // against the one adopted.
+        // Compare resolution for a slow decoder, delivered bitrate for a stall.
         pending = Pending(
             kind,
             fromKbps = state.plan.deliveredKbps?.takeIf { it > 0 },
+            decoderMaxHeight = replan.decoderMaxHeight,
             from = state,
             actionBefore = state.action,
         )
@@ -1198,7 +1227,7 @@ class BufferingQualityController(
     private fun publishPill() {
         val seconds = secondsFor(pillRemainingMs).toInt()
         _pill.value = when (activePill?.takeUnless { viewHidden }) {
-            PillKind.PROMPT -> BufferingQualityPill.Prompt(seconds)
+            PillKind.PROMPT -> BufferingQualityPill.Prompt(seconds, frameDrops = current?.decoderPrompt != null)
             PillKind.UNDO -> BufferingQualityPill.Undo(seconds)
             null -> BufferingQualityPill.Hidden
         }
@@ -1206,6 +1235,7 @@ class BufferingQualityController(
 
     /** Takes any pill down, visible, waiting or hidden, deciding nothing. */
     private fun hidePill() {
+        current?.decoderPrompt = null
         pillJob?.cancel()
         pillJob = null
         activePill = null
@@ -1235,6 +1265,7 @@ class BufferingQualityController(
     private class Pending(
         val kind: PendingKind,
         val fromKbps: Int?,
+        val decoderMaxHeight: Int? = null,
         /** The plan a lowering left, and its action before it. */
         val from: PlanState? = null,
         val actionBefore: BufferingAction = BufferingAction.NONE,
@@ -1300,6 +1331,8 @@ class BufferingQualityController(
         /** A plan of the attempt, this one or one it replaced, has played. */
         val attemptStarted: Boolean get() = replacement || played
         var action: BufferingAction = BufferingAction.NONE
+        var decoderPrompt: Int? = null
+        var decoderUndo = false
 
         /** No trigger acts on this plan before this time ("can't lower" result). */
         var cooldownUntil: Long? = null

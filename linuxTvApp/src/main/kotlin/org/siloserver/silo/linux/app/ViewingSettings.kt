@@ -51,7 +51,7 @@ internal class ViewingSettings(
     private val app: SiloAppState,
     private val repo: SettingsRepository,
     private val profileSettings: ProfileSettingsController,
-    artwork: DesktopArtworkLayout,
+    private val artwork: DesktopArtworkLayout,
 ) {
     private val keys = listOf(
         Keys.IntroSkipMode, Keys.AutoSkipCredits, Keys.AutoPlayNext, Keys.NextUpPromptSeconds,
@@ -136,6 +136,7 @@ internal class ViewingSettings(
     var cards by artwork.cards
         private set
     val cardScope get() = values[SettingKeys.UI_CARD_PRESENTATION]?.scope
+    val viewport get() = artwork.viewport
     val resolution get() = QualityPresets.normalizeResolution(value(Keys.PreferredQuality))
     val bitrate get() = value(Keys.MaxBitrateKbps)?.toIntOrNull()?.takeIf { it > 0 }
     fun supports(key: String) = key in values

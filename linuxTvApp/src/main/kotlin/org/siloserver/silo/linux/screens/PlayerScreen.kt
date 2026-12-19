@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -660,7 +661,7 @@ private fun PlayerAttempt(
     ) { seekBy((it * 1000).toLong() - positionMs) }
 
     val obscured = marker != null || options || showNext || gesture != null || loading || changing
-    val focused = LocalWindowInfo.current.isWindowFocused
+    val focused by rememberUpdatedState(LocalWindowInfo.current.isWindowFocused)
     val offer = lower?.takeUnless { !focused || obscured || controlsVisible || partyMenu || ended || error != null }
     LaunchedEffect(offer) { if (offer != null) appState.trace("party-quality-offer:${offer.id}") }
     LaunchedEffect(obscured, focused, viewing.bufferingMode) {
@@ -679,7 +680,7 @@ private fun PlayerAttempt(
         }
         buffering.notice = {
             notice = when (it) {
-                BufferingQualityNotice.LOWERED -> "Quality lowered to stop buffering"
+                BufferingQualityNotice.LOWERED -> "Quality lowered"
                 BufferingQualityNotice.CANT_LOWER -> "No lower quality is available"
             }
         }
@@ -752,7 +753,9 @@ private fun PlayerAttempt(
                 }
                 return@LaunchedEffect
             }
-            if (state != State.ENDED) buffering.sample(state, video)
+            if (state != State.ENDED) {
+                buffering.sample(state, video, monitorFrames = focused && (remote?.speed ?: 1.0) == 1.0)
+            }
             if (changing) continue
             if (loading && System.nanoTime() - startedAt > 30_000_000_000L) {
                 val timeout = { failedToStart("Timed out waiting for video.") }
@@ -1283,8 +1286,11 @@ private fun PlayerAttempt(
                 }
             }
             if (!obscured && pill.isVisible) {
-                val text = when (pill) {
-                    is BufferingQualityPill.Prompt -> "Playback keeps buffering    {Select} Lower quality    {Back} Keep quality"
+                val text = when (val offer = pill) {
+                    is BufferingQualityPill.Prompt -> {
+                        val reason = if (offer.frameDrops) "Video is dropping frames" else "Playback keeps buffering"
+                        "$reason    {Select} Lower quality    {Back} Keep quality"
+                    }
                     is BufferingQualityPill.Undo -> "Quality lowered    {Select} Restore quality    {Back} Dismiss"
                     BufferingQualityPill.Hidden -> ""
                 }

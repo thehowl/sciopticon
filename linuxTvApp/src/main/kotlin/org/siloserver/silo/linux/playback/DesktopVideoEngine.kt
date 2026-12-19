@@ -18,7 +18,7 @@ import java.nio.ByteBuffer
 
 enum class VideoSizing(val wire: String) { Fit("fit"), Zoom("fill"), Stretch("stretch") }
 
-/** Sampled on opening Media info. Omit measurements the decoder doesn't expose. */
+/** Used by Media info and Auto. Omit measurements the decoder doesn't expose. */
 data class VideoStats(
     val width: Int?,
     val height: Int?,

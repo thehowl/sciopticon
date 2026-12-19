@@ -31,6 +31,7 @@ import org.siloserver.silo.model.playback.HdrCapabilities
 import org.siloserver.silo.model.playback.NativeEmbeddedSubtitleCapability
 import org.siloserver.silo.model.playback.PlaybackDeviceContext
 import org.siloserver.silo.model.playback.PlaybackOutputContext
+import org.siloserver.silo.model.playback.PLAYBACK_QUALITY_AUTO
 import org.siloserver.silo.model.playback.PlaybackStartRequestV3
 import org.siloserver.silo.model.playback.PlaybackStreamProtocol
 import org.siloserver.silo.model.playback.PlaybackFailureV3
@@ -70,6 +71,7 @@ import org.siloserver.silo.network.AuthScopeSnapshot
 import org.siloserver.silo.network.getOrNull
 import org.siloserver.silo.network.isSameHttpOrigin
 import org.siloserver.silo.playback.ADMIN_ENDED_PLAYBACK_NOTICE
+import org.siloserver.silo.playback.AutoVideoQuality
 import org.siloserver.silo.playback.EpisodeSubtitleMode
 import org.siloserver.silo.playback.captureEpisodeSourceIntent
 import org.siloserver.silo.playback.captureEpisodeSubtitleIntent
@@ -106,6 +108,7 @@ data class DesktopPlaybackSession(
     val attemptedKeys: List<String>,
     val canReanchor: Boolean,
     val planAttemptId: String = UUID.randomUUID().toString(),
+    val decoderMaxHeight: Int? = null,
 ) {
     // The request stays tied to the original file. A new plan can play a different
     // encode, and an unlisted encode must not inherit the original's timeline.
@@ -200,23 +203,22 @@ internal fun ApiResult<*>.serverEnd(): DesktopPlaybackResult.Ended? {
     return DesktopPlaybackResult.Ended(error, notice)
 }
 
-private fun desktopCodecCapabilities(): ClientCodecCapabilities {
-    val video = listOf("h264", "hevc", "vp9", "av1", "mpeg4", "mpeg2video", "vc1")
-    val audio = listOf("aac", "ac3", "eac3", "truehd", "dts", "flac", "mp3", "opus", "vorbis", "pcm_s16le")
-    val containers = listOf("mp4", "mkv", "webm", "mov", "ts", "m2ts", "avi", "mp3", "m4a", "m4b", "flac", "ogg", "wav")
-    return ClientCodecCapabilities(
-        videoEvidence = CAPABILITY_EVIDENCE_DECLARED,
-        audioEvidence = CAPABILITY_EVIDENCE_DECLARED,
-        codecsVideo = video,
-        codecsVideoHardware = emptyList(),
-        codecsAudio = audio,
-        containers = containers,
-        maxResolution = "1080p",
-        hdr = false,
-        hdrDetails = HdrCapabilities(),
-        audioPassthrough = AudioPassthroughCapabilities(),
-        videoDecode = emptyList(),
-    )
+private val desktopCodecs = ClientCodecCapabilities(
+    videoEvidence = CAPABILITY_EVIDENCE_DECLARED,
+    audioEvidence = CAPABILITY_EVIDENCE_DECLARED,
+    codecsVideo = listOf("h264", "hevc", "vp8", "vp9", "av1", "mpeg4", "mpeg2video", "vc1"),
+    codecsAudio = listOf("aac", "ac3", "eac3", "truehd", "dts", "flac", "mp3", "opus", "vorbis", "pcm_s16le"),
+    containers = listOf("mp4", "mkv", "webm", "mov", "ts", "m2ts", "avi", "mp3", "m4a", "m4b", "flac", "ogg", "wav"),
+    hdr = false,
+    hdrDetails = HdrCapabilities(),
+    audioPassthrough = AudioPassthroughCapabilities(),
+)
+
+// Read the current pixel size when planning. A resize alone never replaces a playing stream.
+private fun SiloAppState.autoVideo(quality: String, cap: Int?, estimate: Int?): AutoVideoQuality? {
+    if (quality != PLAYBACK_QUALITY_AUTO) return null
+    val viewport = viewing.viewport
+    return AutoVideoQuality(viewport.width, viewport.height, desktopCodecs, cap, estimate)
 }
 
 private fun desktopPlaybackContext(
@@ -402,9 +404,13 @@ suspend fun startDesktopPlayback(
         val versions = playbackEditions(watchDetail.versions, watchDetail.playbackVariants).flatMap { it.versions }
         resolveEpisodeSourceIntent(source, versions)
     }
+    val estimate = appState.connectionTests.playbackStarting(owner).takeIf { audio == null && route.party == null }
+    val quality = if (audio != null) QUALITY_ORIGINAL_V3 else settings.resolution
+    val cap = settings.bitrate.takeIf { audio == null }
+    val auto = appState.autoVideo(quality, cap, estimate)
     val selected = audio?.track?.fileId ?: route.fileId
     val version = if (selected == null) {
-        selectPlaybackVersion(watchDetail.versions, preferredSource ?: preferred, settings.resolution, watchDetail.playbackVariants)
+        selectPlaybackVersion(watchDetail.versions, preferredSource ?: preferred, quality, watchDetail.playbackVariants, auto)
     } else watchDetail.versions.firstOrNull { it.fileId == selected }
         ?: return DesktopPlaybackResult.Failed("This version is no longer available. Choose another version.")
     if (route.party != null && (version.fileId != route.party.fileId || audio != null)) {
@@ -415,7 +421,7 @@ suspend fun startDesktopPlayback(
             position, isExplicitOverride = route.party != null || route.startPosition == 0.0,
             rewindSeconds = appState.viewing.rewind.toDouble(),
         )
-    val caps = desktopCodecCapabilities()
+    val caps = desktopCodecs.copy(maxResolution = auto?.maxResolution(version))
     val audioTracks = version.audioTracks.orEmpty()
     val picks = route.versionTracks
     if (picks != null && (picks.version.fileId != version.fileId ||
@@ -463,8 +469,8 @@ suspend fun startDesktopPlayback(
         fileId = version.fileId,
         profileId = profile.id,
         playbackAttemptId = UUID.randomUUID().toString(),
-        qualityPreference = if (audio != null) QUALITY_ORIGINAL_V3 else settings.resolution,
-        bandwidthCapKbps = settings.bitrate.takeIf { audio == null },
+        qualityPreference = quality,
+        bandwidthCapKbps = cap,
         learnedLimit = LEARNED_LIMIT_IGNORE.takeIf { audio == null && settings.bufferingMode == BufferingQualityMode.NEVER },
         subtitleFidelityPreference = SubtitleFidelityPreference.PRESERVE,
         audioTrackId = audioIndex?.let { "file:${version.fileId}:audio:$it" },
@@ -482,8 +488,7 @@ suspend fun startDesktopPlayback(
     )
     // A speed test is a hint for the initial plan only. Replans may carry a
     // separate, lower estimate from the buffering controller.
-    val estimate = appState.connectionTests.playbackStarting(owner)
-    val initial = if (estimate == null || audio != null || route.party != null) request else request.copy(
+    val initial = if (estimate == null) request else request.copy(
         bandwidthEstimateKbps = estimate, bandwidthEstimateSource = BANDWIDTH_ESTIMATE_SOURCE_PROBE,
     )
     val started = startSession(appState, owner, initial, resolutionStart) { id, plan, reanchor ->
@@ -572,7 +577,10 @@ internal suspend fun DesktopPlaybackSession.renewVideo(
     position: Double,
 ): DesktopPlaybackResult {
     val tracks = withPlayingAudio(plan.selectedTracks, video)
+    val auto = app.autoVideo(request.qualityPreference, request.bandwidthCapKbps, request.bandwidthEstimateKbps)
     val start = request.copy(
+        capabilities = request.capabilities.copy(maxResolution = decoderMaxHeight?.let { "${it}p" }
+            ?: auto?.maxResolution(sourceVersion)),
         playbackAttemptId = UUID.randomUUID().toString(),
         fileId = sourceFileId, allowAlternateVersions = false, startPosition = position,
         audioTrackId = tracks.audio?.id, audioTrackIndex = tracks.audio?.index,
@@ -741,8 +749,19 @@ suspend fun DesktopPlaybackSession.replan(
     }
     // Keep an Auto reduction through track changes and decoder recovery. Only
     // the lowering itself is new evidence of the connection's speed.
-    val estimate = if (operation == QUALITY_CHANGE_V3_OPERATION) buffering?.bandwidthEstimateKbps
-        else request.bandwidthEstimateKbps
+    val decoderLimit = when {
+        quality != PLAYBACK_QUALITY_AUTO || buffering?.restoreDecoder == true -> null
+        else -> buffering?.decoderMaxHeight ?: decoderMaxHeight
+    }
+    val estimate = when {
+        operation != QUALITY_CHANGE_V3_OPERATION || buffering?.restoreDecoder == true || buffering?.decoderMaxHeight != null ->
+            request.bandwidthEstimateKbps
+        else -> buffering?.bandwidthEstimateKbps
+    }
+    val file = if (operation == QUALITY_CHANGE_V3_OPERATION) versions.firstOrNull { it.fileId == request.fileId } else sourceVersion
+    val caps = if (reanchor) request.capabilities else request.capabilities.copy(
+        maxResolution = decoderLimit?.let { "${it}p" } ?: app.autoVideo(quality, cap, estimate)?.maxResolution(file),
+    )
     val change = PlaybackReplanRequestV3(
         clientFeatures = request.clientFeatures,
         operation = operation,
@@ -762,7 +781,7 @@ suspend fun DesktopPlaybackSession.replan(
         positionSeconds = position,
         selectedTracks = tracks,
         failure = failure?.let { PlaybackFailureV3(it) },
-        capabilities = request.capabilities,
+        capabilities = caps,
         clientPlaybackContext = request.clientPlaybackContext,
     )
     app.trace("player-replan:session=$sessionId:operation=${operation ?: "recovery"}:quality=$quality")
@@ -782,8 +801,9 @@ suspend fun DesktopPlaybackSession.replan(
     if (reanchor && (decision.sessionId?.let { it != sessionId } == true || !acceptsSeek(replacement))) {
         return DesktopPlaybackResult.Failed("The server changed the playback plan while seeking.")
     }
-    val next = copy(plan = replacement, attemptedKeys = keys,
+    val next = copy(plan = replacement, attemptedKeys = keys, decoderMaxHeight = decoderLimit,
         planAttemptId = if (reanchor) planAttemptId else UUID.randomUUID().toString(),
-        request = request.copy(qualityPreference = quality, bandwidthCapKbps = cap, bandwidthEstimateKbps = estimate))
+        request = request.copy(qualityPreference = quality, bandwidthCapKbps = cap, bandwidthEstimateKbps = estimate,
+            capabilities = caps))
     return next.resolvePlan(app, validated, position)
 }

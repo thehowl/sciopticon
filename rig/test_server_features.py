@@ -17,21 +17,21 @@ from test_device_login import actions, decode_qr, qr_classpath
 from test_linux_tv import drive, read_log, wait_log, wait_screen
 
 
-def media(root):
+def media(root, *, size="640x360", segment_seconds=480):
     movies = root / "movies" / "Test Movie (2024)"
     book = root / "books" / "Silo Narrator" / "Two Parts"
     for folder in (movies, book):
         folder.mkdir(parents=True)
     ffmpeg = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i"]
-    subprocess.run([*ffmpeg, "smptebars=size=640x360:rate=24:duration=480",
-                    "-f", "lavfi", "-i", "sine=frequency=210:duration=480",
+    subprocess.run([*ffmpeg, f"smptebars=size={size}:rate=24:duration={segment_seconds}",
+                    "-f", "lavfi", "-i", f"sine=frequency=210:duration={segment_seconds}",
                     "-c:v", "libx264", "-threads", "1", "-g", "24", "-preset", "ultrafast",
                     "-c:a", "aac", root / "segment.mp4"], check=True)
     # Stream-copy the segment to test the full duration without encoding two hours.
     chapters = root / "chapters.txt"
     chapters.write_text(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1\nSTART=0\nEND=25\ntitle=Opening\n"
                         "[CHAPTER]\nTIMEBASE=1/1\nSTART=25\nEND=7200\ntitle=Second chapter\n")
-    subprocess.run(["ffmpeg", "-v", "error", "-stream_loop", "14", "-i", root / "segment.mp4", "-i", chapters,
+    subprocess.run(["ffmpeg", "-v", "error", "-stream_loop", "-1", "-i", root / "segment.mp4", "-i", chapters,
                     "-map_chapters", "1", "-t", "7200", "-c", "copy", "-movflags", "+faststart",
                     movies / "Test Movie (2024).mp4"], check=True)
     (movies / "Test Movie (2024).en.srt").write_text("1\n00:00:00,000 --> 00:01:17,000\nRig subtitle\n")

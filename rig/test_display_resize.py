@@ -11,7 +11,7 @@ from pathlib import Path
 import test_linux_tv as rig
 from test_device_login import actions
 from test_linux_tv import drive, read_log, wait_log, wait_screen
-from test_server_features import media, server, setup
+from test_server_features import api, media, server, setup
 
 MPV = os.environ.get("SCIOPTICON_VIDEO_BACKEND") == "mpv"
 
@@ -82,10 +82,12 @@ def exercise():
     wait_log("detail-actions:")
     mark = len(read_log())
     actions("Select")
-    wait_log("player-started:", after=mark)
+    log = wait_log("player-started:", after=mark)
+    assert "delivery=ORIGINAL_HTTP" in log[mark:], "Auto converted a playable 4K source"
     wait_log("video-state:PLAYING", after=mark)
     # Opening the mpv controls used to put the entire display back into the launch mode.
     check_display("1920x1080", "start", video=True)
+    print("PASS 4K original plays directly on a smaller TV")
     resize("1280x800", "playing", video=True)
     resize("1920x1080", "playing-tv", video=True)
     drive.tap("X", .4)
@@ -140,11 +142,14 @@ if __name__ == "__main__":
         os.environ["DBUS_SESSION_BUS_ADDRESS"] = rig.NO_BUS
         rig.DATA = Path(folder) / "app"
         root = Path(folder).resolve() / "media"
-        media(root)
+        media(root, size="3840x2160", segment_seconds=8)
         with server(root) as origin:
             compositor = subprocess.Popen(["xcompmgr", "-n"]) if MPV else None
             try:
-                setup(origin)
+                headers = setup(origin)
+                movie, = (i for i in api(origin, "catalog", headers=headers)["items"] if i["type"] == "movie")
+                source, = api(origin, "watch/" + movie["content_id"], headers=headers)["versions"]
+                assert source["video_tracks"][0]["height"] == 2160
                 exercise()
             finally:
                 rig.stop_app()

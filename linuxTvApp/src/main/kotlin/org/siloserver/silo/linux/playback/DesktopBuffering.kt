@@ -11,11 +11,14 @@ import org.siloserver.silo.domain.player.BufferingQualityPlan
 import org.siloserver.silo.domain.player.BufferingQualityReplan
 import org.siloserver.silo.domain.player.BufferingQualityRung
 import org.siloserver.silo.domain.player.BufferingWaitCause
+import org.siloserver.silo.domain.player.VideoFrameDrops
 import org.siloserver.silo.domain.player.isViewerChangeTo
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.model.playback.CONNECTION_RECOVERY_V1_FEATURE
 import org.siloserver.silo.model.playback.CONNECTION_SPEED_V1_FEATURE
 import org.siloserver.silo.model.playback.PLAYBACK_PLAN_SUMMARY_V1_FEATURE
+import org.siloserver.silo.model.playback.PLAYBACK_QUALITY_AUTO
+import org.siloserver.silo.model.playback.PlaybackDelivery
 import org.siloserver.silo.model.playback.PlaybackRouteEventV3
 import org.siloserver.silo.model.playback.QUALITY_REDUCTION_UNAVAILABLE_WARNING
 import org.siloserver.silo.network.ApiResult
@@ -31,6 +34,9 @@ internal class DesktopBuffering(private val app: SiloAppState, scope: CoroutineS
     private var outage = false
     private var seeking = false
     private var lastTime = -1L
+    private val drops = VideoFrameDrops()
+    private var nextSample = 0L
+    private var lowerHeights = emptyList<Int>()
     var adapting = false
     var replan: (BufferingQualityReplan) -> Unit = {}
     var notice: (BufferingQualityNotice) -> Unit = {}
@@ -47,6 +53,12 @@ internal class DesktopBuffering(private val app: SiloAppState, scope: CoroutineS
     fun adopt(next: DesktopPlaybackSession, proxy: StreamProxy, party: Boolean) {
         if (next.audio != null) return
         val plan = next.plan
+        val height = plan.effectiveRecipe.height ?: plan.source.height
+        lowerHeights = if (party || next.request.qualityPreference != PLAYBACK_QUALITY_AUTO ||
+            next.decoderMaxHeight != null || next.delivery == PlaybackDelivery.SERVER_TRANSCODE_HLS) emptyList()
+        else plan.availableQualities.filter { !it.preservesSource && it.height in 1 until height }.map { it.height }
+        drops.reset()
+        nextSample = 0
         controller.setSuspended(party)
         controller.setMode(app.viewing.bufferingMode)
         if (session?.key().isViewerChangeTo(next.key(), adapting)) controller.onViewerQualityChange()
@@ -56,6 +68,7 @@ internal class DesktopBuffering(private val app: SiloAppState, scope: CoroutineS
             serverPlanId = plan.planId,
             deliveredKbps = plan.effectiveRecipe.bitrateKbps?.takeIf { it > 0 } ?: plan.source.bitrateKbps.takeIf { it > 0 },
             quality = next.request.qualityPreference,
+            videoHeight = height,
             availableQualities = plan.availableQualities.map { BufferingQualityRung(it.label, it.bitrateKbps) },
             qualityReductionUnavailable = plan.degradationWarnings.any { it.code == QUALITY_REDUCTION_UNAVAILABLE_WARNING },
             activeQuality = plan.activeQuality.takeIf { plan.activeQualityReported },
@@ -71,12 +84,14 @@ internal class DesktopBuffering(private val app: SiloAppState, scope: CoroutineS
 
     fun seek() {
         controller.onSeek()
+        drops.reset()
+        nextSample = 0
         seeking = true
         previous = null
         lastTime = -1L
     }
 
-    fun sample(state: State, video: VideoEngine) {
+    fun sample(state: State, video: VideoEngine, monitorFrames: Boolean) {
         val active = session ?: return
         val time = video.timeMs()
         val advancing = lastTime >= 0 && time > lastTime
@@ -94,6 +109,21 @@ internal class DesktopBuffering(private val app: SiloAppState, scope: CoroutineS
         if (outage != silent) {
             outage = silent
             if (outage) controller.onTransportErrorStart() else controller.onTransportErrorEnd()
+        }
+        if (lowerHeights.isNotEmpty()) {
+            if (signal != State.PLAYING || !monitorFrames || time < 0 || seeking) {
+                drops.reset()
+                nextSample = 0
+            } else if (time >= nextSample) {
+                nextSample = time + 1_000
+                val stats = video.stats()
+                if (drops.sample(time, stats.fps, stats.droppedFrames)) {
+                    val screen = app.viewing.viewport.height
+                    val lower = lowerHeights.filter { it <= screen }.maxOrNull() ?: lowerHeights.min()
+                    app.trace("video-frame-drops:height=$lower")
+                    controller.onSlowDecoder(lower)
+                }
+            }
         }
         if (signal == previous) return
         previous = signal

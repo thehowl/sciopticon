@@ -11,13 +11,15 @@ import org.siloserver.silo.model.playback.videoQualityPreference
  * a start without a detail-page pin): [lastFileId] when still listed, else the
  * first file in server order (the server's recommended edition in [variants]
  * when present, otherwise [versions]) that satisfies the local
- * [preferredQuality] cap.
+ * [preferredQuality] cap. On Auto, [auto] can prefer a playable encode of
+ * that same edition suited to the current display and connection.
  */
 fun selectPlaybackVersion(
     versions: List<FileVersion>,
     lastFileId: Int?,
     preferredQuality: String?,
     variants: List<PlaybackVariant> = emptyList(),
+    auto: AutoVideoQuality? = null,
 ): FileVersion {
     require(versions.isNotEmpty()) { "versions must not be empty" }
 
@@ -29,10 +31,12 @@ fun selectPlaybackVersion(
         .firstOrNull()?.versions?.takeIf { it.isNotEmpty() }
         ?: versions
 
+    val target = videoQualityPreference(preferredQuality) ?: PLAYBACK_QUALITY_AUTO
+    if (target == PLAYBACK_QUALITY_AUTO) auto?.choose(candidates)?.let { return it }
+
     val known = candidates.filter { playbackResolutionRank(it.resolution) > 0 }
     if (known.isEmpty()) return candidates.first()
 
-    val target = videoQualityPreference(preferredQuality) ?: PLAYBACK_QUALITY_AUTO
     if (target == PLAYBACK_QUALITY_AUTO) {
         return known.first()
     }

@@ -81,6 +81,55 @@ class BufferingQualityControllerTest {
     }
 
     @Test
+    fun `slow decoding lowers resolution without teaching a slow link or erasing its limit on undo`() = runTest {
+        val controller = newController(BufferingQualityMode.ALWAYS)
+        controller.onPlanAdopted(plan("original", 300).copy(videoHeight = 2160))
+        controller.onPlaying()
+        controller.onSlowDecoder(720)
+        assertEquals(BufferingQualityReplan("auto", decoderMaxHeight = 720), replans.single())
+        // A lower resolution can cost just as many bits as the original.
+        controller.onPlanAdopted(plan("smaller", 300).copy(videoHeight = 720))
+        assertEquals(0, summaries.single().stallCount)
+        assertTrue(controller.selectRestore())
+        assertEquals(BufferingQualityReplan("auto", restoreDecoder = true), replans.last())
+        controller.onPlanAdopted(plan("restored", 300).copy(videoHeight = 2160))
+        controller.onPlaying()
+        controller.onSlowDecoder(720)
+        assertEquals(2, replans.size)
+    }
+
+    @Test
+    fun `frame drops respect manual picks parties and the viewer's recovery setting`() = runTest {
+        val controller = newController(BufferingQualityMode.NEVER)
+        controller.onPlanAdopted(plan("one").copy(videoHeight = 2160))
+        controller.onPlaying()
+        controller.onSlowDecoder(1080)
+        controller.setMode(BufferingQualityMode.ALWAYS)
+        controller.setSuspended(true)
+        controller.onSlowDecoder(1080)
+        controller.setSuspended(false)
+        controller.onPlanAdopted(plan("two").copy(quality = "1080p", videoHeight = 1080))
+        controller.onPlaying()
+        controller.onSlowDecoder(720)
+        assertTrue(replans.isEmpty())
+        controller.setMode(BufferingQualityMode.ASK)
+        controller.onPlanAdopted(plan("three").copy(videoHeight = 2160))
+        controller.onPlaying()
+        controller.setViewHidden(true)
+        controller.onSlowDecoder(1080)
+        controller.setViewHidden(false)
+        controller.onPause()
+        controller.onSlowDecoder(1080)
+        assertFalse(controller.pill.value.isVisible)
+        controller.onPlaying()
+        controller.onSlowDecoder(1080)
+        assertTrue(replans.isEmpty())
+        assertEquals(BufferingQualityPill.Prompt(15, frameDrops = true), controller.pill.value)
+        assertTrue(controller.selectLower())
+        assertEquals(BufferingQualityReplan("auto", decoderMaxHeight = 1080), replans.single())
+    }
+
+    @Test
     fun `an undo pill the player cannot show runs on the real clock and then frees the next lowering`() = runTest {
         val controller = newController(BufferingQualityMode.ALWAYS)
         longStall(controller)
