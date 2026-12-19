@@ -158,7 +158,8 @@ Added desktop platform actuals/sources:
     layout when supplied. Audiobook tiles and previews fit the full cover
     inside a square frame. A poster repeated as a backdrop stays a cover.
     Home keeps the row cover while a sharper poster or wide backdrop loads
-    and leaves it in place if that image fails.
+    and leaves it in place if that image fails. A soft glow behind framed
+    covers uses the original poster, so its color stays steady during the swap.
     Discover uses the same preview. While browsing, both views fetch logos
     and the first three cast portraits for up to two titles either side
     and the landing card in each adjoining row. Moving outside that window

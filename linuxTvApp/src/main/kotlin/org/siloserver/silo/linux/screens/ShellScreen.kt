@@ -47,6 +47,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -805,9 +807,17 @@ private fun SectionPreview(
         }
         if (cover != null) {
             val width = if (book) 212.dp else 141.dp
-            RemoteImage(cover.url, Modifier.align(Alignment.CenterEnd).padding(end = 76.dp)
-                .size(width, 212.dp).clip(TvCardShape).border(1.dp, Color.White.copy(.14f), TvCardShape),
-                contentScale = ContentScale.Fit, thumbhash = cover.thumbhash)
+            Box(Modifier.align(Alignment.CenterEnd).padding(end = 76.dp).size(width, 212.dp)) {
+                // Keep the glow on the card image when a sharper cover arrives.
+                if (framed && !item?.posterUrl.isNullOrBlank()) {
+                    RemoteImage(item.posterUrl, Modifier.matchParentSize()
+                        .blur(36.dp, BlurredEdgeTreatment.Unbounded)
+                        .graphicsLayer { scaleX = 1.12f; scaleY = 1.12f; alpha = .5f })
+                }
+                RemoteImage(cover.url, Modifier.matchParentSize().clip(TvCardShape)
+                    .border(1.dp, Color.White.copy(.14f), TvCardShape),
+                    contentScale = ContentScale.Fit, thumbhash = cover.thumbhash)
+            }
         }
         Column(
             Modifier.align(Alignment.CenterStart).padding(start = 52.dp, end = if (cover != null) 308.dp else 0.dp).width(780.dp),
