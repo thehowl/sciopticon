@@ -72,22 +72,39 @@ internal fun TapIntervalPicker(app: SiloAppState, key: String, onBack: () -> Uni
         focus = remember(key) { mutableIntStateOf(times.indexOf(selected).coerceAtLeast(0)) })
 }
 
-private enum class PlaybackReset { Confirm, Saving, Done }
+private enum class ChangeStep { Confirm, Saving, Done }
 
 @Composable
 internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
     val settings = app.viewing
     val focus = remember { mutableIntStateOf(0) }
     var picker by remember { mutableStateOf<String?>(null) }
-    var reset by remember { mutableStateOf<PlaybackReset?>(null) }
+    var reset by remember { mutableStateOf<ChangeStep?>(null) }
     val key = picker
     LaunchedEffect(Unit) { app.trace("viewing-options") }
-    if (reset == PlaybackReset.Confirm) {
+    val savedTaps = settings.savedAudiobookTaps
+    var importing by remember { mutableStateOf<ChangeStep?>(null) }
+    if (importing == ChangeStep.Confirm) {
+        val changes = savedTaps.entries.joinToString("\n") { (id, seconds) ->
+            val direction = if (id == SettingKeys.PLAYER_AUDIOBOOK_SKIP_BACK_SECONDS) "Skip back" else "Skip forward"
+            "$direction: ${settings.tapSeconds(id)}s → ${seconds}s"
+        }
+        TvOptionList("Use saved skips?", listOf(
+            TvOption("Cancel") { importing = null },
+            TvOption("Apply to profile") {
+                importing = ChangeStep.Saving
+                settings.importAudiobookTaps()
+            },
+        ), { importing = null },
+            "Copy this device’s saved audiobook skips to your profile on all devices.\n\n$changes")
+        return
+    }
+    if (reset == ChangeStep.Confirm) {
         TvOptionList("Reset playback on this device?", listOf(
             TvOption("Cancel") { reset = null },
             TvOption("Reset playback") {
                 settings.resetPlayback()
-                reset = PlaybackReset.Saving
+                reset = ChangeStep.Saving
             },
         ), { reset = null },
             "Restore playback defaults for this profile here. Subtitles, theme music and other devices stay as they are.")
@@ -197,7 +214,7 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
     }
 
     fun enabled(on: Boolean) = if (on) "On" else "Off"
-    val resetOption = TvOption("Reset playback for this device…") { reset = PlaybackReset.Confirm }
+    val resetOption = TvOption("Reset playback for this device…") { reset = ChangeStep.Confirm }
     val options = buildList {
         fun toggle(key: String, label: String, current: Boolean) {
             if (settings.supports(key)) add(TvOption("$label    ·    ${enabled(current)}") {
@@ -228,6 +245,7 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         intervals.forEach { (id, label) ->
             if (settings.supports(id)) add(TvOption("$label    ·    ${settings.tapSeconds(id)} seconds") { picker = id })
         }
+        if (savedTaps.isNotEmpty()) add(TvOption("Use saved audiobook skips…") { importing = ChangeStep.Confirm })
         if (settings.overridden(Keys.AutoPlayNext)) add(TvOption("Use profile autoplay") { settings.save(Keys.AutoPlayNext, null) })
         if (settings.overridden(Keys.AutoSkipRecap)) add(TvOption("Use profile recap setting") {
             settings.save(Keys.AutoSkipRecap, null)
@@ -251,18 +269,28 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         add(TvOption("Refresh from server", settings::refresh))
         add(TvOption("Back", onBack))
     }
+    LaunchedEffect(importing, settings.busy) {
+        if (importing == ChangeStep.Saving && !settings.busy) {
+            if (savedTaps.isEmpty()) focus.intValue = (focus.intValue - 1).coerceAtLeast(0)
+            importing = if (settings.error == null) ChangeStep.Done else null
+        } else if (importing == ChangeStep.Done) {
+            if (!settings.busy) delay(4_000)
+            importing = null
+        }
+    }
     LaunchedEffect(reset, settings.busy) {
-        if (reset == PlaybackReset.Saving && !settings.busy) {
+        if (reset == ChangeStep.Saving && !settings.busy) {
             // A partial reset can remove several rows above the retry action.
             focus.intValue = options.indexOf(resetOption).coerceAtLeast(0)
-            reset = if (settings.error == null) PlaybackReset.Done else null
-        } else if (reset == PlaybackReset.Done) {
+            reset = if (settings.error == null) ChangeStep.Done else null
+        } else if (reset == ChangeStep.Done) {
             if (!settings.busy) delay(4_000)
             reset = null
         }
     }
     TvOptionList("Playback and spoilers", options, onBack,
-        if (reset == PlaybackReset.Done) "Playback reset for this profile on this device."
+        if (importing == ChangeStep.Done) "Saved audiobook skips to this profile."
+        else if (reset == ChangeStep.Done) "Playback reset for this profile on this device."
         else "Skip intervals and spoiler settings follow your profile. Other playback changes apply to this device.",
         error = settings.error, busy = settings.busy, focus = focus)
 }

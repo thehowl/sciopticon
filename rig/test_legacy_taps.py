@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check audiobook skip settings against a server without profile intervals."""
+"""Check audiobook skip settings before and after a server upgrade."""
 import http.server
 import os
 import re
@@ -12,11 +12,13 @@ import test_linux_tv as rig
 from test_buffering import SlowLink
 from test_device_login import actions
 from test_linux_tv import drive, read_log, wait_log
-from test_server_features import media, server, setup
+from test_server_features import api, media, server, setup
 
 
 class OlderSettings(SlowLink):
     def do_GET(self):
+        if self.server.upgraded:
+            return super().do_GET()
         target = urlsplit(self.path)
         if target.path == "/api/v2/settings/contract":
             # No optional keys. Older servers reject an entire batch if one key is unknown.
@@ -37,16 +39,18 @@ class OlderSettings(SlowLink):
 
     def change(self):
         if "/settings/values/player.audiobook_skip_" in self.path:
-            self.server.unsupported = True
-            self.send_error(400)
-            return
+            target = urlsplit(self.path)
+            self.server.writes.append((target.path.rsplit("/", 1)[-1], parse_qs(target.query).get("scope")))
+            if not self.server.upgraded:
+                self.send_error(400)
+                return
         super().dispatch()
 
     do_PUT = do_DELETE = change
 
 
 def exercise(link):
-    setup(f"http://127.0.0.1:{link.server_port}")
+    headers = setup(f"http://127.0.0.1:{link.server_port}")
     assert not link.unsupported, "A query included a skip key missing from the manifest"
     wait_log("viewing-settings:")
     drive.tap("RB", .5)
@@ -68,8 +72,42 @@ def exercise(link):
         assert abs(target - position - delta) < 500, (position, delta, target)
         position = target
     assert "video-state:PLAYING" not in read_log()[len(paused):]
-    assert not link.unsupported, "A local skip interval was sent to the server"
+    assert not link.unsupported and not link.writes, "A local skip interval was sent to the server"
     print("PASS old server loads viewing settings; paused taps use 15s forward and the default 10s back")
+
+    # Restore the real server contract. Only the explicitly saved direction
+    # should be offered, and only confirmation may change the profile.
+    key = "player.audiobook_skip_forward_seconds"
+    keys = {item["key"] for item in api(link.origin, "settings/contract", headers=headers)["definitions"]}
+    if key not in keys:
+        return
+    actions("Back")
+    wait_log("acknowledged=true")
+    rig.close_window()
+    rig.stop_app()
+    link.upgraded = True
+    rig.start_app(None)
+    wait_log("home-loaded:")
+    wait_log("viewing-settings:")
+    rig.wait_screen(.55)
+    drive.tap("START", .4)
+    actions("Down Select")
+    wait_log("navigate:Settings")
+    actions("Down " * 6 + "Select")
+    wait_log("viewing-options")
+    optional = keys & {"playback.auto_skip_recap", "playback.next_up_enabled"}
+    actions("Down " * (14 + len(optional)) + "Select")
+    rig.shot("import-confirm")
+    actions("Select")
+    assert not link.writes, "Saved skips were sent before confirmation"
+    actions("Select Down Select")
+    wait_log("audiobook-import:requested=1:unconfirmed=0")
+    assert link.writes == [(key, ["profile"])], link.writes
+    values = api(link.origin, "settings/values/effective?keys=" + key,
+                 headers={**headers, "X-Silo-Device-Id": "other-display"})
+    setting, = values["items"]
+    assert setting["scope"] == "profile" and setting["value"] == 15
+    print("PASS after an upgrade, Cancel sends nothing and confirmation copies only the saved direction")
 
 
 if __name__ == "__main__":
@@ -83,6 +121,7 @@ if __name__ == "__main__":
         media(root)
         with server(root) as origin, http.server.ThreadingHTTPServer(("127.0.0.1", 0), OlderSettings) as link:
             link.origin, link.media, link.changes, link.unsupported = origin, None, [], False
+            link.upgraded, link.writes = False, []
             threading.Thread(target=link.serve_forever, daemon=True).start()
             try:
                 exercise(link)

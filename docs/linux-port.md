@@ -265,6 +265,9 @@ Added desktop platform actuals/sources:
     follow the profile independently for audiobooks and video. On older servers
     without these settings, **Listening** saves audiobook intervals for
     the current profile on this device. Both directions default to ten seconds.
+    After a server upgrade, **Playback and spoilers → Use saved audiobook skips**
+    shows which intervals would change. Applying them updates only this profile;
+    leaving the prompt keeps the server settings.
   - **Settings → Home and library rows** lets the viewer hide, show and reorder
     rows separately for Home and each visible library. Changes save to the
     profile on the server. Next Up can be combined with Continue Watching

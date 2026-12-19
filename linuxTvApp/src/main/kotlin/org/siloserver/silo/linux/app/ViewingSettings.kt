@@ -84,7 +84,7 @@ internal class ViewingSettings(
 
     // Older servers have no profile skip keys. Remember audiobook taps on
     // this device for the current server, account and profile only.
-    private val localTaps = mutableStateMapOf<String, Int>()
+    private val localTaps = mutableStateMapOf<String, Int?>()
     private val localTapChoices = listOf(10, 15, 30, 60)
     private var tapScope = ""
 
@@ -155,6 +155,20 @@ internal class ViewingSettings(
         }
     }
 
+    val savedAudiobookTaps: Map<String, Int>
+        get() = buildMap {
+            for (direction in SeekDirection.entries) {
+                val key = SeekIntervals.key(SeekMedia.Audiobook, direction)
+                val seconds = localTaps[key] ?: continue
+                if (this@ViewingSettings.values[key]?.constrained == false && seconds != tapSeconds(key)) put(key, seconds)
+            }
+        }
+
+    fun importAudiobookTaps() {
+        val changes = savedAudiobookTaps
+        if (changes.isNotEmpty()) resolve(null, null, tapChanges = changes)
+    }
+
     fun taps(media: SeekMedia) = SeekIntervalPair(
         tapSeconds(SeekIntervals.key(media, SeekDirection.Back)),
         tapSeconds(SeekIntervals.key(media, SeekDirection.Forward)),
@@ -204,7 +218,7 @@ internal class ViewingSettings(
         tapScope = "${entry.id}:${entry.accountId}:${profile.id}"
         for (direction in SeekDirection.entries) {
             val key = SeekIntervals.key(SeekMedia.Audiobook, direction)
-            localTaps[key] = app.preferences.getInt("$key:$tapScope").takeIf { it in localTapChoices } ?: 10
+            localTaps[key] = app.preferences.getInt("$key:$tapScope").takeIf { it in localTapChoices }
         }
         subtitleScopeKey = "profile-subtitles:${entry.id}:${entry.accountId}:${profile.id}"
         allowProfileSubtitles = app.preferences.getBoolean(subtitleScopeKey)
@@ -349,6 +363,7 @@ internal class ViewingSettings(
     private fun resolve(
         key: String?, value: JsonElement?, tvFamily: Boolean = false,
         deviceChanges: Map<String, JsonElement?> = emptyMap(), shareSubtitles: Boolean? = null,
+        tapChanges: Map<String, Int> = emptyMap(),
     ) {
         if (busy) return
         busy = true
@@ -368,6 +383,12 @@ internal class ViewingSettings(
                     else repo.setProfileDeviceValue(id, setting, owner)
                     if (!isActive) return@launch
                     if (result !is ApiResult.Success) break
+                }
+                // Keep both writes bound to this profile. A lost response can still
+                // mean success, so read both directions back before offering a retry.
+                for ((id, seconds) in tapChanges) {
+                    repo.setProfileValue(id, JsonPrimitive(seconds), owner)
+                    if (!isActive) return@launch
                 }
                 if (key == SettingKeys.CATALOG_METADATA_LANGUAGE) {
                     // This write also invalidates cached descriptions in the old language.
@@ -399,7 +420,7 @@ internal class ViewingSettings(
                 }
                 // Older servers reject the entire batch if they don't know a key.
                 val mode = Keys.BufferingQualityMode
-                val refresh = key == null && deviceChanges.isEmpty() && shareSubtitles == null
+                val refresh = key == null && deviceChanges.isEmpty() && shareSubtitles == null && tapChanges.isEmpty()
                 val manifest = if (refresh) app.settingsApi.contractKeys() else null
                 if (!isActive) return@launch
                 val extras = (badgeKeys + mode + Keys.SubtitleBrightness + SettingKeys.CATALOG_SHOW_ADVISORY_AGE +
@@ -412,6 +433,18 @@ internal class ViewingSettings(
                 if (result is ApiResult.Success) {
                     values = result.data.settings.associateBy { it.key }
                     contractRevision = result.data.revision
+                    if (tapChanges.isNotEmpty()) {
+                        val missing = tapChanges.filter { (id, seconds) -> !supports(id) || tapSeconds(id) != seconds }
+                        app.trace("audiobook-import:requested=${tapChanges.size}:unconfirmed=${missing.size}")
+                        error = when {
+                            missing.isEmpty() -> null
+                            missing.size > 1 -> "Couldn't confirm either skip interval. Try again."
+                            tapChanges.size == 1 -> "Couldn't confirm this skip interval. Try again."
+                            SettingKeys.PLAYER_AUDIOBOOK_SKIP_BACK_SECONDS in missing ->
+                                "Saved Skip forward. Couldn't confirm Skip back. Try again."
+                            else -> "Saved Skip back. Couldn't confirm Skip forward. Try again."
+                        }
+                    }
                     if (shareSubtitles != null) {
                         val confirmed = if (shareSubtitles) {
                             supports(Keys.SubtitleAppearance) && deviceChanges.keys.all(::supports) && subtitleKeys.none(::overridden)
