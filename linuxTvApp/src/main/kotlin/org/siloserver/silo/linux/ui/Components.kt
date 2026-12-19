@@ -246,6 +246,14 @@ private fun BoxScope.WatchProgressBar(fraction: Float?) {
 }
 
 @Composable
+private fun PosterLabel(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier.background(Color.Black.copy(alpha = .8f), TvPillShape)
+        .padding(horizontal = 8.dp, vertical = 3.dp),
+        color = Color.White, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold,
+        maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
 fun PosterCard(
     title: String,
     image: ArtworkRef?,
@@ -253,7 +261,8 @@ fun PosterCard(
     modifier: Modifier = Modifier,
     caption: String? = null,
     progress: Float? = null,
-    badge: String? = null,
+    badges: List<String> = emptyList(),
+    airTime: String? = null,
     status: CardWatchStatus = CardWatchStatus.None,
     overlays: OverlayData? = null,
     width: Dp = 164.dp * LocalCards.current.posterSize.posterScale,
@@ -298,20 +307,14 @@ fun PosterCard(
                     else -> MediaGlyph.Stack
                 })
             }
-            CardOverlays(overlays, modifier = Modifier.padding(top = if (badge == null) 0.dp else 24.dp),
+            CardOverlays(overlays, modifier = Modifier.padding(top = 24.dp * badges.size),
                 hasProgressBar = progress != null && progress > 0f)
-            if (badge != null) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp)
-                        .clip(TvPillShape)
-                        .background(Color.Black.copy(alpha = 0.72f))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                ) {
-                    Text(badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            if (badges.isNotEmpty()) {
+                Column(Modifier.align(Alignment.TopStart).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    badges.forEach { PosterLabel(it) }
                 }
             }
+            if (airTime != null) PosterLabel(airTime, Modifier.align(Alignment.BottomEnd).padding(8.dp))
             if (status != CardWatchStatus.None) {
                 val unit = width / POSTER_REFERENCE_WIDTH.toFloat()
                 val diameter = (unit * WATCH_STATUS_SIZE.toFloat()).coerceAtLeast(21.dp)

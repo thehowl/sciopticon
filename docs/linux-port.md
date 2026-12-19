@@ -206,6 +206,9 @@ Added desktop platform actuals/sources:
     action. Episode descriptions follow the profile's spoiler preferences.
   - Calendar follows the system time zone. Browse days, move between weeks,
     return to today, and filter releases by Following, Trending or All.
+    Posters show all known release badges and local broadcast times. A
+    legacy time without an offset stays as supplied; date-only entries
+    omit the placeholder midnight.
     Returning from detail restores the week and day, then finds the selected
     event by content ID even after the day's releases have moved.
   - Search loads library titles, people and requestable videos independently.

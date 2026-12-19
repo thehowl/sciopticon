@@ -947,7 +947,7 @@ private fun SectionRow(
                         focused = focused,
                         caption = item.caption(),
                         progress = progress,
-                        badge = episodeBadge,
+                        badges = listOfNotNull(episodeBadge),
                         status = CardWatchStatus.of(item.userState),
                         overlays = remember(item) { OverlayDataExtractor.fromSectionItem(item) },
                         onClick = { open(colIndex) },

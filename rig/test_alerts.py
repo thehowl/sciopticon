@@ -93,8 +93,12 @@ class Feed(http.server.BaseHTTPRequestHandler):
                           series_id=front.series, season_number=1, episode_number=i, air_date=day,
                           local_air_date=day, badges=["series_premiere" if i == 1 else "finale"])
                      for i, ep in enumerate(front.episodes, 1)]
+            items[0].update(air_at=f"{day}T20:05:00Z", air_time="01:23")
+            items[1].update(air_time="19:45")
             if front.reversed:
                 items.reverse()
+            items.append(dict(content_id=front.movie, type="movie", title="Film", air_date=day, local_air_date=day,
+                              air_time="00:00", watched=True, badges=["digital", "unknown", "physical"]))
             events.append(dict(date=day, items=items))
         return dict(events=events)
 
@@ -140,9 +144,9 @@ class Feed(http.server.BaseHTTPRequestHandler):
     do_GET = do_POST = do_HEAD = do_PATCH = do_PUT = do_DELETE = dispatch
 
 
-def exercise(root, password, headers, _movie, series):
+def exercise(root, password, headers, movie, series):
     base = f"http://127.0.0.1:{front.server_port}"
-    front.profile, front.series = headers["X-Profile-Id"], series
+    front.profile, front.series, front.movie = headers["X-Profile-Id"], series, movie
     episodes = api(front.origin, f"catalog/series/{series}/seasons/1/episodes", headers=headers)
     front.episodes = [ep["content_id"] for ep in episodes["items"]]
     front.deliver, front.connected, front.closed = threading.Event(), threading.Event(), threading.Event()

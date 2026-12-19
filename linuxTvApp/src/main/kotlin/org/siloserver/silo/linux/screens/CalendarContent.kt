@@ -38,13 +38,25 @@ import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvPillButton
 import org.siloserver.silo.model.calendar.CalendarFilter
+import org.siloserver.silo.model.calendar.CalendarItem
 import org.siloserver.silo.model.calendar.calendarBadgeLabel
 import org.siloserver.silo.overlays.CardWatchStatus
 import org.siloserver.silo.viewmodel.CalendarFilterStore
 import org.siloserver.silo.viewmodel.CalendarViewModel
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+private fun CalendarItem.displayAirTime(clock: DateTimeFormatter): String? {
+    val broadcast = airAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
+    if (broadcast != null) return clock.format(broadcast)
+    // Older servers send a wall clock without a usable offset, or midnight for date-only releases.
+    val local = airTime?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+    return local?.takeUnless { it == LocalTime.MIDNIGHT }?.format(clock)
+}
 
 @Composable
 internal fun CalendarContent(app: SiloAppState, input: ShellContentInput) {
@@ -132,6 +144,7 @@ internal fun CalendarContent(app: SiloAppState, input: ShellContentInput) {
             true
         }
     }
+    val clock = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()) }
     val date = remember { DateTimeFormatter.ofPattern("EEE d") }
     val month = remember { DateTimeFormatter.ofPattern("MMMM yyyy") }
     Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -173,7 +186,8 @@ internal fun CalendarContent(app: SiloAppState, input: ShellContentInput) {
                         listOfNotNull(code, item.episodeTitle?.takeIf { it.isNotBlank() }).joinToString(" · ")
                     PosterCard(item.title, item.posterUrl.artworkRef(item.posterThumbhash), focused && zone == 2 && index == i,
                         fallbackLabel = code ?: item.title, mediaType = item.type,
-                        badge = item.badges.firstNotNullOfOrNull(::calendarBadgeLabel)?.toDisplayString(),
+                        badges = item.badges.mapNotNull { calendarBadgeLabel(it)?.toDisplayString() }.distinct(),
+                        airTime = item.displayAirTime(clock),
                         status = if (item.watched) CardWatchStatus.Watched else CardWatchStatus.None,
                         caption = caption, onClick = { index = i; open(i) })
                 }
