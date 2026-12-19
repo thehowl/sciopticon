@@ -66,6 +66,7 @@ import org.siloserver.silo.repository.PersonalDataRepository
 import org.siloserver.silo.repository.PlaybackRepository
 import org.siloserver.silo.repository.ProfileCommitResult
 import org.siloserver.silo.repository.HomeLayoutChanges
+import org.siloserver.silo.repository.HomeRealtimeCoordinator
 import org.siloserver.silo.repository.ProfileHomeLayoutRepository
 import org.siloserver.silo.repository.ProfileRepository
 import org.siloserver.silo.repository.SettingsRepository
@@ -354,6 +355,7 @@ class SiloAppState(
     val personalDataRepository: PersonalDataRepository = koin.get()
     val recommendations: RecommendationRepository = koin.get()
     val sectionRepository: SectionRepository = koin.get()
+    internal val homeRealtime: HomeRealtimeCoordinator = koin.get()
     val mediaActions: MediaActionsCoordinator = koin.get()
     val notInterested: org.siloserver.silo.repository.NotInterestedActions = koin.get()
     val serverRegistry: ServerRegistry = koin.get()
@@ -773,7 +775,7 @@ class SiloAppState(
 
     private fun registerHomeViewIfNeeded() {
         if (homeViewModel == null) {
-            homeViewModel = HomeViewModel(sectionRepository, mediaActions, startShown = false,
+            homeViewModel = HomeViewModel(sectionRepository, mediaActions, homeRealtime = homeRealtime, startShown = false,
                 homeLayoutChanges = layoutChanges, homeLayouts = homeLayouts)
         }
     }

@@ -60,7 +60,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -601,7 +600,8 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
         appState.awaitPlaybackStop()
         viewModel.onShown(refreshOnResume = true)
         try {
-            awaitCancellation()
+            // Stop listening when another screen or window covers Home.
+            appState.homeRealtime.connect(this).join()
         } finally {
             viewModel.onHidden()
         }

@@ -12,7 +12,7 @@ from test_server_features import api, server
 from test_titles import media, setup
 
 
-def exercise(root, base, password, headers):
+def exercise(root, base, password, headers, movie):
     visibility = "ui.card_overlays_enabled"
     layout = "ui.card_overlays"
     defaults = "badges:enabled=true:preset=classic:custom=false"
@@ -60,6 +60,20 @@ def exercise(root, base, password, headers):
     change("Select", defaults)
     wait_log("home-loaded:")
     wait_screen(.55)
+    # Mark and clear the movie from a separate session while Home stays
+    # visible. Count the green pixels in the first poster's status corner.
+    for watched in (True, False):
+        mark = len(read_log())
+        api(base, "watched/" + movie, headers=headers, method="POST" if watched else "DELETE")
+        wait_log("home-loaded:", after=mark)
+        wait_screen(.45)
+        frame = rig.shot("watched" if watched else "unwatched")
+        green = rig.run(["convert", str(frame), "-crop", "60x68+175+372", "+repage", "-alpha", "off",
+                         "-fuzz", "4%", "-fill", "black", "+opaque", "#00bc7d", "-fill", "white",
+                         "-opaque", "#00bc7d", "-format", "%[fx:mean]", "info:"])
+        assert (float(green.stdout) > .025) == watched, green.stdout
+    print("PASS Home shows and clears an external watched check without a tab change")
+
     drive.tap("RB", .5)
     wait_log("library-loaded:Movies:")
     wait_screen(.65)
@@ -118,6 +132,6 @@ if __name__ == "__main__":
         media(root / "media")
         with server(root / "media") as base:
             try:
-                exercise(root, base, *setup(base)[:2])
+                exercise(root, base, *setup(base)[:3])
             finally:
                 rig.stop_app()
