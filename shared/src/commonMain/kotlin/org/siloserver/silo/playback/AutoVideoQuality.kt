@@ -1,5 +1,6 @@
 package org.siloserver.silo.playback
 
+import org.siloserver.silo.domain.player.SpeedTestMeter
 import org.siloserver.silo.model.catalog.FileVersion
 import org.siloserver.silo.model.playback.ClientCodecCapabilities
 import org.siloserver.silo.player.DolbyVisionDetection
@@ -34,6 +35,12 @@ class AutoVideoQuality(
     private fun FileVersion.sourceHeight() = videoTracks?.firstOrNull()?.height?.takeIf { it > 0 }
         ?: playbackResolutionRank(resolution ?: videoTracks?.firstOrNull()?.resolution)
 
+    // Match Silo's video bitrate, including older catalog entries stored in bps.
+    private fun FileVersion.videoKbps(): Int {
+        val rate = videoTracks?.firstOrNull()?.bitrate?.takeIf { it > 0 } ?: bitrate
+        return if (rate > 10_000_000) rate / 1000 else rate
+    }
+
     private fun needsVideoConversion(file: FileVersion): Boolean {
         val track = file.videoTracks?.firstOrNull()
         val codec = when (val name = (track?.codec?.takeIf { it.isNotBlank() } ?: file.codecVideo)?.trim()?.lowercase()) {
@@ -48,11 +55,26 @@ class AutoVideoQuality(
             } ||
             track?.colorTransfer?.lowercase() in setOf("smpte2084", "arib-std-b67")
         if (hdr && !(toneMapHdr && file.canToneMapToSdr())) return true
-        // Match Silo's video bitrate, including older catalog entries stored in bps.
-        val rate = track?.bitrate?.takeIf { it > 0 } ?: file.bitrate
         // Silo cannot allow an unmeasured original under an explicit bitrate cap.
-        if (rate <= 0) return capKbps != null
-        return (if (rate > 10_000_000) rate / 1000 else rate) > budget
+        val rate = file.videoKbps()
+        return if (rate <= 0) capKbps != null else rate > budget
+    }
+
+    /**
+     * A height limit alone asks Silo to encode the current file. Auto looks
+     * for a smaller original first when the current rate exceeds a cap. Use
+     * the least restrictive such cap only if a candidate exists. This is a
+     * temporary playback limit, never a measurement of connection speed.
+     */
+    fun decoderCapKbps(source: FileVersion, sourceKbps: Int, maxHeight: Int, versions: List<FileVersion>): Int? {
+        if (sourceKbps <= SpeedTestMeter.MIN_KBPS) return capKbps
+        val limit = minOf(sourceKbps - 1, capKbps ?: SpeedTestMeter.MAX_KBPS)
+        val smaller = versions.any {
+            it.fileId != source.fileId && it.isSamePresentationAs(source) &&
+                (it.presentationPartIndex ?: 1) == (source.presentationPartIndex ?: 1) &&
+                it.sourceHeight() in 1..maxHeight && it.videoKbps() in 1..limit && !needsVideoConversion(it)
+        }
+        return if (smaller) limit else capKbps
     }
 
     /**

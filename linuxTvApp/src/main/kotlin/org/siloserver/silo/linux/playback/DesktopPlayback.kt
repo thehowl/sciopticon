@@ -776,28 +776,33 @@ suspend fun DesktopPlaybackSession.replan(
         failure != null -> attemptedKeys + cursor.planAttemptKey
         else -> emptyList()
     }
-    // A rung carries its advertised bitrate. Auto restores the device's cap;
-    // track changes and retries keep the pair that produced the current plan.
-    val cap = when {
-        operation != QUALITY_CHANGE_V3_OPERATION || roomOffer -> request.bandwidthCapKbps
-        quality == "auto" -> app.viewing.bitrate
-        else -> plan.availableQualities.firstOrNull { it.label == quality }
-            ?.takeUnless { it.preservesSource }?.bitrateKbps?.takeIf { it > 0 }
-    }
-    // Keep an Auto reduction through track changes and decoder recovery. Only
-    // the lowering itself is new evidence of the connection's speed.
+    // Keep the decoder limit across track changes and network recovery.
+    // Dropped frames and their undo give no new evidence about the link.
+    val lowerHeight = buffering?.decoderMaxHeight
     val decoderLimit = when {
         quality != PLAYBACK_QUALITY_AUTO || buffering?.restoreDecoder == true -> null
-        else -> buffering?.decoderMaxHeight ?: decoderMaxHeight
+        else -> lowerHeight ?: decoderMaxHeight
     }
     val estimate = when {
-        operation != QUALITY_CHANGE_V3_OPERATION || buffering?.restoreDecoder == true || buffering?.decoderMaxHeight != null ->
+        operation != QUALITY_CHANGE_V3_OPERATION || buffering?.restoreDecoder == true || lowerHeight != null ->
             request.bandwidthEstimateKbps
         else -> buffering?.bandwidthEstimateKbps
     }
+    // A rung carries its advertised bitrate. Auto and Undo restore the
+    // device's cap; retries keep the pair that produced the current plan.
+    val baseCap = when {
+        operation != QUALITY_CHANGE_V3_OPERATION || roomOffer || decoderLimit != null -> request.bandwidthCapKbps
+        quality == PLAYBACK_QUALITY_AUTO -> app.viewing.bitrate
+        else -> plan.availableQualities.firstOrNull { it.label == quality }
+            ?.takeUnless { it.preservesSource }?.bitrateKbps?.takeIf { it > 0 }
+    }
+    val auto = app.autoVideo(quality, baseCap, estimate, managesRange)
+    val cap = if (auto != null && lowerHeight != null && request.allowAlternateVersions != false && sourceVersion != null) {
+        auto.decoderCapKbps(sourceVersion, plan.source.bitrateKbps, lowerHeight, versions)
+    } else baseCap
     val file = if (operation == QUALITY_CHANGE_V3_OPERATION) versions.firstOrNull { it.fileId == request.fileId } else sourceVersion
     val caps = if (reanchor) request.capabilities else request.capabilities.copy(
-        maxResolution = decoderLimit?.let { "${it}p" } ?: app.autoVideo(quality, cap, estimate, managesRange)?.maxResolution(file),
+        maxResolution = decoderLimit?.let { "${it}p" } ?: auto?.maxResolution(file),
     )
     val change = PlaybackReplanRequestV3(
         clientFeatures = request.clientFeatures,

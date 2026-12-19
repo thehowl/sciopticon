@@ -530,8 +530,10 @@ Added desktop platform actuals/sources:
     consecutive five-second intervals losing at least 20% of frames can
     trigger one reduction to a lower resolution offered by Silo. This
     follows the same **Ask first**, **Automatically** or **Never** setting.
-    A decoder reduction and its undo leave the server’s learned connection
-    limit alone.
+    When the same edition and part have a smaller compatible file at a lower
+    bitrate, a temporary cap just below the current rate lets Silo try it
+    before encoding. Silo still checks the selected tracks. Undo restores
+    the viewer’s cap. Neither operation changes the learned connection limit.
     The local relay measures upstream media reads separately from decoder
     backpressure. Subtitle traffic and network outages don't teach the
     server a slower bitrate. On servers with `connection_recovery_v1`,

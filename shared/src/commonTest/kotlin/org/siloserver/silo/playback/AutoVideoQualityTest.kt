@@ -113,6 +113,35 @@ class AutoVideoQualityTest {
     }
 
     @Test
+    fun slowDecoderCanRequestASmallerOriginalWithoutChangingTheConnectionEstimate() {
+        assertEquals(5_999, deck.decoderCapKbps(full, 6_000, 720, files))
+        assertEquals(23_999, tv.decoderCapKbps(uhd, 24_000, 1080, files))
+        val capped = AutoVideoQuality(1280, 800, caps, capKbps = 4_000)
+        assertEquals(4_000, capped.decoderCapKbps(full, 6_000, 720, files))
+        val slowLink = AutoVideoQuality(1280, 800, caps, estimateKbps = 3_000)
+        assertNull(slowLink.decoderCapKbps(full, 6_000, 720, files))
+        assertNull(deck.decoderCapKbps(full, 100, 720, listOf(hd.copy(bitrate = 50))))
+        assertNull(deck.decoderCapKbps(uhd, 24_000, 720, listOf(full)))
+        for (alternate in listOf(
+            hd.copy(bitrate = 0), hd.copy(bitrate = 6_000), hd.copy(codecVideo = "unsupported"),
+            hd.copy(editionKey = "other"), hd.copy(presentationPartIndex = 2), hd.copy(hdr = true),
+        )) {
+            assertNull(deck.decoderCapKbps(full, 6_000, 720, listOf(full, alternate)))
+        }
+    }
+
+    @Test
+    fun smallerOriginalMustMatchThePlayingPartAndPresentation() {
+        fun part(file: FileVersion) = file.copy(presentationKind = "multipart_movie", presentationGroupKey = "a",
+            presentationPartIndex = 1, presentationPartTotal = 2)
+        fun cap(other: FileVersion) = deck.decoderCapKbps(part(full), 6_000, 720, listOf(other))
+        assertEquals(5_999, cap(part(hd)))
+        assertNull(cap(part(hd).copy(presentationGroupKey = "b")))
+        assertNull(cap(part(hd).copy(presentationPartIndex = 2)))
+        assertNull(cap(hd))
+    }
+
+    @Test
     fun explicitQualityResumeAndEditionWinOverTheViewport() {
         assertEquals(full, selectPlaybackVersion(files, null, "1080p", auto = deck))
         assertEquals(uhd, selectPlaybackVersion(files, uhd.fileId, "auto", auto = deck))

@@ -7,7 +7,7 @@ private val SEQUENTIAL_PART_KINDS = setOf("multipart_movie", "split_episode")
 private fun FileVersion.isSequentialPart(): Boolean =
     presentationKind in SEQUENTIAL_PART_KINDS && presentationPartIndex != null
 
-private fun FileVersion.isSamePresentationAs(other: FileVersion): Boolean =
+internal fun FileVersion.isSamePresentationAs(other: FileVersion): Boolean =
     presentationKind == other.presentationKind &&
         presentationGroupKey == other.presentationGroupKey &&
         editionKey == other.editionKey
