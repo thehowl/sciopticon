@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.koin.dsl.module
+import org.siloserver.silo.linux.ui.DesktopArtworkLayout
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.CleartextOriginConsent
 import org.siloserver.silo.network.DesktopPreferences
@@ -23,6 +24,7 @@ import org.siloserver.silo.watchtogether.WatchPartyAvailabilityRepository
 import org.siloserver.silo.network.apiv2.ApiV2Gate
 import org.siloserver.silo.network.apiv2.MembershipV2Api
 import org.siloserver.silo.network.apiv2.PlaybackV2Api
+import org.siloserver.silo.repository.ArtworkLayout
 import org.siloserver.silo.repository.PlaybackJournalEntry
 import org.siloserver.silo.repository.PlaybackJournalStore
 import org.siloserver.silo.repository.SequencedPlayback
@@ -247,6 +249,8 @@ class DesktopCleartextConsent(private val prefs: DesktopPreferences) : Cleartext
 }
 
 fun desktopPlatformModule(paths: DesktopPaths) = module {
+    single { DesktopArtworkLayout() }
+    single<ArtworkLayout> { get<DesktopArtworkLayout>() }
     single(createdAtStart = true) { DesktopPreferences(paths.preferencesFile, preferencesKey(paths.preferencesFile)) }
     single { DesktopCleartextConsent(get()) }
     single<CleartextOriginConsent> { get<DesktopCleartextConsent>() }

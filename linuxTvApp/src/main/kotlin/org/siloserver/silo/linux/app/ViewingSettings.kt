@@ -20,6 +20,7 @@ import org.siloserver.silo.domain.settings.ProfileSettingsController
 import org.siloserver.silo.domain.settings.TitleArtController
 import org.siloserver.silo.domain.settings.TitleArtPreference
 import org.siloserver.silo.linux.playback.VideoSizing
+import org.siloserver.silo.linux.ui.DesktopArtworkLayout
 import org.siloserver.silo.linux.ui.overlays.CardOverlayUiState
 import org.siloserver.silo.model.playback.DefaultResumeRewindSeconds
 import org.siloserver.silo.model.settings.CardPresentation
@@ -50,6 +51,7 @@ internal class ViewingSettings(
     private val app: SiloAppState,
     private val repo: SettingsRepository,
     private val profileSettings: ProfileSettingsController,
+    artwork: DesktopArtworkLayout,
 ) {
     private val keys = listOf(
         Keys.IntroSkipMode, Keys.AutoSkipCredits, Keys.AutoPlayNext, Keys.NextUpPromptSeconds,
@@ -86,7 +88,7 @@ internal class ViewingSettings(
     // this device for the current server, account and profile only.
     private val localTaps = mutableStateMapOf<String, Int?>()
     private val localTapChoices = listOf(10, 15, 30, 60)
-    private var tapScope = ""
+    private var profileScope = ""
 
     private var rewindKey = ""
     private var audioTabKey = ""
@@ -127,7 +129,9 @@ internal class ViewingSettings(
         } else style
     }
     val brightness get() = SubtitleBrightness.decode(values[Keys.SubtitleBrightness]?.value?.toString())
-    val cards get() = CardPresentation.decodeOrDefault(values[SettingKeys.UI_CARD_PRESENTATION]?.value)
+    private val cardsKey get() = "${SettingKeys.UI_CARD_PRESENTATION}:$profileScope"
+    var cards by artwork.cards
+        private set
     val cardScope get() = values[SettingKeys.UI_CARD_PRESENTATION]?.scope
     val resolution get() = QualityPresets.normalizeResolution(value(Keys.PreferredQuality))
     val bitrate get() = value(Keys.MaxBitrateKbps)?.toIntOrNull()?.takeIf { it > 0 }
@@ -151,7 +155,7 @@ internal class ViewingSettings(
             save(key, seconds?.let { JsonPrimitive(it) })
         } else if (key in localTaps && seconds != null && seconds in localTapChoices) {
             localTaps[key] = seconds
-            app.preferences.edit().putInt("$key:$tapScope", seconds).apply()
+            app.preferences.edit().putInt("$key:$profileScope", seconds).apply()
         }
     }
 
@@ -201,6 +205,7 @@ internal class ViewingSettings(
         contractRevision = 0
         operation = null
         values = emptyMap()
+        cards = CardPresentation.DEFAULT
         badgeConfig = null
         badges = null
         bufferingMode = BufferingQualityMode.Default
@@ -215,10 +220,12 @@ internal class ViewingSettings(
         clear()
         val entry = app.serverRegistry.activeEntry.value ?: return
         val profile = app.activeProfile ?: return
-        tapScope = "${entry.id}:${entry.accountId}:${profile.id}"
+        profileScope = "${entry.id}:${entry.accountId}:${profile.id}"
+        // Home may request artwork before the server returns this profile's preferences.
+        cards = CardPresentation.decodeOrDefault(app.preferences.getString(cardsKey))
         for (direction in SeekDirection.entries) {
             val key = SeekIntervals.key(SeekMedia.Audiobook, direction)
-            localTaps[key] = app.preferences.getInt("$key:$tapScope").takeIf { it in localTapChoices }
+            localTaps[key] = app.preferences.getInt("$key:$profileScope").takeIf { it in localTapChoices }
         }
         subtitleScopeKey = "profile-subtitles:${entry.id}:${entry.accountId}:${profile.id}"
         allowProfileSubtitles = app.preferences.getBoolean(subtitleScopeKey)
@@ -432,6 +439,11 @@ internal class ViewingSettings(
                 if (!isActive) return@launch
                 if (result is ApiResult.Success) {
                     values = result.data.settings.associateBy { it.key }
+                    val presentation = CardPresentation.decodeOrDefault(values[SettingKeys.UI_CARD_PRESENTATION]?.value)
+                    if (presentation != cards) {
+                        cards = presentation
+                        app.preferences.edit().putString(cardsKey, cards.serialize()).apply()
+                    }
                     contractRevision = result.data.revision
                     if (tapChanges.isNotEmpty()) {
                         val missing = tapChanges.filter { (id, seconds) -> !supports(id) || tapSeconds(id) != seconds }

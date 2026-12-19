@@ -150,6 +150,9 @@ Added desktop platform actuals/sources:
     server collections within that library. Cards and previews share one
     download and decode per artwork URL. The desktop loader limits concurrent
     downloads and the number of pixels held in the Skia cache.
+    On servers advertising per-image widths, Home and detail share a backdrop
+    sized for the display. New requests use the current screen size, grid
+    columns and poster preference. Older servers keep their default sizes.
     It decodes ThumbHash previews off the UI thread after spoiler filtering
     and prefers series backdrops for episode previews. Missing artwork keeps
     titles and episode codes readable. Once focus settles on a card, the

@@ -50,6 +50,7 @@ import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.MediaIcon
 import org.siloserver.silo.linux.ui.PosterCard
 import org.siloserver.silo.linux.ui.artworkRef
+import org.siloserver.silo.linux.ui.gridColumns
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.RemoteImage
 import org.siloserver.silo.linux.ui.TvActionButton
@@ -78,7 +79,6 @@ import org.siloserver.silo.model.navigation.MediaMode
 import org.siloserver.silo.model.navigation.isAudiobookLikeLibraryType
 import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.section.SectionCollectionCard
-import org.siloserver.silo.model.settings.CardPosterSize
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.apiv2.CatalogContinuationV2
 import org.siloserver.silo.network.map
@@ -110,11 +110,7 @@ internal fun SiloAppState.openCard(item: BrowseItem, libraryId: Int?, play: Bool
 }
 
 @Composable
-internal fun posterColumns() = when (LocalCards.current.posterSize) {
-    CardPosterSize.Compact -> 7
-    CardPosterSize.Standard -> 6
-    CardPosterSize.Large -> 5
-}
+internal fun posterColumns() = LocalCards.current.posterSize.gridColumns
 
 @Composable
 internal fun ShelfScreen(app: SiloAppState, page: Shelf) {

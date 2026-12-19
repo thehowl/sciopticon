@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -82,10 +83,12 @@ import org.siloserver.silo.linux.screens.NotificationsScreen
 import org.siloserver.silo.linux.screens.ShellScreen
 import org.siloserver.silo.linux.screens.CreateAccountScreen
 import org.siloserver.silo.linux.screens.PasswordChangeScreen
+import org.siloserver.silo.linux.ui.DesktopArtworkLayout
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.SiloLinuxTheme
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.network.SiloUserAgent
+import org.siloserver.silo.repository.ImageCapabilitiesSession
 import java.awt.GraphicsEnvironment
 import java.awt.KeyboardFocusManager
 import java.beans.PropertyChangeListener
@@ -106,6 +109,7 @@ fun main() {
     val koinApp = startKoin {
         modules(sharedModules() + desktopPlatformModule(paths))
     }
+    val artwork = koinApp.koin.get<DesktopArtworkLayout>()
     val fullscreen = when (System.getenv("SCIOPTICON_FULLSCREEN") ?: System.getProperty("silo.fullscreen")) {
         "0" -> false
         "1" -> true
@@ -145,7 +149,10 @@ fun main() {
                 reader.stop()
             }
         }
-        LaunchedEffect(Unit) { appState.bootstrap() }
+        LaunchedEffect(Unit) {
+            koinApp.koin.get<ImageCapabilitiesSession>().start(appScope)
+            appState.bootstrap()
+        }
 
         var closing by remember { mutableStateOf(false) }
         Window(
@@ -193,6 +200,10 @@ fun main() {
                     LocalCardOverlayUiState provides appState.viewing.badges,
                     LocalDensity provides Density(density.density * scale, density.fontScale),
                 ) {
+                    val pixels = LocalDensity.current.density
+                    SideEffect {
+                        artwork.viewport = DesktopArtworkLayout.Viewport(constraints.maxWidth, constraints.maxHeight, pixels)
+                    }
                     SiloLinuxTheme {
                         SiloLinuxRoot(appState, if (nativeVideo) window else null) { closing = true }
                     }

@@ -25,6 +25,11 @@ class Catalog(http.server.BaseHTTPRequestHandler):
 
     def optional(self, path, body):
         query = parse_qs(urlsplit(self.path).query)
+        if path.endswith("/images/capabilities"):
+            # This server can size posters, backdrops and logos, but not cast photos.
+            return dict(state="available", slot_width_params={k: k + "_width" for k in ("poster", "backdrop", "logo")})
+        if path.endswith(("/home/sections", "/catalog/items/" + front.series)):
+            front.widths[path] = {k: int(v[0]) for k, v in query.items() if k.endswith("_width")}
         if path.endswith("/capabilities/metadata-ai"):
             return dict(state="available", revision="77", on_view="auto")
         if path.endswith("/translate-description"):
@@ -207,6 +212,7 @@ def exercise(root, password, headers, movie, series):
     front.scopes, front.searches = [], []
     front.translations = front.details = 0
     front.series_reads, front.art = 0, []
+    front.widths = {}
     front.image = subprocess.check_output(["convert", "-size", "56x24", "xc:orange", "png:-"])
     front.url = f"http://127.0.0.1:{front.server_port}"
     connect(front.url, root / "app")
@@ -231,6 +237,13 @@ def exercise(root, password, headers, movie, series):
     # A missing detail backdrop must leave the orange row poster in the preview.
     frame = rig.shot("adjacent-title")
     width, height = map(int, rig.run(["identify", "-format", "%w %h", str(frame)]).stdout.split())
+    scale = min(width / 1280, height / 720)
+    backdrop = max(width, round(height * 16 / 9))
+    assert front.widths["/api/v2/home/sections"] == dict(
+        poster_width=round(164 * scale), backdrop_width=backdrop, logo_width=round(520 * scale)), front.widths
+    assert front.widths["/api/v2/catalog/items/" + front.series] == dict(
+        backdrop_width=backdrop, logo_width=round(640 * scale)), front.widths
+    print("PASS Home and detail size artwork for this display and omit unadvertised slots")
     rgb = rig.pixel(frame, int(width * .88), int(height * .28))
     assert rgb == (255, 165, 0), rgb
     print("PASS Home keeps the focused poster when its detail backdrop fails")
