@@ -212,6 +212,8 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     var preserve by remember(route) { mutableStateOf(app.preservesFilters(route.filterId)) }
     val firstExtra = applyRow + 2 + if (preserveRow >= 0) 1 else 0
     val shuffleIndex = firstExtra + bookIndexes.size
+    val firstSection = shuffleIndex + if (canShuffle) 1 else 0
+    val firstCollection = firstSection + sections.size
     val labels = buildList {
         add("Sort    ·    ${filter.sort.label}")
         val count = filter.facets.activeFacetCount
@@ -223,14 +225,14 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         if (preserveRow >= 0) add("Remember sort and filters    ·    " + if (preserve) "On" else "Off")
         bookIndexes.forEach { add(it.first) }
         if (canShuffle) add(if (collection != null) "Shuffle entire collection" else "Shuffle entire library")
-        sections.forEach { add("Section    ·    ${it.title}") }
+        sections.forEach { add(it.title) }
         collections.forEach {
             val label = it.cards.singleOrNull()?.page?.title ?: "${it.cards.size} collections"
             add("${it.title}    ·    $label")
         }
         if (error != null) add("Retry")
     }
-    val selected = route.focus.coerceIn(0, labels.lastIndex)
+    fun focusedIndex() = route.focus.coerceIn(0, labels.lastIndex)
     fun step(i: Int, delta: Int) {
         if (i == preserveRow) {
             preserve = !preserve
@@ -283,9 +285,8 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
                     app.navigate(AppRoute.Links(title, books = BookIndex(library.id, field)))
                     return
                 }
-                val offset = shuffleIndex + if (canShuffle) 1 else 0
-                val section = sections.getOrNull(i - offset)
-                val menu = collections.getOrNull(i - offset - sections.size)
+                val section = sections.getOrNull(i - firstSection)
+                val menu = collections.getOrNull(i - firstCollection)
                 val destination = section?.destination(library.id, mediaScope) ?: menu?.cards?.singleOrNull()?.page ?: menu
                 if (destination == null) retry++ else {
                     save(filter)
@@ -295,6 +296,7 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         }
     }
     RegisterTvInput { action ->
+        val selected = focusedIndex()
         when (action) {
             TvAction.Up -> route.focus = (selected - 1).coerceAtLeast(0)
             TvAction.Down -> route.focus = (selected + 1).coerceAtMost(labels.lastIndex)
@@ -305,12 +307,22 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
             else -> Unit
         }
     }
+    val selected = focusedIndex()
     val hint = when {
         shuffle.starting -> "Starting shuffle…"
+        selected in firstSection until firstCollection ->
+            "{Select} Open section\n{Back} Apply and go back\n\nEdit rows in Settings → Home and library rows."
+        selected - firstCollection in collections.indices -> "{Select} Open\n{Back} Apply and go back"
         selected == preserveRow -> "Turn off to clear the saved choices for this library. Current filters stay until you change profiles or quit.\n{Select} Change"
         else -> "{Left}{Right} Change value\n{Select} Choose\n{Back} Apply and go back"
     }
-    OptionPanel(route.title, hint, shuffle.error ?: error, labels, selected, ::select)
+    OptionPanel(route.title, hint, shuffle.error ?: error, labels, selected, ::select, heading = { i ->
+        when {
+            i == firstSection && sections.isNotEmpty() -> "Sections"
+            i == firstCollection && collections.isNotEmpty() -> "Collections"
+            else -> null
+        }
+    })
 }
 
 internal fun facetLabel(facet: CatalogFacet, value: String): String = when (facet) {
