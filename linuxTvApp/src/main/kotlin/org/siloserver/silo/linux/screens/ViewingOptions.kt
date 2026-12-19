@@ -82,7 +82,7 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
     var reset by remember { mutableStateOf<ChangeStep?>(null) }
     val key = picker
     LaunchedEffect(Unit) { app.trace("viewing-options") }
-    val savedTaps = settings.savedAudiobookTaps
+    val savedTaps = if (settings.showAudio) settings.savedAudiobookTaps else emptyMap()
     var importing by remember { mutableStateOf<ChangeStep?>(null) }
     if (importing == ChangeStep.Confirm) {
         val changes = savedTaps.entries.joinToString("\n") { (id, seconds) ->
@@ -243,7 +243,10 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
             picker = Keys.MaxBitrateKbps
         })
         intervals.forEach { (id, label) ->
-            if (settings.supports(id)) add(TvOption("$label    ·    ${settings.tapSeconds(id)} seconds") { picker = id })
+            val audio = id == SettingKeys.PLAYER_AUDIOBOOK_SKIP_BACK_SECONDS || id == SettingKeys.PLAYER_AUDIOBOOK_SKIP_FORWARD_SECONDS
+            if (settings.supports(id) && (!audio || settings.showAudio)) {
+                add(TvOption("$label    ·    ${settings.tapSeconds(id)} seconds") { picker = id })
+            }
         }
         if (savedTaps.isNotEmpty()) add(TvOption("Use saved audiobook skips…") { importing = ChangeStep.Confirm })
         if (settings.overridden(Keys.AutoPlayNext)) add(TvOption("Use profile autoplay") { settings.save(Keys.AutoPlayNext, null) })
