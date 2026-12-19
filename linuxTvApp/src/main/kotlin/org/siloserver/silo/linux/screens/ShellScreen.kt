@@ -85,6 +85,7 @@ import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.MediaIcon
 import org.siloserver.silo.linux.ui.PosterCard
+import org.siloserver.silo.linux.ui.ImageCache
 import org.siloserver.silo.linux.ui.RemoteImage
 import org.siloserver.silo.linux.ui.SciopticonLogo
 import org.siloserver.silo.linux.ui.TvActionButton
@@ -765,19 +766,29 @@ private fun SectionPreview(
         ?: detail?.backdropUrl?.takeUnless { spoilers.hidesImage(unwatched, detail.backdropIsEpisodeStill) }
             ?.artworkRef(detail.backdropThumbhash)
         ?: collection?.backdropUrl.artworkRef(collection?.backdropThumbhash)
-    // A cover is sometimes returned as both poster and backdrop. Cropping
-    // it into the wide backdrop slot cuts off the title and author.
-    val bookCover = if (book) detail?.posterUrl.artworkRef(detail?.posterThumbhash) else null
-    val landscape = backdrop?.takeUnless { book && (it.url == bookCover?.url || it.url == item?.posterUrl) }
-    val cover = if (landscape == null) {
-        bookCover ?: item?.artwork() ?: collection?.posterUrl.artworkRef(collection?.posterThumbhash)
-    } else null
-    var art by remember { mutableStateOf(landscape) }
-    // Skip artwork requests for titles passed over while holding the stick.
-    LaunchedEffect(landscape) {
-        delay(180)
-        art = landscape
+    // Keep a framed row poster until the detail artwork is decoded. A cover
+    // repeated as a backdrop is still a cover, not a wide image to crop.
+    val framed = item != null && item.type != "episode" && item.posterIsEpisodeStill != true
+    val detailCover = if (framed) detail?.posterUrl.artworkRef(detail?.posterThumbhash) else null
+    val landscape = backdrop?.takeUnless { framed && (it.url == detailCover?.url || it.url == item?.posterUrl) }
+    val upgrade = (landscape ?: detailCover)?.takeIf {
+        framed && !item?.posterUrl.isNullOrBlank() && it.url != item?.posterUrl && it.url != item?.backdropUrl
     }
+    var ready by remember(upgrade) { mutableStateOf(upgrade == null || ImageCache.cached(upgrade.url) != null) }
+    var art by remember { mutableStateOf(landscape.takeIf { ready }) }
+    // Skip artwork requests for titles passed over while holding the stick.
+    LaunchedEffect(landscape, upgrade) {
+        if (upgrade == null) delay(180)
+        else if (!ready) {
+            art = null
+            delay(180)
+            ready = ImageCache.load(upgrade.url) != null
+        }
+        art = landscape.takeIf { ready }
+    }
+    val cover = if (art == null) {
+        detailCover?.takeIf { ready } ?: item?.artwork() ?: collection?.posterUrl.artworkRef(collection?.posterThumbhash)
+    } else null
     Box(Modifier.fillMaxWidth().height(248.dp)) {
         Crossfade(art, Modifier.matchParentSize(), tween(240), label = "homeBackdrop") { image ->
             if (image != null) {
@@ -792,7 +803,7 @@ private fun SectionPreview(
                 }
             }
         }
-        if (cover != null && art == null) {
+        if (cover != null) {
             val width = if (book) 212.dp else 141.dp
             RemoteImage(cover.url, Modifier.align(Alignment.CenterEnd).padding(end = 76.dp)
                 .size(width, 212.dp).clip(TvCardShape).border(1.dp, Color.White.copy(.14f), TvCardShape),

@@ -156,7 +156,8 @@ Added desktop platform actuals/sources:
     It shows the source resolution, dynamic range, audio codec and channel
     layout when supplied. Audiobook tiles and previews fit the full cover
     inside a square frame. A poster repeated as a backdrop stays a cover.
-    A distinct wide backdrop still uses the full preview.
+    Home keeps the row cover while a sharper poster or wide backdrop loads
+    and leaves it in place if that image fails.
     Discover uses the same preview. While browsing, both views fetch logos
     and the first three cast portraits for up to two titles either side
     and the landing card in each adjoining row. Moving outside that window

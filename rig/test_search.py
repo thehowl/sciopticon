@@ -124,12 +124,13 @@ class Catalog(http.server.BaseHTTPRequestHandler):
             data["sections"].insert(0, row)
             if front.translations:
                 # The same film moves both down a row and across a column.
-                other = dict(content_id=front.series, type="series", title="Series")
+                other = dict(content_id=front.series, type="series", title="Series", poster_url=front.url + "/art/poster")
                 row["items"].insert(0, other)
                 data["sections"].insert(0, dict(row, id="added", title="New", items=[other]))
         elif path.endswith("/catalog/items/" + front.series):
             front.series_reads += 1
             data.update(logo_url=front.url + "/art/logo", pending_translation_language="fr",
+                        backdrop_url=front.url + "/art/missing",
                         cast=[dict(name="Sophie Taylor", order=1, photo_url=front.url + "/art/actor")])
         elif path.endswith("/catalog/items/" + front.movie):
             if front.translations:
@@ -147,6 +148,9 @@ class Catalog(http.server.BaseHTTPRequestHandler):
         if path.startswith("/art/"):
             assert not self.headers.get("Authorization")
             front.art.append(path)
+            if path == "/art/missing":
+                self.send_error(404)
+                return
             self.send_response(200)
             self.send_header("Content-Type", "image/png")
             reply = front.image
@@ -215,9 +219,16 @@ def exercise(root, password, headers, movie, series):
     reads = front.series_reads
     actions("Left")
     wait_screen(.65)
-    rig.shot("adjacent-title")
+    # A missing detail backdrop must leave the orange row poster in the preview.
+    eventually(lambda: "/art/missing" in front.art, timeout=6)
+    frame = rig.shot("adjacent-title")
+    width, height = map(int, rig.run(["identify", "-format", "%w %h", str(frame)]).stdout.split())
+    rgb = rig.pixel(frame, int(width * .88), int(height * .28))
+    assert rgb == (255, 165, 0), rgb
+    print("PASS Home keeps the focused poster when its detail backdrop fails")
     actions("Right")
-    assert front.series_reads == reads and sorted(front.art) == ["/art/actor", "/art/logo"]
+    assert front.series_reads == reads
+    assert sorted(p for p in front.art if p != "/art/poster") == ["/art/actor", "/art/logo", "/art/missing"]
     assert front.translations == 1
     print("PASS adjacent logo and cast loaded before focus and reused without speculative translation")
     mark = len(read_log())
