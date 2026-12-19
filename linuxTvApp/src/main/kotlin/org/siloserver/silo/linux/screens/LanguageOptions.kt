@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -318,9 +319,11 @@ internal fun SubtitleOptions(
     val shown = positionOverride?.value?.let { style.copy(position = it) } ?: style
     val options = buildList {
         fun <T> option(
-            title: String, current: T, values: Map<T, String>, change: SubtitleAppearance.(T) -> SubtitleAppearance,
+            title: String, current: T, values: Map<T, String>,
+            adjust: ((Int) -> Unit)? = null, accessory: (@Composable (Color) -> Unit)? = null,
+            change: SubtitleAppearance.(T) -> SubtitleAppearance,
         ) {
-            add(TvOption("$title    ·    ${values[current] ?: current}") {
+            add(TvOption("$title    ·    ${values[current] ?: current}", adjust = adjust, accessory = accessory) {
                 // A different client can save colors and percentages outside our presets.
                 val ids = (values.keys + current).toList()
                 val choices = ids.map { id ->
@@ -337,12 +340,21 @@ internal fun SubtitleOptions(
                 }
             })
         }
+        fun colorOption(
+            title: String, hex: String, palette: Map<String, String>, change: SubtitleAppearance.(String) -> SubtitleAppearance,
+        ) {
+            val current = "#" + hex.removePrefix("#").lowercase()
+            val swatches = (palette.keys + current).toList()
+            option(title, current, palette, adjust = { delta ->
+                swatches.getOrNull(swatches.indexOf(current) + delta)?.let { settings.saveAppearance(style.change(it)) }
+            }, accessory = { ink -> SubtitleSwatches(swatches, current, ink) }, change = change)
+        }
         val sizes = listOf("Small", "Medium", "Large", "Extra large", "Largest")
         option("Size", style.fontSize, SubtitleFontSizePreset.entries.associateWith { sizes[it.ordinal] }) { copy(fontSize = it) }
         option("Font", style.fontFamily, mapOf("sans-serif" to "Sans serif", "serif" to "Serif", "monospace" to "Monospace")) {
             copy(fontFamily = it)
         }
-        option("Text color", style.fontColor.lowercase(), colors) { copy(fontColor = it) }
+        colorOption("Text color", style.fontColor, colors) { copy(fontColor = it) }
         val interval = if (inPlayer) 25 else 5
         fun opacity(current: Int, min: Int) =
             ((min..100 step interval) + current).toSortedSet().associateWith { "$it%" }
@@ -352,18 +364,21 @@ internal fun SubtitleOptions(
         option("Background", style.backgroundStyle, SubtitleBackgroundStylePreset.entries.associateWith { it.name }) {
             copy(backgroundStyle = it)
         }
-        option("Background color", style.backgroundColor.lowercase(), darkColors) { copy(backgroundColor = it) }
+        colorOption("Background color", style.backgroundColor, darkColors) { copy(backgroundColor = it) }
         option("Background opacity", style.backgroundOpacity, opacity(style.backgroundOpacity, 0)) { copy(backgroundOpacity = it) }
         add(TvOption("Outline    ·    ${if (style.textOutline) "On" else "Off"}") {
             settings.saveAppearance(style.copy(textOutline = !style.textOutline))
         })
-        option("Outline color", style.textOutlineColor.lowercase(), darkColors) { copy(textOutlineColor = it) }
+        colorOption("Outline color", style.textOutlineColor, darkColors) { copy(textOutlineColor = it) }
         option("Position", shown.position, SubtitlePositionPreset.entries.associateWith {
             if (it == SubtitlePositionPreset.LowerThird) "Lower third" else it.name
         }) { copy(position = it) }
         if (settings.supports(Keys.SubtitleBrightness)) {
             val current = settings.brightness.sdr
-            add(TvOption("Brightness    ·    $current%") {
+            add(TvOption("Brightness    ·    $current%", adjust = { delta ->
+                val next = (current + delta * 10).coerceIn(SubtitleBrightness.MIN, SubtitleBrightness.MAX)
+                if (next != current) settings.saveBrightness(next)
+            }) {
                 val levels = (SubtitleBrightness.STEPS + current).distinct().sortedDescending()
                 val choices = levels.map { percent ->
                     TvOption("$percent%" + if (percent == current) "    ·    Selected" else "") {
@@ -388,8 +403,11 @@ internal fun SubtitleOptions(
         }
         add(TvOption("Back", onBack))
     }
+    val shortcut = if (options.getOrNull(focus.intValue)?.adjust != null) {
+        "{Left}{Right} Adjust    {Select} All choices\n"
+    } else ""
     TvOptionList("Subtitle appearance", options, onBack,
-        (if (settings.profileSubtitles) "Changes apply across devices for this profile. " else "Changes stay on this device. ") +
+        shortcut + (if (settings.profileSubtitles) "Changes apply across devices for this profile. " else "Changes stay on this device. ") +
             if (deferred) "VLC updates on the next play. Position requires mpv."
             else "Styled and image subtitles may keep their own layout.",
         error = settings.error, busy = settings.busy, focus = focus,

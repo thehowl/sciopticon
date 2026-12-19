@@ -28,13 +28,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 
-internal class TvOption(val label: String, val deviceOverride: Boolean, val select: () -> Unit) {
-    constructor(label: String, select: () -> Unit) : this(label, false, select)
+internal class TvOption(
+    val label: String,
+    val deviceOverride: Boolean = false,
+    val adjust: ((Int) -> Unit)? = null,
+    val accessory: (@Composable (Color) -> Unit)? = null,
+    val select: () -> Unit,
+) {
+    constructor(label: String, select: () -> Unit) : this(label, false, select = select)
 }
 
 @Composable
@@ -64,7 +71,10 @@ internal fun TvOptionList(
         when (action) {
             TvAction.Up -> position = (focused - 1).coerceAtLeast(0)
             TvAction.Down -> if (items.isNotEmpty()) position = (focused + 1).coerceAtMost(items.lastIndex)
-            TvAction.Left, TvAction.Right -> if (!busy) adjust?.invoke(if (action == TvAction.Left) -1 else 1)
+            TvAction.Left, TvAction.Right -> if (!busy) {
+                val change = items.getOrNull(focused)?.adjust ?: adjust
+                change?.invoke(if (action == TvAction.Left) -1 else 1)
+            }
             TvAction.Select -> activate(focused)
             TvAction.Options -> if (!busy && focused in items.indices) onOptions?.invoke(focused)
             TvAction.Back -> if (!busy) onBack()
@@ -72,7 +82,7 @@ internal fun TvOptionList(
         }
     }
     OptionPanel(title, if (busy) busyLabel else hint, error, items.map { it.label }, focusedIndex(), ::activate,
-        heading, deviceOverride = { items[it].deviceOverride }, preview = preview)
+        heading, items::get, preview)
 }
 
 @Composable
@@ -84,7 +94,7 @@ internal fun OptionPanel(
     focused: Int,
     activate: (Int) -> Unit,
     heading: ((Int) -> String?)? = null,
-    deviceOverride: (Int) -> Boolean = { false },
+    optionAt: (Int) -> TvOption? = { null },
     preview: (@Composable () -> Unit)? = null,
 ) {
     val scroll = rememberLazyListState()
@@ -133,13 +143,18 @@ internal fun OptionPanel(
                     val color = if (active) TvColors.FocusedContent else TvColors.OnSurface
                     Text(parts.first(), Modifier.weight(1f), color = color, style = MaterialTheme.typography.titleMedium,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (deviceOverride(i)) {
+                    val option = optionAt(i)
+                    option?.accessory?.invoke(color)
+                    if (option?.deviceOverride == true) {
                         Text("This device", Modifier.clip(RoundedCornerShape(5.dp))
                             .background(color.copy(alpha = .12f)).padding(horizontal = 8.dp, vertical = 2.dp),
                             color = color, style = MaterialTheme.typography.labelSmall)
                     }
                     if (parts.size == 2) {
-                        Text(parts.last(), Modifier.widthIn(max = 300.dp).padding(start = 16.dp), color = if (active) color else TvColors.SecondaryText,
+                        // Keep the swatches in place when the selected color name changes.
+                        val space = if (option?.accessory != null) 112.dp else 0.dp
+                        Text(parts.last(), Modifier.widthIn(min = space, max = 300.dp).padding(start = 16.dp),
+                            color = if (active) color else TvColors.SecondaryText,
                             style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.End,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }

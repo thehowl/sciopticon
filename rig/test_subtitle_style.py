@@ -93,6 +93,17 @@ def exercise(root, base, password, headers):
     assert profile_style()["value"] == style
     assert profile_value("subtitle_brightness")["value"] == dict(brightness, sdr=100)
     print("PASS reset defaults to Cancel and restores the profile style and SDR brightness without changing HDR")
+    # Adjust the focused color and brightness without opening their pickers.
+    change("Down Down Right")
+    rig.shot("profile-yellow")
+    assert profile_style()["value"] == dict(style, fontColor="#ffff00")
+    change("Left")
+    change("Down " * (8 if "textOpacity" in style else 7) + "Left")
+    assert profile_value("subtitle_brightness")["value"] == dict(brightness, sdr=90)
+    change("Right")
+    assert profile_value("subtitle_brightness")["value"] == dict(brightness, sdr=100)
+    actions("Up " * 10)
+    print("PASS inline color and SDR adjustments respect profile scope and preserve other ranges")
     change("Select Up Select")
     mark = len(read_log())
     change("Back Down Down Down Select Down Select")

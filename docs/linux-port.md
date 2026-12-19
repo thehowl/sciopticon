@@ -507,6 +507,9 @@ Added desktop platform actuals/sources:
     Phone adjustments stay temporary in either mode. A subtitle
     picker previews the focused value and opens at the current choice,
     including custom colors and percentages from another client.
+    The color rows show the available swatches with a ring around the
+    saved choice. Colors and SDR brightness can also be adjusted directly
+    on the row. Brightness changes in 10-point steps from the saved value.
     Both players apply text styles and SDR brightness. The bundled mpv
     also supports position changes and editing during playback. It lifts
     bottom captions above the timeline while the controls are visible.
