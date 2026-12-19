@@ -160,23 +160,33 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
     }
     if (key == Keys.PreferredQuality || key == Keys.MaxBitrateKbps) {
         val ceiling = key == Keys.PreferredQuality
-        val choices = buildList {
-            fun choose(label: String, value: JsonPrimitive?) {
-                add(TvOption(label) { settings.save(key, value); picker = null })
-            }
+        // A missing override inherits the profile. JSON null pins "No limit"
+        // on this device even when the profile has a bitrate ceiling.
+        val current = when {
+            !settings.overridden(key) -> null
+            ceiling -> JsonPrimitive(settings.resolution)
+            else -> JsonPrimitive(settings.bitrate)
+        }
+        val choices = buildList<Pair<String, JsonPrimitive?>> {
+            add("Use profile setting" to null)
             if (ceiling) {
-                QualityChoices.RESOLUTIONS.forEach { choose(resolution(it.value), JsonPrimitive(it.value)) }
-                if (settings.overridden(key)) choose("Use profile setting", null)
+                QualityChoices.RESOLUTIONS.forEach { add(resolution(it.value) to JsonPrimitive(it.value)) }
             } else {
                 QualityChoices.bitrateChoices(settings.bitrate).forEach {
-                    if (it.value == null) choose("Use profile setting", null)
-                    else choose(bitrate(it.value), JsonPrimitive(it.value))
+                    add(bitrate(it.value) to JsonPrimitive(it.value))
                 }
             }
         }
-        TvOptionList(if (ceiling) "Maximum resolution" else "Maximum bitrate", choices, { picker = null },
+        val options = choices.map { (label, value) ->
+            TvOption(label + if (value == current) "    ·    Selected" else "") {
+                if (value != current) settings.save(key, value)
+                picker = null
+            }
+        }
+        TvOptionList(if (ceiling) "Maximum resolution" else "Maximum bitrate", options, { picker = null },
             if (ceiling) "Auto lets Silo choose a version for your screen and connection."
-            else "For new video sessions on this device. The profile default has no limit unless one is set.")
+            else "Choose a bitrate limit for new videos on this device, or follow the profile’s setting.",
+            focus = remember(key) { mutableIntStateOf(choices.indexOfFirst { it.second == current }.coerceAtLeast(0)) })
         return
     }
     if (key == Keys.PassOutThreshold) {

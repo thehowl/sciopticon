@@ -466,7 +466,10 @@ Added desktop platform actuals/sources:
   - Autoplay stops for confirmation after the configured number of
     consecutive automatic starts. The limit defaults to three, per viewer.
   - Video starts use the shared file selector and this device’s effective
-    resolution and bitrate limits. A manual quality pick carries the selected
+    resolution and bitrate limits. In Playback and spoilers, **No limit**
+    removes the bitrate cap on this device. **Use profile setting** follows
+    the profile’s current limit and future changes. Both quality menus open
+    on the saved choice. A manual quality pick carries the selected
     stream’s bitrate through track changes and retries. Auto restores the cap.
     `BufferingQualityController` handles sustained stalls, prompts and undo.
     The local relay measures upstream media reads separately from decoder
