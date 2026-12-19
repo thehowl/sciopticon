@@ -2,9 +2,9 @@
 
 A native [Silo](https://github.com/Silo-Server) client for Steam Deck Gaming Mode and x86-64 Linux. The download includes Java, mpv and its codecs.
 
-<video controls width="800" src="https://drop.howl.moe/bd13a2423d-sciopticon-demo.mp4?v=1" aria-label="Browse a series, play an episode, skip ahead and explore On Deck in Sciopticon"></video>
+<video controls width="800" src="https://drop.howl.moe/6d9bca724d-sciopticon-demo.mp4?v=2" aria-label="Browse a series, play an episode, skip ahead and explore On Deck in Sciopticon"></video>
 
-[Watch the 28-second demo (silent MP4)](https://drop.howl.moe/bd13a2423d-sciopticon-demo.mp4?v=1)
+Watch the 28-second demo (silent, 60 fps): [MP4](https://drop.howl.moe/6d9bca724d-sciopticon-demo.mp4?v=2) · [WebM](https://drop.howl.moe/8767234373-sciopticon-demo.webm?v=2)
 
 ## Installation
 
