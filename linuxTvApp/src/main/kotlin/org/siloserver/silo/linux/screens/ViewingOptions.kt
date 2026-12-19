@@ -241,31 +241,28 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
     val resetOption = TvOption("Reset playback for this device…") { reset = ChangeStep.Confirm }
     val options = buildList {
         fun toggle(key: String, label: String, current: Boolean) {
-            if (settings.supports(key)) add(TvOption("$label    ·    ${enabled(current)}") {
+            if (settings.supports(key)) add(TvOption("$label    ·    ${enabled(current)}", settings.overridden(key)) {
                 settings.save(key, JsonPrimitive(!current))
             })
         }
-        if (settings.supports(Keys.IntroSkipMode)) add(TvOption("Intros    ·    ${settings.intro.label()}") { picker = Keys.IntroSkipMode })
+        fun choice(key: String, label: String, value: String) {
+            if (settings.supports(key)) add(TvOption("$label    ·    $value", settings.overridden(key)) { picker = key })
+        }
+        choice(Keys.IntroSkipMode, "Intros", settings.intro.label())
         toggle(Keys.AutoSkipRecap, "Skip recaps", settings.skipRecap)
         toggle(Keys.AutoSkipCredits, "Skip credits", settings.skipCredits)
-        if (settings.supports(Keys.NextUpEnabled)) {
-            add(TvOption("Up Next for episodes    ·    ${enabled(settings.showNextUp)}") { picker = Keys.NextUpEnabled })
-        }
+        choice(Keys.NextUpEnabled, "Up Next for episodes", enabled(settings.showNextUp))
         val autoplay = if (settings.showNextUp) "Play next automatically" else "Autoplay in shuffle"
-        add(TvOption("$autoplay    ·    ${enabled(settings.autoplay)}") { settings.setAutoplay(!settings.autoplay) })
-        if (settings.showNextUp && settings.supports(Keys.NextUpPromptSeconds)) {
-            add(TvOption("Up Next timing    ·    ${seconds(settings.nextPrompt, "At the end")}") { picker = Keys.NextUpPromptSeconds })
-        }
+        add(TvOption("$autoplay    ·    ${enabled(settings.autoplay)}", settings.overridden(Keys.AutoPlayNext)) {
+            settings.setAutoplay(!settings.autoplay)
+        })
+        if (settings.showNextUp) choice(Keys.NextUpPromptSeconds, "Up Next timing", seconds(settings.nextPrompt, "At the end"))
         add(TvOption("Resume rewind    ·    ${seconds(settings.rewind, "Off")}") { picker = Keys.ResumeRewindSeconds })
         toggle(SettingKeys.CATALOG_HIDE_UNWATCHED_EPISODE_IMAGES, "Hide unwatched episode images", settings.spoilers.hideImages)
         toggle(SettingKeys.CATALOG_HIDE_UNWATCHED_EPISODE_OVERVIEWS, "Hide unwatched descriptions", settings.spoilers.hideOverviews)
         add(TvOption("Still watching?    ·    ${limit(settings.autoplayLimit)}") { picker = Keys.PassOutThreshold })
-        if (settings.supports(Keys.PreferredQuality)) add(TvOption("Maximum resolution    ·    ${resolution(settings.resolution)}") {
-            picker = Keys.PreferredQuality
-        })
-        if (settings.supports(Keys.MaxBitrateKbps)) add(TvOption("Maximum bitrate    ·    ${bitrate(settings.bitrate)}") {
-            picker = Keys.MaxBitrateKbps
-        })
+        choice(Keys.PreferredQuality, "Maximum resolution", resolution(settings.resolution))
+        choice(Keys.MaxBitrateKbps, "Maximum bitrate", bitrate(settings.bitrate))
         intervals.forEach { (id, label) ->
             val audio = id == SettingKeys.PLAYER_AUDIOBOOK_SKIP_BACK_SECONDS || id == SettingKeys.PLAYER_AUDIOBOOK_SKIP_FORWARD_SECONDS
             if (settings.supports(id) && (!audio || settings.showAudio)) {
@@ -286,9 +283,7 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         if (settings.overridden(Keys.ThemeMusicLoop)) add(TvOption("Use profile repeat setting") {
             settings.save(Keys.ThemeMusicLoop, null)
         })
-        if (settings.supports(Keys.BufferingQualityMode)) add(TvOption("Lower quality when buffering    ·    ${settings.bufferingMode.label()}") {
-            picker = Keys.BufferingQualityMode
-        })
+        choice(Keys.BufferingQualityMode, "Lower quality when buffering", settings.bufferingMode.label())
         if (settings.supports(Keys.VideoGravity)) add(TvOption("Default video sizing    ·    ${settings.videoSizing.name}") {
             picker = Keys.VideoGravity
         })

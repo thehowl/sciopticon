@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +32,9 @@ import androidx.compose.ui.unit.dp
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 
-internal class TvOption(val label: String, val select: () -> Unit)
+internal class TvOption(val label: String, val deviceOverride: Boolean, val select: () -> Unit) {
+    constructor(label: String, select: () -> Unit) : this(label, false, select)
+}
 
 @Composable
 internal fun TvOptionList(
@@ -67,7 +70,8 @@ internal fun TvOptionList(
             else -> Unit
         }
     }
-    OptionPanel(title, if (busy) busyLabel else hint, error, items.map { it.label }, focusedIndex(), ::activate, heading, preview)
+    OptionPanel(title, if (busy) busyLabel else hint, error, items.map { it.label }, focusedIndex(), ::activate,
+        heading, deviceOverride = { items[it].deviceOverride }, preview = preview)
 }
 
 @Composable
@@ -79,6 +83,7 @@ internal fun OptionPanel(
     focused: Int,
     activate: (Int) -> Unit,
     heading: ((Int) -> String?)? = null,
+    deviceOverride: (Int) -> Boolean = { false },
     preview: (@Composable () -> Unit)? = null,
 ) {
     val scroll = rememberLazyListState()
@@ -125,6 +130,11 @@ internal fun OptionPanel(
                     val color = if (active) TvColors.FocusedContent else TvColors.OnSurface
                     Text(parts.first(), Modifier.weight(1f), color = color, style = MaterialTheme.typography.titleMedium,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (deviceOverride(i)) {
+                        Text("This device", Modifier.clip(RoundedCornerShape(5.dp))
+                            .background(color.copy(alpha = .12f)).padding(horizontal = 8.dp, vertical = 2.dp),
+                            color = color, style = MaterialTheme.typography.labelSmall)
+                    }
                     if (parts.size == 2) {
                         Text(parts.last(), Modifier.widthIn(max = 300.dp).padding(start = 16.dp), color = if (active) color else TvColors.SecondaryText,
                             style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.End,

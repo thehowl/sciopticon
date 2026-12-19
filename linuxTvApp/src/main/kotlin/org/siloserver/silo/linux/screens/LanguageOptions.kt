@@ -127,11 +127,13 @@ internal fun LanguageOptions(app: SiloAppState, onBack: () -> Unit) {
                 id == Keys.AudioLanguage && value.isNullOrBlank() -> "Original language"
                 else -> language(value)
             }
-            add(TvOption("$title    ·    $label") { picker = id })
+            add(TvOption("$title    ·    $label", settings.overridden(id)) { picker = id })
         }
         if (settings.supports(forced)) {
             val show = settings.value(forced).toBoolean()
-            add(TvOption("Forced subtitles    ·    ${if (show) "On" else "Off"}") { settings.save(forced, JsonPrimitive(!show)) })
+            add(TvOption("Forced subtitles    ·    ${if (show) "On" else "Off"}", settings.overridden(forced)) {
+                settings.save(forced, JsonPrimitive(!show))
+            })
         }
         if (settings.supports(Keys.SubtitleAppearance)) add(TvOption("Subtitle appearance") { picker = Keys.SubtitleAppearance })
         if (settings.supports(descriptions)) {
