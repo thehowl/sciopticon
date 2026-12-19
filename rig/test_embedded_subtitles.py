@@ -22,12 +22,27 @@ def embedded_movie(root):
             f"{i + 1}\n00:00:{i * 2:02},000 --> 00:00:{i * 2 + 2:02},000\n{text}\n\n"
             for i in range(29)
         ))
+    # A red square at the left edge of the video, outside the title-safe area.
+    sign = root / "sign.ass"
+    sign.write_text(r"""[Script Info]
+ScriptType: v4.00+
+PlayResX: 640
+PlayResY: 360
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Edge,Arial,24,&H000000FF,&H00000000,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:58.00,Edge,,0,0,0,,{\pos(3,170)\p1}m 0 0 l 20 0 20 20 0 20
+""")
     # The second subtitle has source stream index 4, container ID 5 and mpv sid 2.
     subprocess.run([
-        "ffmpeg", "-v", "error", "-i", movie, "-i", first, "-i", second, "-t", "240",
-        "-map", "0:v", "-map", "0:a", "-map", "1:s", "-map", "0:a", "-map", "2:s", "-c", "copy",
-        "-metadata:s:s:0", "language=ita", "-metadata:s:s:1", "language=fra",
-        "-disposition:s:0", "0", "-disposition:s:1", "0", movie.with_suffix(".mkv"),
+        "ffmpeg", "-v", "error", "-i", movie, "-i", first, "-i", second, "-i", sign, "-t", "240",
+        "-map", "0:v", "-map", "0:a", "-map", "1:s", "-map", "0:a", "-map", "2:s", "-map", "3:s",
+        # Keep simultaneous cues together even when the next subtitle is far away.
+        "-c", "copy", "-max_interleave_delta", "0",
+        "-metadata:s:s:0", "language=ita", "-metadata:s:s:1", "language=fra", "-metadata:s:s:2", "language=jpn",
+        "-disposition:s:0", "0", "-disposition:s:1", "0", "-disposition:s:2", "0", movie.with_suffix(".mkv"),
     ], check=True)
     movie.unlink()
 
@@ -69,7 +84,19 @@ def exercise(base):
     wait_log("video-state:PAUSED", after=mark)
     paused = len(read_log())
     position = choose(2, 2)
-    assert choose(0, -1) == position
+
+    def red_sign(name):
+        wait_screen(.65)
+        rgb = subprocess.check_output(["convert", rig.shot(name), "-gravity", "West", "-crop", "8x8+12+0",
+                                       "-scale", "1x1!", "-depth", "8", "rgb:-"])
+        r, g, b = rgb
+        return r > 190 and g < 65 and b < 65
+
+    assert choose(3, 3) == position and red_sign("sign")
+    assert choose(2, 2) == position and not red_sign("text")
+    assert choose(3, 3) == position and red_sign("returned")
+    assert choose(0, -1) == position and not red_sign("cleared")
+    print("PASS the authored ASS sign returns at the left edge and clears on SubRip and Off")
     assert "player-play:" not in read_log()[paused:] and "video-state:PLAYING" not in read_log()[paused:]
     print("PASS paused subtitle change and Off keep the same position", position)
     drive.tap("X", .5)
@@ -81,8 +108,8 @@ def exercise(base):
     rig.shot("second")
     log = read_log()[start:]
     assert log.count("player-started:") == log.count("video-engine:mpv") == 1
-    assert log.count("player-replan:") == 4 and "player-seek:" not in log and "subtitle-artifact:" not in log
-    print("PASS two embedded languages and Off use four server decisions with one mpv start and no seek")
+    assert log.count("player-replan:") == 7 and "player-seek:" not in log and "subtitle-artifact:" not in log
+    print("PASS all three embedded tracks and Off use seven server decisions with one mpv start and no seek")
     assert "skip-prompt:intro:" not in read_log()[dismissed:]
     print("PASS switching captions does not bring back a dismissed intro")
     actions("Back")

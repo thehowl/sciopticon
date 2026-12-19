@@ -238,7 +238,9 @@ private fun desktopPlaybackContext(
         videoCodecs = caps.codecsVideo,
         audioDecodeCodecs = caps.codecsAudio,
         subtitles = if (embeddedSubtitles) subs.copy(nativeEmbedded = listOf(
-            NativeEmbeddedSubtitleCapability("mkv", listOf("subrip"), "container_track_id"),
+            // libass reads styles and attached fonts from the original Matroska stream.
+            NativeEmbeddedSubtitleCapability("mkv", listOf("subrip", "ass"), "container_track_id",
+                assStyling = true, fontAttachments = true),
             NativeEmbeddedSubtitleCapability("mp4", listOf("mov_text"), "container_track_id"),
         )) else subs,
         features = listOf("track_switching", "buffer_reporting"),

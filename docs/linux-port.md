@@ -535,9 +535,12 @@ Added desktop platform actuals/sources:
     Both players apply text styles and SDR brightness. The bundled mpv
     also supports position changes and editing during playback. It lifts
     bottom captions above the timeline while the controls are visible.
-    With `embedded_subtitles_v1`, mpv can switch between SubRip tracks
-    in Matroska or timed text in MP4 and turn them off without restarting
-    solo video. Silo must confirm the same stream and mpv must match the
+    With `embedded_subtitles_v1`, mpv can switch between SubRip and ASS
+    tracks in Matroska or timed text in MP4 and turn them off without
+    restarting solo video. For ASS, mpv uses the font attachments and
+    positions in the original file. When the Matroska index records cue
+    durations, mpv can look back up to 30 seconds for an overlapping cue.
+    Silo must confirm the same stream and mpv must match the
     container track ID and stream index. An unconfirmed track falls back
     to server delivery. If Silo refuses a subtitle change, playback
     continues with the previous captions when available. VLC continues
