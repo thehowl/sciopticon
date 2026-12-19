@@ -675,6 +675,12 @@ private val DesktopPlaybackSession.managesRange get() =
     CLIENT_MANAGED_DYNAMIC_RANGE_V1_CLAIM in
         request.clientPlaybackContext.deliveries[DELIVERY_CLASS_ORIGINAL_HTTP]?.validatedClaims.orEmpty()
 
+internal fun DesktopPlaybackSession.decoderHeight(app: SiloAppState, lowerHeights: List<Int>): Int? {
+    val auto = app.autoVideo(request.qualityPreference, request.bandwidthCapKbps, request.bandwidthEstimateKbps, managesRange)
+    val source = sourceVersion.takeUnless { request.allowAlternateVersions == false }
+    return auto?.decoderHeight(source, plan.source.bitrateKbps, lowerHeights, versions)
+}
+
 internal val DesktopPlaybackSession.toneMapsOriginal get() =
     managesRange && delivery == PlaybackDelivery.ORIGINAL_HTTP && plan.source.dynamicRange != "sdr"
 

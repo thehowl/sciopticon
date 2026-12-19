@@ -532,8 +532,10 @@ Added desktop platform actuals/sources:
     follows the same **Ask first**, **Automatically** or **Never** setting.
     When the same edition and part have a smaller compatible file at a lower
     bitrate, a temporary cap just below the current rate lets Silo try it
-    before encoding. Silo still checks the selected tracks. Undo restores
-    the viewer’s cap. Neither operation changes the learned connection limit.
+    before encoding. For example, a 4K film that starts dropping frames after
+    undocking can switch to an existing 1080p file on the Deck. Silo still
+    checks the selected tracks. Undo restores the viewer’s cap. Neither
+    operation changes the learned connection limit.
     The local relay measures upstream media reads separately from decoder
     backpressure. Subtitle traffic and network outages don't teach the
     server a slower bitrate. On servers with `connection_recovery_v1`,

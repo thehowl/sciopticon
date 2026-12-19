@@ -118,10 +118,10 @@ internal class DesktopBuffering(private val app: SiloAppState, scope: CoroutineS
                 nextSample = time + 1_000
                 val stats = video.stats()
                 if (drops.sample(time, stats.fps, stats.droppedFrames)) {
-                    val screen = app.viewing.viewport.height
-                    val lower = lowerHeights.filter { it <= screen }.maxOrNull() ?: lowerHeights.min()
-                    app.trace("video-frame-drops:height=$lower")
-                    controller.onSlowDecoder(lower)
+                    active.decoderHeight(app, lowerHeights)?.let { lower ->
+                        app.trace("video-frame-drops:height=$lower")
+                        controller.onSlowDecoder(lower)
+                    }
                 }
             }
         }

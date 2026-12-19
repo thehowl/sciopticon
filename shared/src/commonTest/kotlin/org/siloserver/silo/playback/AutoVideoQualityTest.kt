@@ -131,6 +131,21 @@ class AutoVideoQualityTest {
     }
 
     @Test
+    fun undockingDoesNotForceAnEncodeWhenTheOnlySmallerOriginalIsAboveTheScreenSize() {
+        val heights = listOf(1080, 720, 480, 360)
+        val pair = listOf(uhd, full)
+        val reduced = deck.decoderHeight(uhd, 24_000, heights, pair)
+        assertEquals(1080, reduced)
+        assertEquals(23_999, deck.decoderCapKbps(uhd, 24_000, reduced, pair))
+        assertEquals(720, deck.decoderHeight(uhd, 24_000, heights, files))
+        assertEquals(720, deck.decoderHeight(null, 24_000, heights, pair))
+        assertEquals(720, deck.decoderHeight(uhd, 24_000, heights, listOf(uhd, full.copy(hdr = true))))
+        assertEquals(720, deck.decoderHeight(uhd, 24_000, listOf(720, 480), pair))
+        assertEquals(720, AutoVideoQuality(1280, 800, caps, capKbps = 4_000)
+            .decoderHeight(uhd, 24_000, heights, pair))
+    }
+
+    @Test
     fun smallerOriginalMustMatchThePlayingPartAndPresentation() {
         fun part(file: FileVersion) = file.copy(presentationKind = "multipart_movie", presentationGroupKey = "a",
             presentationPartIndex = 1, presentationPartTotal = 2)

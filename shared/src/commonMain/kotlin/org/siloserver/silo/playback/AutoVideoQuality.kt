@@ -60,6 +60,24 @@ class AutoVideoQuality(
         return if (rate <= 0) capKbps != null else rate > budget
     }
 
+    private fun smallestAlternateHeight(source: FileVersion, sourceKbps: Int, versions: List<FileVersion>): Int? {
+        if (sourceKbps <= SpeedTestMeter.MIN_KBPS) return null
+        val limit = minOf(sourceKbps - 1, SpeedTestMeter.MAX_KBPS)
+        return versions.asSequence().filter {
+            it.fileId != source.fileId && it.isSamePresentationAs(source) &&
+                (it.presentationPartIndex ?: 1) == (source.presentationPartIndex ?: 1) &&
+                it.videoKbps() in 1..limit && !needsVideoConversion(it)
+        }.map { it.sourceHeight() }.filter { it > 0 }.minOrNull()
+    }
+
+    /** After undocking, a smaller original can still be larger than the screen.
+     * Allow the lowest offered step that can play it instead of forcing an encode. */
+    fun decoderHeight(source: FileVersion?, sourceKbps: Int, lowerHeights: List<Int>, versions: List<FileVersion>): Int {
+        val target = lowerHeights.filter { it <= height }.maxOrNull() ?: lowerHeights.min()
+        val alternate = source?.let { smallestAlternateHeight(it, sourceKbps, versions) } ?: return target
+        return lowerHeights.filter { it >= target && it >= alternate }.minOrNull() ?: target
+    }
+
     /**
      * A height limit alone asks Silo to encode the current file. Auto looks
      * for a smaller original first when the current rate exceeds a cap. Use
@@ -67,14 +85,8 @@ class AutoVideoQuality(
      * temporary playback limit, never a measurement of connection speed.
      */
     fun decoderCapKbps(source: FileVersion, sourceKbps: Int, maxHeight: Int, versions: List<FileVersion>): Int? {
-        if (sourceKbps <= SpeedTestMeter.MIN_KBPS) return capKbps
-        val limit = minOf(sourceKbps - 1, capKbps ?: SpeedTestMeter.MAX_KBPS)
-        val smaller = versions.any {
-            it.fileId != source.fileId && it.isSamePresentationAs(source) &&
-                (it.presentationPartIndex ?: 1) == (source.presentationPartIndex ?: 1) &&
-                it.sourceHeight() in 1..maxHeight && it.videoKbps() in 1..limit && !needsVideoConversion(it)
-        }
-        return if (smaller) limit else capKbps
+        val alternate = smallestAlternateHeight(source, sourceKbps, versions) ?: return capKbps
+        return if (alternate <= maxHeight) minOf(sourceKbps - 1, capKbps ?: SpeedTestMeter.MAX_KBPS) else capKbps
     }
 
     /**
