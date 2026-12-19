@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.mutableIntStateOf
@@ -87,7 +88,9 @@ internal fun OptionPanel(
     preview: (@Composable () -> Unit)? = null,
 ) {
     val scroll = rememberLazyListState()
-    LaunchedEffect(focused, labels.size) {
+    // Docking can move the selected row out of view without changing focus.
+    val viewport by remember { derivedStateOf { scroll.layoutInfo.viewportSize } }
+    LaunchedEffect(focused, labels.size, viewport) {
         val layout = scroll.layoutInfo
         val row = layout.visibleItemsInfo.firstOrNull { it.index == focused }
         if (row == null || row.offset < 0 || row.offset + row.size > layout.viewportEndOffset - layout.afterContentPadding) {

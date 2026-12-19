@@ -27,7 +27,7 @@ def bounds(title):
 
 def resize(name, label, video=False):
     mode(name)
-    check_display(name, label, video)
+    return check_display(name, label, video)
 
 
 def check_display(name, label, video=False):
@@ -48,9 +48,27 @@ def check_display(name, label, video=False):
         # On the TV this colour bar is beyond the original Deck window.
         assert rig.is_video_color(rig.pixel(frame, int(width * .78), height // 2)), label
     print(f"PASS {label}: {name} covers the display with " + " and ".join(windows))
+    return frame
 
 
 def exercise():
+    # Shrinking an open list must keep its last control visible and selected.
+    drive.tap("START", .4)
+    actions("Down Select")
+    wait_log("navigate:Settings")
+    actions("Down " * 6 + "Select")
+    wait_log("viewing-options")
+    actions("Down " * 30)
+    check_display("1280x800", "settings")
+    frame = resize("1280x720", "settings-short")
+    # Sample the left padding of the highlighted row, clear of text and rounded corners.
+    strip = subprocess.check_output(["convert", frame, "-crop", "1x720+543+0", "-depth", "8", "gray:-"])
+    assert sum(p > 200 for p in strip) >= 50, "Selected setting was clipped after resizing"
+    mark = len(read_log())
+    actions("Select Back")
+    wait_log("back:Shell", after=mark)
+    print("PASS the last playback setting stays visible and selected when the display shrinks")
+
     resize("1920x1080", "home")
     drive.tap("RB", .5)
     wait_log("library-loaded:Movies:")
