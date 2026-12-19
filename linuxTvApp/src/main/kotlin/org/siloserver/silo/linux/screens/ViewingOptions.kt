@@ -239,6 +239,8 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
 
     fun enabled(on: Boolean) = if (on) "On" else "Off"
     val resetOption = TvOption("Reset playback for this device…") { reset = ChangeStep.Confirm }
+    // Each heading belongs to the next row. Empty sections yield their index to the next heading.
+    val headings = mutableMapOf<Int, String>()
     val options = buildList {
         fun toggle(key: String, label: String, current: Boolean) {
             if (settings.supports(key)) add(TvOption("$label    ·    ${enabled(current)}", settings.overridden(key)) {
@@ -248,6 +250,8 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         fun choice(key: String, label: String, value: String) {
             if (settings.supports(key)) add(TvOption("$label    ·    $value", settings.overridden(key)) { picker = key })
         }
+
+        headings[size] = "Playback behavior"
         choice(Keys.IntroSkipMode, "Intros", settings.intro.label())
         toggle(Keys.AutoSkipRecap, "Skip recaps", settings.skipRecap)
         toggle(Keys.AutoSkipCredits, "Skip credits", settings.skipCredits)
@@ -258,11 +262,17 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         })
         if (settings.showNextUp) choice(Keys.NextUpPromptSeconds, "Up Next timing", seconds(settings.nextPrompt, "At the end"))
         add(TvOption("Resume rewind    ·    ${seconds(settings.rewind, "Off")}") { picker = Keys.ResumeRewindSeconds })
+
+        headings[size] = "Spoilers and autoplay limits"
         toggle(SettingKeys.CATALOG_HIDE_UNWATCHED_EPISODE_IMAGES, "Hide unwatched episode images", settings.spoilers.hideImages)
         toggle(SettingKeys.CATALOG_HIDE_UNWATCHED_EPISODE_OVERVIEWS, "Hide unwatched descriptions", settings.spoilers.hideOverviews)
         add(TvOption("Still watching?    ·    ${limit(settings.autoplayLimit)}") { picker = Keys.PassOutThreshold })
+
+        headings[size] = "Video quality"
         choice(Keys.PreferredQuality, "Maximum resolution", resolution(settings.resolution))
         choice(Keys.MaxBitrateKbps, "Maximum bitrate", bitrate(settings.bitrate))
+
+        headings[size] = "Skip intervals"
         intervals.forEach { (id, label) ->
             val audio = id == SettingKeys.PLAYER_AUDIOBOOK_SKIP_BACK_SECONDS || id == SettingKeys.PLAYER_AUDIOBOOK_SKIP_FORWARD_SECONDS
             if (settings.supports(id) && (!audio || settings.showAudio)) {
@@ -270,11 +280,15 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
             }
         }
         if (savedTaps.isNotEmpty()) add(TvOption("Use saved audiobook skips…") { importing = ChangeStep.Confirm })
+
+        headings[size] = "Profile defaults"
         if (settings.overridden(Keys.AutoPlayNext)) add(TvOption("Use profile autoplay") { settings.save(Keys.AutoPlayNext, null) })
         if (settings.overridden(Keys.AutoSkipRecap)) add(TvOption("Use profile recap setting") {
             settings.save(Keys.AutoSkipRecap, null)
         })
         if (settings.overridden(Keys.AutoSkipCredits)) add(TvOption("Use profile credits setting") { settings.save(Keys.AutoSkipCredits, null) })
+
+        headings[size] = "Theme music"
         toggle(Keys.ThemeMusicEnabled, "Theme music on detail pages", settings.themeMusic)
         if (settings.themeMusic) toggle(Keys.ThemeMusicLoop, "Repeat theme music", settings.loopThemes)
         if (settings.overridden(Keys.ThemeMusicEnabled)) add(TvOption("Use profile theme music setting") {
@@ -283,10 +297,14 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         if (settings.overridden(Keys.ThemeMusicLoop)) add(TvOption("Use profile repeat setting") {
             settings.save(Keys.ThemeMusicLoop, null)
         })
+
+        headings[size] = "Advanced video"
         choice(Keys.BufferingQualityMode, "Lower quality when buffering", settings.bufferingMode.label())
         if (settings.supports(Keys.VideoGravity)) add(TvOption("Default video sizing    ·    ${settings.videoSizing.name}") {
             picker = Keys.VideoGravity
         })
+
+        headings[size] = "Manage settings"
         if (settings.playbackOverrides.isNotEmpty()) add(resetOption)
         add(TvOption("Refresh from server", settings::refresh))
         add(TvOption("Back", onBack))
@@ -314,5 +332,5 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         if (importing == ChangeStep.Done) "Saved audiobook skips to this profile."
         else if (reset == ChangeStep.Done) "Playback reset for this profile on this device."
         else "Skip intervals and spoiler settings follow your profile. Other playback changes apply to this device.",
-        error = settings.error, busy = settings.busy, focus = focus)
+        error = settings.error, busy = settings.busy, focus = focus, heading = headings::get)
 }
