@@ -25,6 +25,12 @@ class Catalog(http.server.BaseHTTPRequestHandler):
 
     def optional(self, path, body):
         query = parse_qs(urlsplit(self.path).query)
+        if front.reader_only:
+            if path.endswith("/home/sections"):
+                book = dict(content_id="book", type="ebook", title="Book")
+                return dict(sections=[dict(id="books", section_type="recently_added", title="Books", items=[book])])
+            if path.endswith("/profile/sections/settings"):
+                return dict(items=[dict(id="movies", title="Movies", hidden=front.hidden)])
         if path.endswith("/images/capabilities"):
             # This server can size posters, backdrops and logos, but not cast photos.
             return dict(state="available", slot_width_params={k: k + "_width" for k in ("poster", "backdrop", "logo")})
@@ -202,6 +208,7 @@ def exercise(root, password, headers, movie, series):
     front.movie, front.profile = movie, headers["X-Profile-Id"]
     front.series = series
     front.marked = front.opening_series = False
+    front.reader_only = front.hidden = True
     front.library = next(item["id"] for item in api(front.origin, "user/libraries", headers=headers)["items"]
                          if item["type"] == "movies")
     front.collection_reads = []
@@ -221,7 +228,22 @@ def exercise(root, password, headers, movie, series):
     wait_log("authenticated")
     wait_screen(.65)
     actions("Select")
+    # Reader-only rows leave TV Home empty. Only a profile with hidden
+    # rows should be sent to the editor; otherwise Select refreshes Home.
+    wait_log("home-empty:action=Edit Home rows")
+    wait_screen(.4)
+    rig.shot("hidden-rows")
+    actions("Select")
+    wait_log(":error=false:page=home:focus=0")
+    front.hidden = False
+    actions("Back")
+    wait_log("home-empty:action=Refresh")
+    wait_screen(.4)
+    rig.shot("empty-home")
+    front.reader_only = False
+    actions("Select")
     wait_log("home-loaded:")
+    print("PASS reader-only Home opens hidden rows directly and offers refresh when no rows are hidden")
     wait_log("requests-enabled:true")
     wait_log("home-description-translated")
     wait_log("home-loaded:", after=read_log().index("home-description-translated"))

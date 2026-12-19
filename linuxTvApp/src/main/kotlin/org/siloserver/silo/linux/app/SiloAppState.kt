@@ -39,6 +39,7 @@ import org.siloserver.silo.model.profile.Profile
 import org.siloserver.silo.model.profile.ProfilesResponse
 import org.siloserver.silo.model.profile.authorizedProfileToken
 import org.siloserver.silo.model.request.RequestMediaResult
+import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.section.SectionCollectionCard
 import org.siloserver.silo.model.server.AccountEntry
 import org.siloserver.silo.model.server.ServerEntry
@@ -187,6 +188,7 @@ sealed interface AppRoute {
     data class Party(val item: WatchPartyItem? = null) : AppRoute
     data object Experimental : AppRoute
     data object Settings : AppRoute
+    data object HomeRows : AppRoute
     data object Accounts : AppRoute
     data class Forget(val server: ServerEntry, val account: AccountEntry?) : AppRoute
     data object Connection : AppRoute
@@ -776,7 +778,8 @@ class SiloAppState(
     private fun registerHomeViewIfNeeded() {
         if (homeViewModel == null) {
             homeViewModel = HomeViewModel(sectionRepository, mediaActions, homeRealtime = homeRealtime, startShown = false,
-                homeLayoutChanges = layoutChanges, homeLayouts = homeLayouts)
+                homeLayoutChanges = layoutChanges, homeLayouts = homeLayouts,
+                hasVisibleCards = { rows -> rows.any { visibleHomeSection(it) != null } })
         }
     }
 
@@ -810,6 +813,17 @@ class SiloAppState(
     // Until the profile's libraries arrive, only personal collections are known to be visible.
     fun showsCollection(card: SectionCollectionCard) = card.isOpenable && (card.isUserCollection ||
         libraries.any { it.id == card.libraryIdInt && tvMediaModeForLibraryType(it.type) != null })
+
+    // The empty state and the rows we draw must agree about reader-only
+    // titles and collections outside the profile's visible libraries.
+    internal fun visibleHomeSection(section: ResolvedSection): ResolvedSection? {
+        val visible = if (section.isCollectionRow) {
+            section.copy(collections = section.collections.filter(::showsCollection))
+        } else {
+            section.copy(items = section.items.filterNot { isEbookLikeLibraryType(it.type) })
+        }
+        return visible.takeIf { it.hasCards }
+    }
 
     fun hasMovieLibrary() = librariesFor(ShellTab.Movies).isNotEmpty()
     fun hasShowLibrary() = librariesFor(ShellTab.Shows).isNotEmpty()

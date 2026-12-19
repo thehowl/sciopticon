@@ -607,10 +607,7 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
         }
     }
     val sections = remember(state.sections, appState.libraries) {
-        state.sections.map { section ->
-            if (section.isCollectionRow) section.copy(collections = section.collections.filter(appState::showsCollection))
-            else section.copy(items = section.items.filterNot { isEbookLikeLibraryType(it.type) })
-        }.filter { it.hasCards }.flatMap { it.homeRows() }.map { it.cappedForRow() }
+        state.sections.mapNotNull(appState::visibleHomeSection).flatMap { it.homeRows() }.map { it.cappedForRow() }
     }
     val focus = remember(sections, appState.homeFocus) { sections.restore(appState.homeFocus, home = true) }
     val item = focus?.let { sections[it.row].items.getOrNull(it.column) }
@@ -634,11 +631,17 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
         }
     }
 
+    val editRows = state.error == null && state.hasHiddenRows
+    fun activateEmptyHome() {
+        if (state.isLoading) return
+        if (editRows) appState.navigate(AppRoute.HomeRows) else viewModel.loadSections()
+    }
+
     SideEffect {
         shellInput.handler = handler@{ action ->
             if (focus == null) {
                 if (action == TvAction.Select) {
-                    viewModel.loadSections()
+                    activateEmptyHome()
                     return@handler true
                 }
                 return@handler false
@@ -670,37 +673,32 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
 
     when {
         state.isLoading && sections.isEmpty() -> LoadingView("Loading Home…")
-        sections.isEmpty() && state.error != null -> {
-            Box(Modifier.fillMaxSize()) {
-                Column(
-                    modifier = Modifier.align(Alignment.Center),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    Text(
-                        state.error?.toDisplayString() ?: "Couldn't load Home.",
-                        color = TvColors.OnSurface,
-                        style = MaterialTheme.typography.headlineSmall,
-                    )
-                    TvActionButton("Try again", focused = true, primary = true, onClick = { viewModel.refresh() })
-                    PromptText("{Select} Retry  ·  {Up} Navigation", color = TvColors.TertiaryText, style = MaterialTheme.typography.bodySmall)
-                }
+        sections.isEmpty() -> {
+            val error = state.error
+            val label = when {
+                error != null -> "Try again"
+                editRows -> "Edit Home rows"
+                else -> "Refresh"
             }
-        }
-        sections.isEmpty() && !state.isLoading -> {
-            Box(Modifier.fillMaxSize()) {
+            LaunchedEffect(label) { appState.trace("home-empty:action=$label") }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(
-                    modifier = Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Text("Home is empty", color = TvColors.OnSurface, style = MaterialTheme.typography.headlineMedium)
-                    Text(
-                        if (state.hasHiddenRows) "Show hidden rows in Settings → Home and library rows."
-                        else "Nothing is on your Home rows yet. Watch something or pick a library above.",
-                        color = TvColors.SecondaryText,
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
+                    Text(error?.toDisplayString() ?: "Home is empty", color = TvColors.OnSurface,
+                        style = MaterialTheme.typography.headlineSmall)
+                    if (error == null) {
+                        Text(
+                            if (editRows) "Some rows are hidden for this profile. Choose which ones to show."
+                            else "Watch something or pick a library above to get started.",
+                            color = TvColors.SecondaryText,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                    TvActionButton("{Select} $label", focused = LocalContentFocused.current, primary = true,
+                        onClick = ::activateEmptyHome)
+                    PromptText("{Up} Navigation", color = TvColors.TertiaryText, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

@@ -154,7 +154,9 @@ Added desktop platform actuals/sources:
     wait up to two seconds for the final playback position before reading
     progress. Audiobooks get a separate Continue Listening row. For mixed
     rows, Explore all uses the original server section and keeps video and
-    books separate.
+    books separate. When Home has no cards to display, **Edit Home rows**
+    opens the current profile’s hidden rows directly. If no rows are hidden,
+    **Refresh** checks for new titles. Reader-only cards stay off Home.
     Home and title pages show personal collections and server collections
     from the profile’s visible video and audio libraries. A library page keeps
     server collections within that library. Cards and previews share one

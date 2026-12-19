@@ -42,7 +42,7 @@ private fun ProfileSectionSetting.visibleOnTv(types: Map<Int, String>): Boolean 
 }
 
 @Composable
-internal fun HomeRows(app: SiloAppState, onBack: () -> Unit) {
+internal fun HomeRows(app: SiloAppState, homeOnly: Boolean = false, onBack: () -> Unit) {
     val profile = app.activeProfile?.id
     val generation by app.mediaActions.memberships.generation.collectAsState()
     key(profile, generation) {
@@ -60,7 +60,7 @@ internal fun HomeRows(app: SiloAppState, onBack: () -> Unit) {
             }
         }
         val focus = remember { mutableIntStateOf(0) }
-        var selected by remember { mutableStateOf<SectionPageEditor?>(null) }
+        var selected by remember { mutableStateOf(if (homeOnly) pages.page(null) else null) }
         val editor = selected
         if (editor == null) {
             val libraries = app.libraries.filter {
@@ -91,6 +91,7 @@ internal fun HomeRows(app: SiloAppState, onBack: () -> Unit) {
                 if (closing) {
                     // A rejected change stays on screen until the viewer acknowledges it.
                     selected = pages.finish()
+                    if (homeOnly && selected == null) onBack()
                     closing = false
                 }
             }

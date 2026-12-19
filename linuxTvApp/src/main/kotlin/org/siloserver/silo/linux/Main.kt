@@ -61,6 +61,7 @@ import org.siloserver.silo.linux.screens.AccountsScreen
 import org.siloserver.silo.linux.screens.ForgetScreen
 import org.siloserver.silo.linux.screens.DetailScreen
 import org.siloserver.silo.linux.screens.PlaybackNotice
+import org.siloserver.silo.linux.screens.HomeRows
 import org.siloserver.silo.linux.screens.LibraryOptions
 import org.siloserver.silo.linux.screens.LoginScreen
 import org.siloserver.silo.linux.screens.ManageProfiles
@@ -268,6 +269,7 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
                 }
             }
             AppRoute.Settings -> SettingsScreen(appState, useMpv = playerWindow != null)
+            AppRoute.HomeRows -> HomeRows(appState, homeOnly = true) { appState.back() }
             AppRoute.Accounts, AppRoute.AddAccount -> AccountsScreen(appState, onExit, adding = route == AppRoute.AddAccount)
             is AppRoute.Forget -> ForgetScreen(appState, route)
             AppRoute.Experimental -> ExperimentalScreen(appState)
