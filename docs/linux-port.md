@@ -125,6 +125,10 @@ Added desktop platform actuals/sources:
     logins by server and asks for a profile after switching accounts. Server
     management supports local nicknames, individual sign-out and confirmed
     removal of all the saved logins for a server.
+  - If Silo requires profile verification again, Sciopticon keeps the login
+    and reloads **Who's watching?**. The previous viewer's pages leave the
+    navigation history. During playback the prompt waits until you leave
+    the player. Silo may stop accepting progress until you verify again.
 - **TV shell**
   - The shoulder controls switch tabs. Home shows the active controller's
     shortcut for title options.

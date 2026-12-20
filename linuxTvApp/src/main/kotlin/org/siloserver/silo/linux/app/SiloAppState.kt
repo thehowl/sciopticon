@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -75,6 +76,7 @@ import org.siloserver.silo.repository.HomeLayoutChanges
 import org.siloserver.silo.repository.HomeRealtimeCoordinator
 import org.siloserver.silo.repository.ProfileHomeLayoutRepository
 import org.siloserver.silo.repository.ProfileRepository
+import org.siloserver.silo.repository.ProfileVerificationRecovery
 import org.siloserver.silo.repository.SettingsRepository
 import org.siloserver.silo.repository.RecommendationRepository
 import org.siloserver.silo.repository.RequestsRepository
@@ -416,6 +418,7 @@ class SiloAppState(
     val deviceLogin: DeviceLoginRepository = koin.get()
     val collectionRepository: CollectionRepository = koin.get()
     val profileRepository: ProfileRepository = koin.get()
+    private val profileRecovery: ProfileVerificationRecovery = koin.get()
     internal val profileApi: ProfileApi = koin.get()
     val catalogRepository: CatalogRepository = koin.get()
     internal val accessChanges: org.siloserver.silo.network.AccessChangeSignals = koin.get()
@@ -580,6 +583,8 @@ class SiloAppState(
 
     var profileMenuOpen by mutableStateOf(false)
     var pendingPinProfile by mutableStateOf<Profile?>(null)
+    internal var verifyingAgain by mutableStateOf(false)
+        private set
 
     private var bootstrapped = false
 
@@ -755,6 +760,37 @@ class SiloAppState(
         }
     }
 
+    // The shared recovery clears only the refused profile. Recheck its pending
+    // prompt on navigation, including the first screen after leaving playback.
+    internal suspend fun watchProfileVerification(screen: AppRoute) {
+        profileRecovery.promptChecks.collectLatest { prompt ->
+            if (prompt == null || tokenManager.hasTemporaryScope()) return@collectLatest
+            if (!profileRecovery.isCurrent(prompt)) {
+                profileRecovery.consume(prompt)
+                return@collectLatest
+            }
+            if (route !== screen || profileRecovery.pending.value != prompt) return@collectLatest
+            when (screen) {
+                is AppRoute.Player -> {
+                    trace("profile-verification:deferred")
+                    return@collectLatest
+                }
+                AppRoute.Starting, AppRoute.ServerSetup, AppRoute.SetupAdmin, is AppRoute.Login,
+                AppRoute.PasswordChange, AppRoute.PairDevice, AppRoute.Accounts, AppRoute.AddAccount,
+                AppRoute.AddServer, is AppRoute.Forget, AppRoute.ManageProfiles, is AppRoute.AddProfile -> return@collectLatest
+                else -> Unit
+            }
+            profileRecovery.consume(prompt)
+            // A refusal from the picker itself must leave a PIN being typed intact.
+            val entering = pendingPinProfile.takeIf { screen == AppRoute.Profiles }
+            onAuthenticated()
+            pendingPinProfile = entering
+            profileMenuOpen = false
+            verifyingAgain = true
+            trace("profile-verification:picker")
+        }
+    }
+
     private var profilesJob: Job? = null
 
     fun onProfilesLoaded(household: ProfilesResponse) {
@@ -839,6 +875,7 @@ class SiloAppState(
     }
 
     fun enterShell(tab: ShellTab = ShellTab.Home) {
+        verifyingAgain = false
         selectedTab = tab
         backStack.clear()
         route = AppRoute.Shell
@@ -1107,6 +1144,7 @@ class SiloAppState(
         // previous viewer's Home, search history or late library responses.
         profilesJob?.cancel()
         pendingPinProfile = null
+        verifyingAgain = false
         requestsFeature.reset()
         viewing.clear()
         connectionTests.clear()

@@ -930,6 +930,7 @@ fun ProfilesScreen(appState: SiloAppState) {
                 val description = when {
                     selecting -> "Loading profile…"
                     selected != null && clippedNames[selected.id] == true -> selected.name
+                    appState.verifyingAgain -> "Silo needs you to choose a profile again."
                     else -> "Choose a profile to continue"
                 }
                 Text(

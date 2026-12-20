@@ -66,6 +66,7 @@ python3 rig/test_party_next.py  # paused countdown and Change title (requires pa
 # These suites each start a new disposable server. Use the same binary,
 # display and muted playback setup as above. Run them one at a time.
 python3 rig/test_accounts.py  # invitations, temporary passwords and profile pictures
+python3 rig/test_profile_verification.py  # profile PIN changes while browsing, playing and away
 python3 rig/test_alerts.py    # inbox, calendar, multi-episode previews and access changes (Tesseract with English data)
 python3 rig/test_series_links.py  # season and episode links, Specials, library scope, fallback and playback
 python3 rig/test_playback_control.py  # live session commands, markers and pause expiry

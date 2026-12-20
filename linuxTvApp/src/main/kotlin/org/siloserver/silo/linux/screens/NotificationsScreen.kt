@@ -43,6 +43,8 @@ import java.util.Locale
 
 @Composable
 internal fun ViewerUpdates(app: SiloAppState) {
+    val screen = app.route
+    LaunchedEffect(screen) { app.watchProfileVerification(screen) }
     val profile = app.activeProfile ?: return
     LaunchedEffect(app.accessChanges, profile.id) {
         app.accessChanges.changes.collect { app.viewerAccessChanged() }
