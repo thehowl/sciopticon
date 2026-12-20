@@ -112,8 +112,10 @@ Added desktop platform actuals/sources:
     uses the shared temporary password flow, including on restart.
     Passwords can be shown while holding the indicated controller button.
     Releasing it or leaving the editor conceals the text. PINs and invite
-    codes stay masked.
-    Manage profiles verifies the primary PIN when required. It supports
+    codes stay masked. Use the on-screen number pad or a physical keyboard
+    to unlock a profile. The fourth digit submits the PIN. A failed check
+    clears the digits and keeps the selected key ready for another try.
+    **Manage profiles** verifies the primary PIN when required. It supports
     avatar presets and initials, child defaults, rating and library limits,
     PINs and requests access. A primary profile can be edited but cannot be
     removed.

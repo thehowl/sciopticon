@@ -13,7 +13,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -148,11 +147,8 @@ internal fun ManageProfiles(app: SiloAppState, add: AppRoute.AddProfile? = null)
         }
     }
     verification?.let { prompt ->
-        key(prompt.errorCount) {
-            TvTextEntry("Primary PIN for ${prompt.profile.name}", masked = true,
-                subTitle = if (prompt.isVerifying) "Checking…" else prompt.error?.toDisplayString(),
-                onSubmit = session::submitPin, onCancel = session::cancelReverify)
-        }
+        ProfilePinPad(app, prompt.profile, "Enter the primary PIN to manage profiles.",
+            prompt.error?.toDisplayString(), prompt.errorCount, session::submitPin, session::cancelReverify)
     }
 }
 

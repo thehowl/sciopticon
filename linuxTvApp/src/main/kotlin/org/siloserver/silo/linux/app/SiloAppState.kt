@@ -920,8 +920,8 @@ class SiloAppState(
         profile: Profile,
         pin: String? = null,
         onError: (String) -> Unit,
-    ) {
-        scope.launch {
+    ): Job {
+        return scope.launch {
             val expected = profileRepository.captureIdentityScope()
             var profileToken: String? = null
             if (profile.hasPin) {
@@ -929,11 +929,14 @@ class SiloAppState(
                     onError("Enter the profile PIN.")
                     return@launch
                 }
-                when (val verify = profileRepository.verifyPin(profile.id, pin)) {
+                val verify = profileRepository.verifyPin(profile.id, pin)
+                ensureActive()
+                if (route != AppRoute.Profiles || pendingPinProfile != profile) return@launch
+                when (verify) {
                     is ApiResult.Success -> {
                         profileToken = verify.data.authorizedProfileToken()
                         if (profileToken == null) {
-                            onError("Incorrect PIN.")
+                            onError("Incorrect PIN. Try again.")
                             return@launch
                         }
                     }
@@ -946,6 +949,7 @@ class SiloAppState(
                         return@launch
                     }
                 }
+                pendingPinProfile = null
             }
             when (profileRepository.selectProfile(profile.id, profileToken, expected)) {
                 ProfileCommitResult.Committed -> profileSelected(profile)

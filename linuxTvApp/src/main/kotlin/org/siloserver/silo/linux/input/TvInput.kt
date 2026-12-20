@@ -153,6 +153,9 @@ internal class GamepadReader(
 
     private var readerThread: Thread? = null
     private var repeatThread: Thread? = null
+    // SDL reports the active pad on each press. Joydev supplies its
+    // artwork only at startup; keep it when the keyboard takes over.
+    private var padArt: ControllerArt? = null
 
     private val heldBySource = ConcurrentHashMap<String, TvAction>()
     private class Press {
@@ -197,7 +200,10 @@ internal class GamepadReader(
             disconnected = { prefix ->
                 heldBySource.keys.filter { it.startsWith(prefix) }.forEach { releaseSource(it, true) }
             },
-            display = { art -> SwingUtilities.invokeLater { if (enabled) registry.useController(art) } },
+            display = { art -> SwingUtilities.invokeLater {
+                padArt = art
+                if (enabled) registry.useController(art)
+            } },
             rawDevice = deviceOverride != null,
         )
         if (handled) return
@@ -323,6 +329,7 @@ internal class GamepadReader(
             // A queued repeat may outlive its press, even across a quick re-press.
             if (repeat != null && presses[action] !== repeat) return@invokeLater
             val heldMs = if (repeat == null) 0L else nowMs() - repeat.start
+            if (repeat == null) registry.useController(padArt)
             registry.dispatch(action, heldMs)
         }
     }

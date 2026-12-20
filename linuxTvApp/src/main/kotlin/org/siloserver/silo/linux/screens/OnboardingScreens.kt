@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.net.URI
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.ProfileLaunch
@@ -1050,21 +1051,24 @@ fun ProfilesScreen(appState: SiloAppState) {
         }, onCancel = { creating = false })
     }
     if (pinProfile != null) {
-        TvTextEntry(
-            title = "Enter PIN for " + pinProfile.name,
-            initial = "",
-            masked = true,
+        var checking by remember { mutableStateOf<Job?>(null) }
+        var attempt by remember { mutableIntStateOf(0) }
+        ProfilePinPad(appState, pinProfile, "Enter your four-digit PIN.", actionError, attempt,
             onSubmit = { pin ->
-                appState.pendingPinProfile = null
                 selecting = true
                 actionError = null
-                appState.selectProfile(
-                    profile = pinProfile,
-                    pin = pin,
-                    onError = { message -> selecting = false; actionError = message },
-                )
+                checking = appState.selectProfile(pinProfile, pin) { message ->
+                    selecting = false
+                    actionError = message
+                    attempt++
+                }
             },
-            onCancel = { appState.pendingPinProfile = null },
+            onCancel = {
+                checking?.cancel()
+                selecting = false
+                actionError = null
+                appState.pendingPinProfile = null
+            },
         )
     }
 }

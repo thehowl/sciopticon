@@ -212,14 +212,17 @@ def minimize_app():
     return mark
 
 
-def enter_text(text: str) -> None:
-    """Send text and Enter only to this launcher's focused X11 component."""
+def enter_text(text: str, *, submit=True) -> None:
+    """Send text and an optional Enter only to this launcher's focused X11 component."""
     from Xlib import X, XK, display
     from Xlib.protocol import event
 
     with closing(display.Display(DISPLAY)) as d:
         target = focused_component(d)
-        for symbol in [*map(ord, text), XK.XK_Return]:
+        symbols = list(map(ord, text))
+        if submit:
+            symbols.append(XK.XK_Return)
+        for symbol in symbols:
             key = next(((code, level) for code, level in d.keysym_to_keycodes(symbol) if level < 2), None)
             if key is None:
                 raise ValueError("Text contains a character unavailable on the rig's keyboard")

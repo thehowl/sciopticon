@@ -67,6 +67,7 @@ python3 rig/test_party_next.py  # paused countdown and Change title (requires pa
 # display and muted playback setup as above. Run them one at a time.
 python3 rig/test_accounts.py  # invitations, temporary passwords and profile pictures
 python3 rig/test_profile_verification.py  # profile PIN changes while browsing, playing and away
+python3 rig/test_profile_keypad.py  # controller PIN verification, cancellation and retry
 python3 rig/test_profile_launch.py  # remember prompt, one viewer, PIN and multiple accounts
 python3 rig/test_last_viewer.py  # quit partway through an account switch and relaunch
 python3 rig/test_profile_return.py  # minimize on Xvfb; requires python3-xlib and JDK 21+
@@ -305,6 +306,10 @@ the library and Silo acknowledges the final stop.
 The profile verification suite changes a PIN while browsing, during playback
 and while the app is closed. It checks that a pending stop survives relaunch
 and settles on the verified viewer’s next playback.
+
+The keypad suite enters a leading zero, mixes keyboard and controller input
+and cancels a delayed reply. It checks that an incorrect PIN preserves focus
+and that managing a household requires the primary profile’s PIN.
 
 The profile launch suite exits during the first startup choice, declines to
 remember a viewer and restarts with a lone viewer, a new PIN, a second
