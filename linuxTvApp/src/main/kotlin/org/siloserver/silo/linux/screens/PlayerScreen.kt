@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeDialog
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
@@ -184,6 +186,12 @@ private class TapFeedback(val deltaMs: Long, val targetMs: Long)
 
 private data class SubtitleDelay(val ms: Long, val fromPhone: Boolean)
 
+// Keep the viewer's decision across decoder replacements. A late episode
+// lookup can still open a due prompt, but never one the viewer dismissed.
+private enum class NextPrompt(val visible: Boolean = false) {
+    Waiting, Due, Early(true), Manual(true), Browsing(true), Dismissed
+}
+
 private class SpeedHold {
     var active by mutableStateOf(false)
 }
@@ -202,6 +210,7 @@ internal fun PlayerScreen(
     var paused by remember { mutableStateOf(false) }
     val starts = remember { mutableIntStateOf(route.automaticStarts) }
     val finishedEpisode = remember { mutableStateOf(false) }
+    val prompt = remember { mutableStateOf(NextPrompt.Waiting) }
     val canRenew = remember(request) { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
     val buffering = remember { DesktopBuffering(appState, scope) }
@@ -216,7 +225,7 @@ internal fun PlayerScreen(
     key(attempt) {
         PlayerAttempt(
             appState, request, replacement, paused, playerWindow.takeIf { useNative }, listening, starts, canRenew, frame, remote,
-            buffering, sizing, subtitleDelay, sync, finishedEpisode,
+            buffering, sizing, subtitleDelay, sync, finishedEpisode, prompt,
             fallback = { session ->
                 useNative = false
                 replacement = session
@@ -230,6 +239,7 @@ internal fun PlayerScreen(
             },
             restart = { next, hold ->
                 finishedEpisode.value = false
+                prompt.value = NextPrompt.Waiting
                 starts.intValue = next.automaticStarts
                 request = next
                 replacement = null
@@ -280,6 +290,7 @@ private fun PlayerAttempt(
     subtitleDelay: MutableState<SubtitleDelay?>,
     sync: PlayerSubtitleSync,
     finishedEpisode: MutableState<Boolean>,
+    prompt: MutableState<NextPrompt>,
     fallback: (DesktopPlaybackSession) -> Unit,
     remount: (DesktopPlaybackSession, Boolean, AppRoute.Player) -> Unit,
     restart: (AppRoute.Player, Boolean) -> Unit,
@@ -319,7 +330,7 @@ private fun PlayerAttempt(
     }
     var shuffling by remember { mutableStateOf(false) }
     var next by remember { mutableStateOf<Upcoming?>(null) }
-    var showNext by remember { mutableStateOf(false) }
+    var upNext by prompt
     var controlsVisible by remember { mutableStateOf(true) }
     var controlsTick by remember { mutableStateOf(0) }
     var gesture by remember { mutableStateOf<SeekGesture?>(null) }
@@ -528,7 +539,7 @@ private fun PlayerAttempt(
         result.serverEnd()?.let { return serverEnded(it) }
         if (result is ApiResult.Success && pauseAfterRestart == null) canRenew.value = true
         if (!result.missingPlaybackSession() || !canRenew.value || !soloVideo || engine == null ||
-            changing || options || gesture != null || ended || loading || shuffling || showNext
+            changing || options || gesture != null || ended || loading || shuffling || upNext.visible
         ) return
         // Renew once until a sample succeeds, even if the new session also gets 404s.
         canRenew.value = false
@@ -798,11 +809,11 @@ private fun PlayerAttempt(
 
     val marker = skipPrompt(
         appState, activeSession, party != null, positionMs,
-        running = isPlaying && !loading && !changing && !options && !showNext && gesture == null,
+        running = isPlaying && !loading && !changing && !options && !upNext.visible && gesture == null,
         controlsVisible = controlsVisible && gesture == null,
     ) { seekBy((it * 1000).toLong() - positionMs) }
 
-    val obscured = marker != null || options || showNext || gesture != null || loading || changing
+    val obscured = marker != null || options || upNext.visible || gesture != null || loading || changing
     val focused by rememberUpdatedState(LocalWindowInfo.current.isWindowFocused)
     val offer = lower?.takeUnless { !focused || obscured || controlsVisible || partyMenu || ended || error != null }
     LaunchedEffect(offer) { if (offer != null) appState.trace("party-quality-offer:${offer.id}") }
@@ -1061,13 +1072,13 @@ private fun PlayerAttempt(
                     shuffle == null && !finishedEpisode.value) {
                     rememberEpisode(finished = true)
                 }
-                if (next != null && automaticNextUp() && advanced && !options && !showNext &&
+                if (advanced && !options && upNext == NextPrompt.Waiting && automaticNextUp() &&
+                    party == null && (session.episode != null || shuffle != null) && session.nextPartId == null &&
                     NextUpPrompt.crossesPromptPoint(
                         before / 1000.0, positionMs / 1000.0, durationMs / 1000.0, viewing.nextPrompt,
                     )
                 ) {
-                    showNext = true
-                    appState.trace("up-next:early")
+                    upNext = NextPrompt.Due
                 }
                 if (state != previous) appState.trace("video-state:$state:position_ms=$positionMs")
                 if (party != null && !loading && time >= 0) {
@@ -1101,6 +1112,13 @@ private fun PlayerAttempt(
                     EpisodeLocation(current.episode.seriesId, it.seasonNumber, it.episodeNumber, it.contentId))
             }
             if (finishedEpisode.value && !loading) rememberEpisode()
+        }
+    }
+
+    LaunchedEffect(upNext, next, ended) {
+        if (upNext == NextPrompt.Due && next != null && !ended) {
+            upNext = NextPrompt.Early
+            appState.trace("up-next:early")
         }
     }
 
@@ -1165,8 +1183,8 @@ private fun PlayerAttempt(
         }
     }
 
-    LaunchedEffect(isPlaying, controlsTick, loading, showNext, options, gesture) {
-        if (controlsVisible && isPlaying && !loading && !showNext && !options && gesture == null && activeSession?.audio == null) {
+    LaunchedEffect(isPlaying, controlsTick, loading, upNext.visible, options, gesture) {
+        if (controlsVisible && isPlaying && !loading && !upNext.visible && !options && gesture == null && activeSession?.audio == null) {
             delay(4_200)
             controlsVisible = false
             appState.trace("hud-hidden")
@@ -1219,7 +1237,7 @@ private fun PlayerAttempt(
 
     // Only defer pause during running solo video. The temporary rate belongs
     // to this decoder, never to the saved preference or the next episode.
-    val canHoldSpeed = soloVideo && isPlaying && !stopped && !changing && !options && !showNext && remote?.pending == null
+    val canHoldSpeed = soloVideo && isPlaying && !stopped && !changing && !options && !upNext.visible && remote?.pending == null
     fun finishSpeedHold(cancelled: Boolean) {
         val hold = speedHold ?: return
         speedHold = null
@@ -1292,7 +1310,10 @@ private fun PlayerAttempt(
                         return@RegisterTimedTvInput
                     }
                     showControls()
-                    if (party != null) partyMenu = true else showNext = next != null || onDeck.isNotEmpty()
+                    if (party != null) partyMenu = true
+                    else if (next != null || onDeck.isNotEmpty()) {
+                        upNext = if (upNext == NextPrompt.Dismissed) NextPrompt.Browsing else NextPrompt.Manual
+                    }
                 }
                 TvAction.Back -> Unit // handled before loading and playback states
             }
@@ -1317,7 +1338,7 @@ private fun PlayerAttempt(
             // Never interrupt a gesture, approval, or another menu. A viewer
             // following this result in AI jobs can use it there immediately.
             snapshotFlow {
-                !changing && !showNext && gesture == null && speedHold == null && remote?.pending == null &&
+                !changing && !upNext.visible && gesture == null && speedHold == null && remote?.pending == null &&
                     (!options || (job.focused && job.message == null))
             }.first { it }
             val current = activeSession ?: return@LaunchedEffect
@@ -1464,10 +1485,12 @@ private fun PlayerAttempt(
                     onChange = { quality, tracks -> replacePlan(session, quality, tracks) },
                     onDismiss = ::closeOptions,
                 )
-            } else if (ended || showNext) {
+            } else if (ended || upNext.visible) {
                 PlaybackChoices(
                     session = session,
                     ended = ended,
+                    prompt = prompt,
+                    remainingMs = durationMs - positionMs,
                     autoplaySettings = viewing.takeUnless { sleepExpired },
                     next = next,
                     onNext = ::playNext,
@@ -1492,7 +1515,7 @@ private fun PlayerAttempt(
                     onDismiss = {
                         if (ended) appState.back() else {
                             viewerActive()
-                            showNext = false
+                            upNext = NextPrompt.Dismissed
                             showControls()
                         }
                     },
@@ -1509,7 +1532,7 @@ private fun PlayerAttempt(
                 PlayerHud(session, globalMs, session.itemDurationMs ?: durationMs, bufferedMs, videoSpeed(), isPlaying,
                     canHoldSpeed, down, taps, holdDelta, ::togglePlayback) { seekBy(it, tap = true) }
             }
-            if (!options && !showNext && !ended && !changing && !pill.isVisible &&
+            if (!options && !upNext.visible && !ended && !changing && !pill.isVisible &&
                 remote?.pending == null && notice == null
             ) {
                 tapFeedback?.let { feedback ->
@@ -1530,14 +1553,14 @@ private fun PlayerAttempt(
             }
             val status = binding?.let { partyStatus(appState, it) }
             val message = notice ?: subtitleNotice ?: status
-            if (message != null && !options && !showNext && !ended && !changing) {
+            if (message != null && !options && !upNext.visible && !ended && !changing) {
                 Box(Modifier.align(Alignment.TopCenter).padding(top = if (controlsVisible) 94.dp else 40.dp)) {
                     PlaybackNotice(message)
                 }
-            } else if (syncNotice != null && !options && !showNext && !ended && !changing && remote?.pending == null) {
+            } else if (syncNotice != null && !options && !upNext.visible && !ended && !changing && remote?.pending == null) {
                 SubtitleSyncCard(syncNotice, Modifier.align(Alignment.TopEnd)
                     .padding(top = if (controlsVisible) 100.dp else 34.dp, end = 48.dp))
-            } else if (audio == null && !controlsVisible && !showNext && !ended && !changing && !options) {
+            } else if (audio == null && !controlsVisible && !upNext.visible && !ended && !changing && !options) {
                 listening.countdown()?.let { remaining ->
                     Row(Modifier.align(Alignment.TopEnd).padding(top = 34.dp, end = 48.dp)
                         .background(TvColors.Scrim, RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 7.dp),
@@ -1565,7 +1588,7 @@ private fun PlayerAttempt(
                     HudChip("$text    ·    ${pill.secondsRemainingOrNull}s")
                 }
             }
-            if (marker != null && gesture == null && !ended && !changing && !showNext && !options) {
+            if (marker != null && gesture == null && !ended && !changing && !upNext.visible && !options) {
                 // Leave room for the timeline and transport controls when they're visible.
                 val bottom = if (controlsVisible) 160.dp else 48.dp
                 Box(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = bottom)) {
@@ -1632,6 +1655,8 @@ private fun PlayerLayer(owner: Window?, content: @Composable BoxScope.() -> Unit
 private fun PlaybackChoices(
     session: DesktopPlaybackSession,
     ended: Boolean,
+    prompt: MutableState<NextPrompt>,
+    remainingMs: Long,
     autoplaySettings: ViewingSettings?,
     next: Upcoming?,
     onNext: (Boolean) -> Unit,
@@ -1650,18 +1675,32 @@ private fun PlaybackChoices(
     var card by remember { mutableIntStateOf(-1) }
     val single = !ended && next == null
     val autoplay = autoplaySettings?.autoplay == true
-    // Changing the preference after the credits mustn't restart a cancelled countdown.
-    var countdown by remember(ended) { mutableIntStateOf(if (ended && autoplay && next != null && !gated && card < 0) 5 else 0) }
-    LaunchedEffect(ended, next, autoplay) {
-        if (!autoplay) countdown = 0
-        while (countdown > 0) {
-            delay(1000)
-            if (countdown > 0 && --countdown == 0 && next != null) onNext(true)
+    var upNext by prompt
+    val early = upNext == NextPrompt.Early
+    val automatic = autoplay && next != null && !gated && upNext != NextPrompt.Browsing && upNext != NextPrompt.Dismissed
+    // An early countdown follows the media clock. Only the decoder knows
+    // when the final frame has played. A first prompt at EOF gets five seconds.
+    var wallSeconds by remember { mutableIntStateOf(5) }
+    val countdown = when {
+        !automatic -> 0
+        early -> ((remainingMs.coerceAtLeast(0) + 999) / 1000).toInt()
+        ended -> wallSeconds
+        else -> 0
+    }
+    LaunchedEffect(ended, automatic) {
+        if (!ended || !automatic) return@LaunchedEffect
+        if (!early) {
+            while (wallSeconds > 0) {
+                delay(1_000)
+                if (upNext == NextPrompt.Browsing) return@LaunchedEffect
+                wallSeconds--
+            }
         }
+        upNext = NextPrompt.Browsing
+        onNext(true)
     }
     val first = when {
         single -> "Keep watching"
-        countdown > 0 -> "Play next in ${countdown}s"
         next != null -> "Play next"
         else -> "Replay"
     }
@@ -1676,7 +1715,7 @@ private fun PlaybackChoices(
     val lastButton = if (toggle) lastAction + 1 else lastAction
     fun choose(i: Int) {
         if (shuffling) return
-        countdown = 0
+        upNext = NextPrompt.Browsing
         when {
             i == 0 && next != null -> onNext(false)
             i == 2 && canShuffle -> onPick()
@@ -1690,11 +1729,11 @@ private fun PlaybackChoices(
         }
     }
     fun pick(item: SectionItem) {
-        countdown = 0
+        upNext = NextPrompt.Browsing
         onChooseTitle(item)
     }
     RegisterTvInput(priority = 10) { action ->
-        countdown = 0
+        upNext = NextPrompt.Browsing
         when (action) {
             TvAction.Left -> if (card >= 0) card = (card - 1).coerceAtLeast(0) else index = (index - 1).coerceAtLeast(0)
             TvAction.Right -> if (card >= 0) card = (card + 1).coerceAtMost(onDeck.lastIndex) else index = (index + 1).coerceAtMost(lastButton)
@@ -1731,7 +1770,16 @@ private fun PlaybackChoices(
             PlaybackPreview(heading, next?.label ?: session.subtitle ?: session.title, next)
             Spacer(Modifier.height(2.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                TvActionButton(first, focused = card < 0 && index == 0) { choose(0) }
+                TvActionButton(first, focused = card < 0 && index == 0, icon = if (countdown <= 0) null else { color ->
+                    val total = if (early) maxOf(countdown, autoplaySettings?.nextPrompt ?: 0) else 5
+                    Box(Modifier.size(24.dp).drawBehind {
+                        val stroke = Stroke(width = 2.dp.toPx())
+                        drawCircle(color.copy(alpha = .2f), style = stroke)
+                        drawArc(color, -90f, 360f * countdown / total, false, style = stroke)
+                    }, contentAlignment = Alignment.Center) {
+                        Text(countdown.toString(), color = color, fontSize = if (countdown < 100) 14.sp else 11.sp)
+                    }
+                }) { choose(0) }
                 if (!single) TvActionButton(second, focused = card < 0 && index == 1) { choose(1) }
                 if (canShuffle) {
                     TvActionButton("Pick another", focused = index == 2) { choose(2) }

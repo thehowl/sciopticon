@@ -105,6 +105,7 @@ python3 rig/test_foreground.py  # library visibility, viewing preferences and pr
 python3 rig/test_reconnect.py   # partial outages and automatic and manual reconnect on Xvfb
 python3 rig/test_session_expiry.py  # saved login renewal and account switching on Xvfb
 python3 rig/test_up_next.py   # previews, spoilers and autoplay (Tesseract with English data)
+python3 rig/test_up_next_countdown.py  # early autoplay, pause, rewind and dismissal (Python 3.13+)
 python3 rig/test_library_rows.py  # profile-specific Home and library rows
 python3 rig/test_legacy_taps.py  # local audiobook skips and explicit import after upgrade
 python3 rig/test_badges.py    # profile isolation and badge placement at 1280×800
@@ -441,6 +442,11 @@ pixels. It reads the episode title, runtime and translated description
 from screenshots, retries a refused autoplay change and checks focus after
 visiting On deck. It also checks spoiler settings and return focus during
 shuffle and verifies that changing autoplay leaves a cancelled countdown stopped.
+The countdown suite pauses near the end from an approved phone, rewinds
+and verifies a single advance at the final frame. It delays episode lookups
+until after the prompt point and after playback ends, measures the five
+seconds allowed for a late choice and checks that navigation or dismissal
+keeps autoplay cancelled through the credits.
 The subtitle style suite checks that previewing a custom opacity preserves
 it, that confirmed profile edits reach a second display and that device
 overrides leave that display alone. It samples rendered text after a restart.

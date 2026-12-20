@@ -672,8 +672,12 @@ Added desktop platform actuals/sources:
     The preview shows runtime, artwork and a short description when
     available, including for shuffle picks. The profile's spoiler settings
     hide descriptions and prevent fetching hidden stills. The viewer can
-    change autoplay in Up Next. Navigation cancels the five-second countdown;
-    changing the preference after playback ends leaves it cancelled.
+    change autoplay in Up Next. When the prompt appears early, the countdown
+    follows the video clock through pauses and rewinds. Playback advances
+    only after the final frame. A prompt that first appears at the end
+    counts down for five seconds. Navigation and **Keep watching** cancel
+    autoplay for this episode. Dismissing the prompt or changing the
+    preference after playback ends leaves the countdown cancelled.
     In **Playback and spoilers → Next episode**, **Auto-play** starts
     the next episode after the countdown and **Ask** waits for a choice.
     Servers with `playback.next_up_enabled` also offer **Off**, which
