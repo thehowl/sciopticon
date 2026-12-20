@@ -51,7 +51,8 @@ def alternate_audio(folder):
     for path in folder.rglob("*.mp4"):
         subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-map", "0:v", "-map", "0:a", "-map", "0:a",
                         "-c", "copy", "-c:a:1", "eac3", "-ac:a:1", "6", "-metadata:s:a:0", "language=ita",
-                        "-metadata:s:a:1", "language=eng", "-disposition:a:0", "default",
+                        "-metadata:s:a:1", "language=eng", "-metadata:s:a:0", "title=ITA AAC Mono - Isaac Commentary",
+                        "-metadata:s:a:1", "title=English (EAC3 5.1)", "-disposition:a:0", "default",
                         "-disposition:a:1", "0", path.with_suffix(".mkv")], check=True)
         path.unlink()
 
@@ -97,6 +98,15 @@ def check_picture(frame):
                       "-border", "1", "-fuzz", "8%", "-trim", "-format", "%h", "info:"])
     assert abs(int(column.stdout) - picture_height) <= 2, (column.stdout, picture_height)
     print(f"PASS fitted 16:9 video occupies {column.stdout} rows on {width}x{height}")
+    # After the HUD fades, both bars should be black. Leave the caption
+    # area and two pixels beside the scaled picture out of the measurement.
+    bar = (height - picture_height) // 2 - 2
+    if bar > 0:
+        for side, span in (("North", width), ("SouthWest", width // 4), ("SouthEast", width // 4)):
+            patch = rig.run(["convert", str(frame), "-alpha", "off", "-gravity", side, "-crop", f"{span}x{bar}+0+0",
+                             "-format", "%[fx:maxima]", "info:"])
+            assert float(patch.stdout) == 0, (side, patch.stdout)
+        print("PASS both letterbox bars are RGB black after the controls disappear")
 
 
 def exercise(root, base, password, headers, movie, series):
@@ -172,6 +182,7 @@ def exercise(root, base, password, headers, movie, series):
         if configure and start == "Play":
             text = rig.rendered_text(versions)
             assert "automatic audio: english" in text and "automatic subtitles: off" in text, text
+            assert "aac mono" in text and "advanced audio" not in text and "h.264" in text, text
         actions("Down")
         if configure:
             drive.tap("Y", .4)
@@ -297,6 +308,14 @@ def exercise(root, base, password, headers, movie, series):
     started = wait_log("player-started:", after=mark)[mark:]
     assert "player-audio:confirmed=1" in started and "delivery=ORIGINAL_HTTP" in started
     print("PASS decoder confirms the alternate Matroska audio track on Direct Play")
+    actions("Up Select")
+    wait_log("playback-menu:Audio:", after=mark)
+    labels = " ".join(rig.rendered_text(rig.shot("audio-labels"), threshold="50%").split())
+    assert labels.count("italian") == labels.count("english") == 1, labels
+    assert "isaac commentary" in labels and "aac" in labels and "mono" in labels, labels
+    assert re.search(r"e-?ac3\s*5\.1", labels) and "side" not in labels, labels
+    actions("Back Back")
+    print("PASS audio labels preserve commentary and show each language, format and layout once")
     first = re.search(r"episode=(S\d+E\d+)", read_log()[mark:])[1]
     drive.action("Down", .55)
     rig.shot("shuffle")

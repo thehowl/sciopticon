@@ -183,6 +183,9 @@ def change_subtitles():
         state = receive()
         track = state["selectedSubtitleTrackId"]
         assert track is not None
+        audio = [(t["title"], t["detail"]) for t in state["audioTracks"]]
+        assert audio == [("Italian · Isaac Commentary", "AAC Mono"), ("English", "E-AC3 5.1")], audio
+        print("PASS the phone receives the same commentary name, audio format and layout as the player")
         send("control", name="pause")
         receive(matches=lambda s: not s["isPlaying"])
         # Switch audio locally. Later server plans must keep the new language.

@@ -46,7 +46,10 @@ import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
 import org.siloserver.silo.linux.playback.MpvVideoEngine
 import org.siloserver.silo.linux.playback.atBrightness
+import org.siloserver.silo.linux.playback.audioCodecLabel
+import org.siloserver.silo.linux.playback.optionLabel
 import org.siloserver.silo.linux.playback.toneMapsOriginal
+import org.siloserver.silo.linux.playback.videoCodecLabel
 import org.siloserver.silo.linux.playback.VideoEngine
 import org.siloserver.silo.linux.playback.VideoSizing
 import org.siloserver.silo.linux.playback.VideoChoices
@@ -162,7 +165,7 @@ internal fun PlaybackOptions(
     val media = remember(session) { VideoChoices(session, engine) }
     val audioId = media.audioId
     val subtitleId = media.subtitleId
-    val activeAudio = media.audio.find { it.id == audioId }?.title ?: "Off"
+    val activeAudio = media.audio.find { it.id == audioId }?.label ?: "Off"
     val activeSubtitle = media.subtitles.find { it.id == subtitleId }
     val tracks = media.tracks
     val quality = media.quality
@@ -303,10 +306,10 @@ internal fun PlaybackOptions(
             chapters.getOrNull(currentChapter)?.let { row("Chapter", it.title.ifBlank { "Chapter ${currentChapter + 1}" }) }
             stats?.let { sample ->
                 val size = if ((sample.width ?: 0) > 0 && (sample.height ?: 0) > 0) "${sample.width} × ${sample.height}" else null
-                row("Playing video", listOfNotNull(size, sample.videoCodec?.uppercase()).joinToString(" · "))
+                row("Playing video", listOfNotNull(size, videoCodecLabel(sample.videoCodec)).joinToString(" · "))
                 sample.fps?.takeIf { it.isFinite() && it > 0 }?.let { row("Frame rate", String.format(Locale.ROOT, "%.3f fps", it)) }
                 row("Dropped frames", sample.droppedFrames?.toString())
-                row("Playing audio", sample.audioCodec?.uppercase())
+                row("Playing audio", audioCodecLabel(sample.audioCodec))
                 row("Lost audio buffers", sample.lostAudioBuffers?.toString())
             }
             measured?.let { row("Measured throughput", String.format(Locale.ROOT, "%.1f Mb/s", it / 1000.0)) }
@@ -316,7 +319,7 @@ internal fun PlaybackOptions(
             if (stream != container) row("Stream container", stream)
             row("Source container", container)
             val dimensions = if (source.width > 0 && source.height > 0) "${source.width} × ${source.height}" else file?.resolution
-            row("Source video", listOfNotNull(dimensions, (source.videoCodec ?: file?.codecVideo)?.uppercase()).joinToString(" · "))
+            row("Source video", listOfNotNull(dimensions, videoCodecLabel(source.videoCodec ?: file?.codecVideo)).joinToString(" · "))
             val range = source.dynamicRange.rangeLabel() ?: "HDR".takeIf { file?.hdr == true }
             row("Source range", range)
             row("Planned range", plan.effectiveRecipe.dynamicRange.rangeLabel()?.takeUnless { it == range })
@@ -331,10 +334,9 @@ internal fun PlaybackOptions(
                     else String.format(Locale.ROOT, "%.1f Mb/s", rate / 1e6))
             }
             row("File size", file?.sizeLabel())
-            if (file?.audioTracks.isNullOrEmpty()) row("Source audio", (source.audioCodec ?: file?.codecAudio)?.uppercase())
+            if (file?.audioTracks.isNullOrEmpty()) row("Source audio", audioCodecLabel(source.audioCodec ?: file?.codecAudio))
             file?.audioTracks.orEmpty().forEachIndexed { i, track ->
-                row("Audio ${i + 1}", listOfNotNull(track.language?.takeUnless { it == "und" }, track.codec?.uppercase(),
-                    track.channelLayout ?: track.channels?.let { "$it ch" }, "Default".takeIf { track.isDefault }).joinToString(" · "))
+                row("Audio ${i + 1}", track.optionLabel(i) + if (track.isDefault) " · Default" else "")
             }
             media.subtitles.forEachIndexed { i, track ->
                 row("Subtitle ${i + 1}", track.label)
@@ -343,7 +345,7 @@ internal fun PlaybackOptions(
         "Audio" -> buildList {
             add(Choice("Off", audioId == null) { choose(media.selectAudio(null)) })
             media.audio.forEach { track ->
-                add(Choice(track.title, track.id == audioId) { choose(media.selectAudio(track)) })
+                add(Choice(track.title, track.id == audioId, track.detail) { choose(media.selectAudio(track)) })
             }
             if (media.audio.isNotEmpty()) {
                 val ms = app.viewing.audioDelayMs
@@ -385,7 +387,7 @@ internal fun PlaybackOptions(
             Choice(label, option.id == media.activeQuality) { onChange(option.id, tracks) }
         }
         "Version" -> versions.mapIndexed { i, file ->
-            val detail = listOfNotNull(file.container?.uppercase(), file.codecAudio?.uppercase(), file.sizeLabel()).joinToString(" · ")
+            val detail = listOfNotNull(file.container?.uppercase(), audioCodecLabel(file.codecAudio), file.sizeLabel()).joinToString(" · ")
             Choice(versionLabels[i], i == playingVersion, detail) {
                 if (i == playingVersion) onDismiss() else onVersion(file.fileId)
             }
@@ -519,7 +521,8 @@ internal fun PlaybackOptions(
                         if (!choice.detail.isNullOrBlank()) {
                             Text(choice.detail, modifier = Modifier.widthIn(max = 212.dp),
                                 style = MaterialTheme.typography.bodySmall, color = color.copy(alpha = 0.75f),
-                                maxLines = if (page == "Subtitles") 2 else 1, overflow = TextOverflow.Ellipsis)
+                                maxLines = if (page == "Subtitles" || page == "Media info" || choice.text == "Audio") 2 else 1,
+                                overflow = TextOverflow.Ellipsis)
                         }
                         if (page != "Playback" && page != "Media info") {
                             if (choice.selected) MediaIcon(MediaGlyph.Check, color, Modifier.size(18.dp), "Selected")

@@ -373,6 +373,10 @@ Added desktop platform actuals/sources:
     another part. Choosing a version pins the file through playback replans.
     For a complete split movie or episode, the picker shows the number of
     parts and total runtime.
+    The version picker, playback menu and approved phone share audio
+    labels. Names such as “Isaac Commentary” stay visible alongside the
+    language, codec and channel layout. Saved choices use the original
+    track information.
     A viewer can choose audio and subtitles for one play. The client
     checks the file's track list again before starting. Subtitle selection
     uses the server's combined index, with external tracks first. Explicit
@@ -432,7 +436,9 @@ Added desktop platform actuals/sources:
     rotation. The RV32 buffer may be taller or wider than the source.
     The client stops VLC before releasing the player and keeps the video
     surface and its callbacks reachable until native shutdown. Both players hide
-    the controls after 4.2 seconds.
+    the controls after 4.2 seconds. With **Fit**, the transparent overlay
+    leaves mpv's black bars visible. VLC paints the unused area black.
+    Neither path needs a separate True Black Bars setting.
   - `StreamProxy` is a loopback HTTP relay that attaches Silo headers
     (`Authorization`, `X-Profile-Id`, `X-Profile-Token`), handles Range/HEAD, and
     rewrites HLS playlists so segments also traverse the relay. Both players get

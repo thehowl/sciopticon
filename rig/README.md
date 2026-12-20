@@ -267,12 +267,14 @@ the English sidecar and match playback. A normal start must use the
 original settings. It then seeks, resumes with a different audio
 track over HLS and samples short captions after the controls hide. The
 same frame must show the 16:9 pattern at the correct height on the
-Deck's 16:10 display.
+Deck's 16:10 display, with black bars clear of the hidden controls.
 Rewinding before the first segment must preserve the session, track
-choices, pause and requested time on the timeline. The suite also checks
-watched state, collection edits and shuffle. With VLC it starts a second
-JVM using the app's classes (JDK 21+ on PATH or `SCIOPTICON_JDK`). It forces garbage
-collection during 12 early exits and fails if a native callback is lost.
+choices, pause and requested time on the timeline. During shuffle the suite
+checks that the audio menu keeps the commentary name and removes duplicated
+language, codec and layout text. It also checks watched state and collection
+edits. With VLC it starts a second JVM using the app's classes (JDK 21+
+on PATH or `SCIOPTICON_JDK`). It forces garbage collection during 12
+early exits and fails if a native callback is lost.
 
 The track preferences suite checks a refused save and retry, then compares
 previews with the server's choices for both movie versions and another

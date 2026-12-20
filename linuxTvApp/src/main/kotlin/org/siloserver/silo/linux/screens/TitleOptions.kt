@@ -16,10 +16,12 @@ import org.siloserver.silo.linux.app.ShelfLink
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.playback.VersionTracks
+import org.siloserver.silo.linux.playback.audioCodecLabel
 import org.siloserver.silo.linux.playback.optionLabel
 import org.siloserver.silo.linux.playback.resumeSeconds
 import org.siloserver.silo.linux.playback.subtitleContext
 import org.siloserver.silo.linux.playback.subtitleOptions
+import org.siloserver.silo.linux.playback.videoCodecLabel
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
@@ -181,7 +183,7 @@ internal fun FileVersion.sizeLabel(): String? = when {
 internal fun FileVersion.videoLabel(): String = buildList {
     val video = videoTracks.orEmpty()
     (resolution ?: video.firstOrNull()?.resolution)?.let { add(it) }
-    (codecVideo ?: video.firstOrNull()?.codec)?.let { add(it.uppercase()) }
+    videoCodecLabel(codecVideo ?: video.firstOrNull()?.codec)?.let { add(it) }
     when {
         DolbyVisionDetection.isDolbyVision(videoCodec = codecVideo) || video.any {
             !it.dolbyVision.isNullOrBlank() ||
@@ -217,7 +219,7 @@ private class VersionOption(
     }
 
     private val codec = index?.let { tracks[it].codec } ?: file.codecAudio
-    private val summary = listOfNotNull(label, codec?.uppercase()).joinToString(" · ")
+    private val summary = listOfNotNull(label, audioCodecLabel(codec)).joinToString(" · ")
     val row = listOfNotNull(summary, timeline?.let { "${it.parts.size} parts" } ?: file.sizeLabel()).joinToString("    ·    ")
     val description = listOfNotNull(
         file.container?.trim()?.takeIf(String::isNotEmpty)?.uppercase(),
