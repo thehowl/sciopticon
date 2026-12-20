@@ -80,7 +80,7 @@ import org.siloserver.silo.linux.screens.ExperimentalScreen
 import org.siloserver.silo.linux.screens.PartyScreen
 import org.siloserver.silo.linux.screens.SoloPlaybackPrompt
 import org.siloserver.silo.linux.screens.ConnectionScreen
-import org.siloserver.silo.linux.screens.NotificationUpdates
+import org.siloserver.silo.linux.screens.ViewerUpdates
 import org.siloserver.silo.linux.screens.NotificationsScreen
 import org.siloserver.silo.linux.screens.ShellScreen
 import org.siloserver.silo.linux.screens.CreateAccountScreen
@@ -185,6 +185,7 @@ fun main() {
                     override fun windowActivated(event: WindowEvent) {
                         if (appState.activeProfile != null && appState.route !is AppRoute.Player) {
                             appScope.launch { appState.requestsFeature.refreshAfterReturnToForeground() }
+                            if (appState.homeViewModel != null) appState.loadLibraries(onReturn = true)
                         }
                     }
                 }
@@ -240,7 +241,7 @@ internal fun handleKeyboard(event: KeyEvent, registry: TvInputRegistry): Boolean
 @Composable
 private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?, onExit: () -> Unit) {
     val music = rememberThemeMusic(appState, playerWindow)
-    NotificationUpdates(appState)
+    ViewerUpdates(appState)
     Box(Modifier.fillMaxSize().background(TvColors.Background)) {
         val route = appState.route
         // Keep the approved connection when the waiting screen becomes a player.

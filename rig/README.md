@@ -66,7 +66,7 @@ python3 rig/test_party_next.py  # paused countdown and Change title (requires pa
 # These suites each start a new disposable server. Use the same binary,
 # display and muted playback setup as above. Run them one at a time.
 python3 rig/test_accounts.py  # invitations, temporary passwords and profile pictures
-python3 rig/test_alerts.py    # inbox, calendar links and multi-episode previews (Tesseract with English data)
+python3 rig/test_alerts.py    # inbox, calendar, multi-episode previews and access changes (Tesseract with English data)
 python3 rig/test_series_links.py  # season and episode links, Specials, library scope, fallback and playback
 python3 rig/test_playback_control.py  # live session commands, markers and pause expiry
 python3 rig/test_alternate_version.py # chapters and markers when Silo switches files
@@ -298,6 +298,11 @@ links into a shared video, matching and distinct descriptions, the last of
 eleven tabs, translation credits, spoiler settings and the playback target.
 It reads episode and series facts from screenshots, including a timestamp
 that crosses midnight, date-based episode labels and optional advisory ages.
+With the inbox off, it changes access over the catalog socket, delays an
+old title response and checks that a refused page closes its menus and
+can recover. It also checks episode removal, library removal and restoration,
+a single short library response, collections, search filters and Requests
+permissions. Xvfb exercises a change made while Sciopticon is in the background.
 
 The title suite selects a specific version of a film and changes English
 audio to French. The automatic subtitle preview must change from Off to

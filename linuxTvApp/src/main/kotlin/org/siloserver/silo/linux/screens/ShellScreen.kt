@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -198,8 +199,10 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
     }
     val scope = rememberCoroutineScope()
     val shellInput = remember { ShellContentInput(scope) }
+    DisposableEffect(appState.accessRevision, appState.libraries) {
+        onDispose { shellInput.release(cancelled = true) }
+    }
     var topFocused by remember { mutableStateOf(false) }
-    var topIndex by remember { mutableStateOf(1) }
     val requestsEnabled by appState.requestsFeature.isEnabled.collectAsState()
     val partyEnabled = appState.parties.available
     val unread by appState.notifications.unreadCount.collectAsState()
@@ -245,6 +248,7 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
     fun topIndexForTab(tab: ShellTab): Int = topItems.indexOfFirst {
         if (tab == ShellTab.Search) it is TopItem.Search else it is TopItem.Tab && it.tab == tab
     }.coerceAtLeast(0)
+    var topIndex by remember(topItems) { mutableStateOf(topIndexForTab(appState.selectedTab)) }
 
     fun openMenu() {
         menuIndex = 0
@@ -396,12 +400,11 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
             CompositionLocalProvider(
                 LocalContentFocused provides (!topFocused && !appState.profileMenuOpen)
             ) {
-                when (appState.selectedTab) {
+                when (val tab = appState.selectedTab) {
                     ShellTab.Home -> HomeContent(appState, shellInput)
-                    ShellTab.Movies -> LibraryContent(appState, ShellTab.Movies, shellInput)
-                    ShellTab.Shows -> LibraryContent(appState, ShellTab.Shows, shellInput)
-                    ShellTab.Audio -> LibraryContent(appState, ShellTab.Audio, shellInput)
-                    ShellTab.ForYou -> LibraryContent(appState, ShellTab.ForYou, shellInput)
+                    ShellTab.Movies, ShellTab.Shows, ShellTab.Audio, ShellTab.ForYou -> key(tab, appState.accessRevision, appState.libraries) {
+                        LibraryContent(appState, tab, shellInput)
+                    }
                     ShellTab.Calendar -> CalendarContent(appState, shellInput)
                     ShellTab.Search -> SearchContent(appState, shellInput)
                 }
@@ -605,8 +608,7 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
         appState.awaitPlaybackStop()
         viewModel.onShown(refreshOnResume = true)
         try {
-            // Stop listening when another screen or window covers Home.
-            appState.homeRealtime.connect(this).join()
+            awaitCancellation()
         } finally {
             viewModel.onHidden()
         }
@@ -1494,7 +1496,7 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
             voiceError = null
         }
     }
-    var menu by remember { mutableStateOf<BrowseItem?>(null) }
+    var menu by remember(appState.accessRevision) { mutableStateOf<BrowseItem?>(null) }
     val gridState = rememberLazyGridState()
     // Resubmitting unchanged text refreshes all three sources. Paging titles
     // and retrying a failed request lookup must leave the other rows alone.
@@ -1504,8 +1506,8 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
         submission++
         appState.submitSearch(query)
     }
-    val people = key(submission) { peopleMatches(appState) }
-    val (requests, feedback) = key(submission, requestRetry) { requestMatches(appState, requestsEnabled) }
+    val people = key(submission, appState.accessRevision) { peopleMatches(appState) }
+    val (requests, feedback) = key(submission, requestRetry, appState.accessRevision) { requestMatches(appState, requestsEnabled) }
     val checking = feedback == RequestFeedback.Checking
     val area = appState.searchArea
     val loading = appState.searchLoading

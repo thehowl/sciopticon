@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -457,6 +458,9 @@ class SiloAppState(
         private set
 
     private var librariesJob: Job? = null
+    private var foregroundRevision = 0L
+    internal var accessRevision by mutableStateOf(0L)
+        private set
     var libraries by mutableStateOf<List<UserLibrary>>(emptyList())
         private set
     var librariesError by mutableStateOf<String?>(null)
@@ -848,22 +852,59 @@ class SiloAppState(
         }
     }
 
-    fun loadLibraries() {
-        librariesJob?.cancel()
-        librariesLoading = true
-        librariesJob = scope.launch {
-            when (val result = personalDataRepository.listUserLibraries()) {
-                is ApiResult.Success -> {
-                    librariesError = null
-                    libraries = personalDataRepository.withoutHidden(result.data)
-                        .sortedBy { it.sortOrder }
-                    if (searchKind !in searchKinds) changeSearchKind(SearchKind.All)
-                }
-                is ApiResult.Error -> librariesError = result.displayError("Couldn't load libraries.")
-                is ApiResult.NetworkError -> librariesError = result.displayError("Couldn't load libraries.")
-            }
-            librariesLoading = false
+    internal fun viewerAccessChanged() {
+        accessRevision = accessChanges.revision.value
+        if (accessRevision != foregroundRevision) {
+            loadLibraries()
+            scope.launch { requestsFeature.refresh() }
         }
+        if (searchQuery.isNotBlank()) runSearch()
+    }
+
+    fun loadLibraries(onReturn: Boolean = false) {
+        librariesJob?.cancel()
+        // Desktop keeps the visible list here, without an offline catalog cache.
+        val known = libraries.mapTo(mutableSetOf()) { it.id }
+        librariesLoading = known.isEmpty()
+        librariesJob = scope.launch {
+            val checkedAt = accessChanges.connectionTime()
+            val result = if (known.isEmpty() && !onReturn) personalDataRepository.listUserLibraries()
+                else personalDataRepository.recheckUserLibraries(known)
+            ensureActive()
+            librariesLoading = false
+            if (result !is ApiResult.Success) {
+                if (known.isEmpty()) librariesError = result.displayError("Couldn't load libraries.")
+                return@launch
+            }
+            librariesError = null
+            updateLibraries(personalDataRepository.withoutHidden(result.data).sortedBy { it.sortOrder })
+            if (onReturn && known != libraries.mapTo(mutableSetOf()) { it.id }) {
+                // A fresh probe can find a second change inside the window for
+                // duplicate socket reports. The tabs already have its answer.
+                accessChanges.reportAccessChanged(checkedAt)
+                foregroundRevision = accessChanges.revision.value
+            }
+        }
+    }
+
+    private fun updateLibraries(visible: List<UserLibrary>) {
+        val tabs = listOf(ShellTab.Movies, ShellTab.Shows, ShellTab.Audio)
+        val selected = tabs.associateWith { tab -> librariesFor(tab).getOrNull(browseSection[tab] ?: 0)?.id }
+        libraries = visible
+        for ((tab, id) in selected) {
+            val choices = librariesFor(tab)
+            if (choices.isEmpty() && selectedTab == tab) selectedTab = ShellTab.Home
+            if (id == null) continue
+            val index = choices.indexOfFirst { it.id == id }
+            browseSection[tab] = index.coerceAtLeast(0)
+            if (index < 0) {
+                browseReturn.remove(tab)
+                browseFocus.remove(tab)
+                browsePrefix.remove(tab)
+                browseJump.remove(tab)
+            }
+        }
+        if (searchKind !in searchKinds) changeSearchKind(SearchKind.All)
     }
 
     fun librariesFor(tab: ShellTab) = libraries.filter { library ->

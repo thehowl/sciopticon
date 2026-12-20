@@ -60,7 +60,7 @@ internal fun episodeCards(
     val state by controller.state.collectAsState()
     val missing = state.unavailable[season.contentId].orEmpty().filter { it.seasonNumber == season.seasonNumber }
     var today by remember { mutableStateOf(LocalDate.now()) }
-    LaunchedEffect(season.contentId, today) {
+    LaunchedEffect(controller, season.contentId, today) {
         controller.load(season.contentId)
         val now = ZonedDateTime.now()
         delay(Duration.between(now, today.plusDays(1).atStartOfDay(now.zone)).toMillis() + 1)

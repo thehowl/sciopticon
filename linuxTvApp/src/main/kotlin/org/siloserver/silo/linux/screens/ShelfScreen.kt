@@ -504,6 +504,9 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
     val personal = route.cards.isEmpty() && route.peopleQuery == null && books == null
     val collections = if (personal) remember(route, retry) { CollectionsViewModel(app.collectionRepository) } else null
     DisposableEffect(collections) { onDispose { collections?.viewModelScope?.cancel() } }
+    if (collections != null) LaunchedEffect(collections) {
+        app.accessChanges.changes(collections.accessChanges).collect { collections.refresh() }
+    }
     val state = collections?.uiState?.collectAsState()?.value
     val groups = state?.sections?.takeIf { state.groups.isNotEmpty() }.orEmpty()
     // Null selects the whole list. The unnamed section has no server ID.

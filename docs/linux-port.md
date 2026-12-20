@@ -148,11 +148,18 @@ Added desktop platform actuals/sources:
   - Home rows from `HomeViewModel`, with poster rows and 16:9 backdrop/progress
     rows, a preview of the focused item and per-card actions. Home refreshes
     watch status when you return to its tab or switch back to Sciopticon.
-    While Home is visible, Silo events trigger a refresh for catalog changes
-    and updates from the same profile on other devices. If the connection
-    drops, Sciopticon reconnects while Home stays open. Home and library grids
-    wait up to two seconds for the final playback position before reading
-    progress. Audiobooks get a separate Continue Listening row. For mixed
+    Silo events refresh the visible Home rows after catalog changes and
+    updates from the same profile on other devices. While you browse,
+    Sciopticon listens for access changes even with notifications off.
+    Library tabs, search results, collections and open titles refresh in
+    place. A temporary outage keeps the current title visible; if access
+    is removed, its menus close and the page offers a retry. Restoring
+    access brings the title back automatically. Switching back to
+    Sciopticon also rechecks visible libraries and Requests. If Silo omits
+    a known library, Sciopticon checks a second time before removing it.
+    Home and library grids wait up to two seconds for the final playback
+    position before reading progress. Audiobooks get a separate Continue
+    Listening row. For mixed
     rows, Explore all uses the original server section and keeps video and
     books separate. When Home has no cards to display, **Edit Home rows**
     opens the current profile’s hidden rows directly. If no rows are hidden,

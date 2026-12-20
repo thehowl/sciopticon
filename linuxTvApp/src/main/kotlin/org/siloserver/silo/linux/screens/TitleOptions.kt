@@ -103,7 +103,7 @@ internal fun TitleOptions(
     onBack: () -> Unit,
 ) {
     var confirm by remember { mutableStateOf<WatchedChange?>(null) }
-    var versionId by remember { mutableStateOf<String?>(null) }
+    var versionId by remember(target?.contentId) { mutableStateOf<String?>(null) }
     var collections by remember { mutableStateOf(false) }
     val focus = remember { mutableIntStateOf(0) }
     var trailerOwner by remember(item.contentId) { mutableStateOf<AuthScopeSnapshot?>(null) }

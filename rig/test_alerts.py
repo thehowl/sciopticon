@@ -18,7 +18,7 @@ import test_linux_tv as rig
 from test_accounts import connect, fill
 from test_device_login import actions
 from test_linux_tv import drive, read_log, rendered_text, wait_log, wait_screen
-from test_server_features import api, server
+from test_server_features import api, eventually, server
 from test_titles import media, setup
 
 
@@ -47,16 +47,22 @@ class Feed(http.server.BaseHTTPRequestHandler):
             payload = json.dumps(dict(type="event", channel="notifications", event="notification.created",
                                       data=front.rows[0])).encode()
             self.wfile.write(b"\x81\x7e" + struct.pack("!H", len(payload)) + payload)
-        self.connection.settimeout(45)
+        else:
+            payload = b'{"type":"subscribed"}'
+            self.wfile.write(bytes([0x81, len(payload)]) + payload)
+            front.catalog_socket = self.connection
+        self.connection.settimeout(130)
         try:
             while True:
                 frame = self.connection.recv(8192)
                 if not frame or frame[0] & 15 == 8:
                     break
-        except (ConnectionResetError, BrokenPipeError):
+        except (ConnectionResetError, BrokenPipeError, TimeoutError):
             pass
         if inbox:
             front.closed.set()
+        elif front.catalog_socket is self.connection:
+            front.catalog_socket = None
 
     def notifications(self, path, body):
         assert self.headers.get("X-Profile-Id") == front.profile
@@ -126,9 +132,39 @@ class Feed(http.server.BaseHTTPRequestHandler):
             self.send_response(404)
             reply = b""
         elif path.endswith("/catalog/items/" + front.series):
+            gate = front.detail_gate
+            front.detail_reads += 1
+            if front.detail_status != 200:
+                return self.send_error(front.detail_status)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             reply = json.dumps(front.show).encode()
+            if gate:
+                assert gate.wait(10)
+        elif path.endswith("/user/libraries") and front.library_pages:
+            front.library_reads += 1
+            page = front.library_pages.pop(0) if len(front.library_pages) > 1 else front.library_pages[0]
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            reply = json.dumps(page).encode()
+        elif path == "/api/v2/collections" and front.collections is not None:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            reply = json.dumps(dict(items=front.collections)).encode()
+        elif path == "/api/v2/catalog" and front.hide_shows and parse_qs(urlsplit(self.path).query).get("q") == ["series"]:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            reply = json.dumps(dict(items=[], window_cursor="start", page=dict(has_more=False),
+                                    total=0, total_exact=True)).encode()
+        elif path.endswith("/requests/status"):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            reply = json.dumps(dict(requests_enabled=True, state="available", allowed=front.allow_requests)).encode()
+        elif path.endswith("/requests/search"):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            show = dict(title="New series", media_type="series", tmdb_id=32, request=dict(requestable=True))
+            reply = json.dumps(dict(results=[show], total_results=1)).encode()
         elif front.home and path.endswith("/home/sections"):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -146,6 +182,8 @@ class Feed(http.server.BaseHTTPRequestHandler):
         elif path.endswith("/unavailable-episodes"):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
+            if "/capabilities/" not in path:
+                front.gap_reads += 1
             data = dict(state="available") if "/capabilities/" in path else dict(items=front.unavailable)
             reply = json.dumps(data).encode()
         elif path == "/api/v2/events/ws-ticket" or path.startswith("/api/v2/notifications") or path == "/api/v2/calendar":
@@ -191,6 +229,9 @@ class Feed(http.server.BaseHTTPRequestHandler):
 def exercise(root, password, headers, movie, series):
     base = f"http://127.0.0.1:{front.server_port}"
     front.profile, front.series, front.movie = headers["X-Profile-Id"], series, movie
+    front.catalog_socket, front.detail_gate, front.detail_status, front.detail_reads = None, None, 200, 0
+    front.library_pages, front.library_reads = [], 0
+    front.collections, front.hide_shows, front.allow_requests = None, False, False
     front.show = api(front.origin, "catalog/items/" + series, headers=headers)
     front.show.update(first_air_date="2022-01-15", release_date="2022-01-15", last_air_date="2025-11-18", season_count=4,
                       cast=[dict(name="Test Lead")], overview="Travels along the coast. " * 14,
@@ -201,6 +242,7 @@ def exercise(root, password, headers, movie, series):
     front.combined = None
     front.home = []
     front.unavailable = []
+    front.gap_reads = 0
     front.deliver, front.connected, front.closed = threading.Event(), threading.Event(), threading.Event()
     front.reads, front.weeks = [], []
     front.refuse_calendar = front.unnumbered = False
@@ -507,6 +549,150 @@ def exercise(root, password, headers, movie, series):
     text = preview("available-version", "play a version", "mar 1")
     assert "secret" not in text and "jul 14" not in text, text
     print("PASS series versions use the playable anchor and its date after browsing a linked or unavailable episode")
+
+    def signal_change():
+        # The inbox is disabled. The catalog socket still carries viewer changes.
+        eventually(lambda: front.catalog_socket is not None, 5)
+        channel, front.catalog_socket = front.catalog_socket, None
+        payload = b'{"type":"access_changed"}'
+        channel.sendall(bytes([0x81, len(payload)]) + payload + b"\x88\x02" + struct.pack("!H", 4001))
+
+    def access_changed(status):
+        front.detail_status = status
+        reads = front.detail_reads
+        signal_change()
+        eventually(lambda: front.detail_reads > reads, 6)
+        wait_screen(.45)
+        assert front.detail_reads == reads + 1
+
+    access_changed(503)
+    preview("version-after-outage", "play a version")
+    mark = len(read_log())
+    gate = front.detail_gate = threading.Event()
+    try:
+        access_changed(200)
+        front.detail_gate = None
+        access_changed(404)
+    finally:
+        gate.set()
+    text = preview("title-no-longer-available", "this title is no longer available", threshold="46%")
+    assert "play a version" not in text and "journeys" not in text and "detail-loaded:" not in read_log()[mark:]
+    reads = front.detail_reads
+    actions("Select")
+    eventually(lambda: front.detail_reads > reads, 5)
+    print("PASS an outage keeps the open menu; a removed title stays hidden even after a late success")
+
+    mark = len(read_log())
+    front.show["title"] = "Restored Journey"
+    access_changed(200)
+    wait_log("detail-loaded:type=series:title=Restored Journey:", after=mark)
+    wait_log("episodes-loaded:season=1:count=2", after=mark)
+    preview("restored-title", "restored journey", threshold="50%")
+    actions("Select")
+    wait_log("episode=S01E01", after=mark)
+    actions("Back")
+    wait_log("acknowledged=true", after=mark)
+    print("PASS a later catalog change restores the title, episodes and playback without reopening the page")
+
+    wait_log("episode-focus:season=1:episode=1:", after=mark)
+    actions("Right")
+    drive.tap("Y", .45)
+    wait_log("episode-options:season=1:episode=12", after=mark)
+    front.combined = dict(episodes, items=[first])
+    reads = front.gap_reads
+    mark = len(read_log())
+    access_changed(200)
+    wait_log("episode-focus:season=1:episode=1:", after=mark)
+    eventually(lambda: front.gap_reads > reads, 4)
+    actions("Right")
+    wait_log("episode-unavailable:Stack:index=1", after=mark)
+    print("PASS removing one episode closes its menu and refreshes the missing episodes beside the remaining video")
+    actions("Back")
+    wait_log("library-loaded:Shows:", after=mark)
+    full = api(front.origin, "user/libraries", headers=headers)
+    movies = dict(items=[row for row in full["items"] if row["type"] == "movies"])
+    assert len(movies["items"]) == 1
+    front.library_pages = [movies, full]
+    mark = len(read_log())
+    signal_change()
+    eventually(lambda: front.library_reads >= 2, 6)
+    wait_log("library-loaded:Shows:count=1", after=mark)
+    wait_screen(.3)
+    assert front.library_reads == 2 and "home-loaded:" not in read_log()[mark:]
+    print("PASS one short library response keeps the selected Shows tab")
+
+    front.library_pages = [movies]
+    mark = len(read_log())
+    signal_change()
+    wait_log("home-loaded:", 8, after=mark)
+    assert front.library_reads == 4
+    drive.tap("RB", .5)
+    drive.tap("RB", .5)
+    wait_log("library-loaded:Watchlist:", after=mark)
+    print("PASS a confirmed removal returns to Home and skips the missing tab")
+
+    mark = len(read_log())
+    if not os.environ.get("RIG_GAMESCOPE"):
+        with rig.background_app():
+            eventually(lambda: front.catalog_socket is None, 5)
+            front.library_pages = [full]
+    else:
+        front.library_pages = [full]
+        signal_change()
+    eventually(lambda: front.library_reads > 4, 6)
+    wait_log("library-loaded:Watchlist:", 6, after=mark)
+    assert front.library_reads == 5
+    drive.tap("LB", .6)
+    wait_log("library-loaded:Shows:", 6, after=mark)
+    print("PASS the restored library is reachable again in the same profile")
+
+    front.collections = [dict(id="91", name="Weekend")]
+    drive.tap("RB", .5)
+    wait_log("library-loaded:Watchlist:", after=mark)
+    drive.tap("X", .5)
+    wait_log("links-loaded:Collections:count=1:", after=mark)
+    front.collections = []
+    signal_change()
+    wait_log("links-loaded:Collections:count=0:", after=mark)
+    print("PASS the open collections list updates when the viewer loses its last collection")
+
+    actions("Back")
+    mark = len(read_log())
+    drive.tap("RB", .35)
+    drive.tap("RB", .5)
+    wait_log("tab:Search", after=mark)
+    actions("Right Right Select")
+    wait_log("search-kind:Series", after=mark)
+    rig.enter_text("series")
+    wait_log("search-results:1:", after=mark)
+    front.hide_shows = True
+    mark = len(read_log())
+    signal_change()
+    wait_log("search-results:0:", after=mark)
+    assert "search-kind:" not in read_log()[mark:]
+    front.library_pages = [movies]
+    mark = len(read_log())
+    signal_change()
+    wait_log("search-kind:All", after=mark)
+    wait_log("search-results:0:", after=read_log().rindex("search-kind:All"))
+    assert "search-cleared" not in read_log()[mark:]
+    print("PASS search rechecks the query and only resets its filter when the corresponding tab disappears")
+
+    drive.tap("RB", .5)
+    wait_log("tab:Home", after=mark)
+    mark = len(read_log())
+    front.library_pages, front.hide_shows, front.allow_requests = [full], False, True
+    signal_change()
+    wait_log("search-results:1:", after=mark)
+    drive.tap("LB", .5)
+    wait_log("search-requests:1:ok=true", after=mark)
+    drive.tap("X", .5)
+    wait_log("requests:search=true:count=1:ok=true:tab=Search", after=mark)
+    front.allow_requests = False
+    signal_change()
+    wait_log("back:Shell", after=mark)
+    assert "search-cleared" not in read_log()[mark:]
+    print("PASS the saved search refreshes offscreen, newly allowed Requests opens and losing permission closes it")
 
 
 if __name__ == "__main__":

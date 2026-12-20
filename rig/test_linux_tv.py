@@ -157,17 +157,43 @@ def is_video_color(pixel_rgb: tuple[int, int, int]) -> bool:
     return high > 100 and (high - low) > 80
 
 
+def focused_component(screen):
+    from Xlib import Xatom
+
+    target = screen.get_input_focus().focus
+    frame = target.query_tree().parent
+    pid = frame.get_full_property(screen.intern_atom("_NET_WM_PID"), Xatom.CARDINAL)
+    if frame.get_wm_name() != "Sciopticon" or not pid or pid.value[0] != int((LOGS / "app.pid").read_text()):
+        raise RuntimeError("The rig's Sciopticon window does not have keyboard focus")
+    return target
+
+
+@contextmanager
+def background_app():
+    """Move focus away from Sciopticon and back on the rig's private X display."""
+    from Xlib import X, display
+
+    with closing(display.Display(DISPLAY)) as screen:
+        previous = focused_component(screen)
+        mark = len(read_log())
+        screen.set_input_focus(X.NONE, X.RevertToNone, X.CurrentTime)
+        screen.sync()
+        try:
+            wait_log("input-foreground:false", after=mark)
+            yield
+        finally:
+            screen.set_input_focus(previous, X.RevertToParent, X.CurrentTime)
+            screen.sync()
+        wait_log("input-foreground:true", after=mark)
+
+
 def enter_text(text: str) -> None:
     """Send text and Enter only to this launcher's focused X11 component."""
-    from Xlib import X, XK, Xatom, display
+    from Xlib import X, XK, display
     from Xlib.protocol import event
 
     with closing(display.Display(DISPLAY)) as d:
-        target = d.get_input_focus().focus
-        frame = target.query_tree().parent
-        pid = frame.get_full_property(d.intern_atom("_NET_WM_PID"), Xatom.CARDINAL)
-        if frame.get_wm_name() != "Sciopticon" or not pid or pid.value[0] != int((LOGS / "app.pid").read_text()):
-            raise RuntimeError("The rig's Sciopticon window does not have keyboard focus")
+        target = focused_component(d)
         for symbol in [*map(ord, text), XK.XK_Return]:
             key = next(((code, level) for code, level in d.keysym_to_keycodes(symbol) if level < 2), None)
             if key is None:
