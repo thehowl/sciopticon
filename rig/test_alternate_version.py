@@ -34,6 +34,8 @@ class Versions(SlowLink):
             data["versions"].append(dict(original, file_id="987655",
                                          chapters=[dict(title="Other opening", start_seconds=0, end_seconds=70)],
                                          marker_segments=[dict(kind="intro", start_seconds=0, end_seconds=55)]))
+            for variant in data.get("playback_variants", []):
+                variant["parts"][0]["versions"] = data["versions"]
         elif path.endswith("/playback/start"):
             plan = data["playback_plan"]
             plan["effective_media_file_id"] = plan["source"]["media_file_id"] = "987655"
@@ -51,7 +53,7 @@ class Versions(SlowLink):
 
 def chapters(n):
     mark = len(read_log())
-    actions("Up " + "Down " * 5 + "Select")
+    actions("Up " + "Down " * 6 + "Select")
     log = wait_log("playback-menu:Chapters:", after=mark)
     assert f"playback-menu:Chapters:items={n}:" in log[mark:]
     rig.shot("chapters-" + str(n))
@@ -68,6 +70,12 @@ def exercise(base):
     wait_screen(.65)
     drive.tap("X", .5)
     wait_log("video-state:PAUSED", after=mark)
+    actions("Up Down Down Down Select")
+    wait_log("playback-menu:Version:items=2:", after=mark)
+    rig.shot("alternate-version")
+    actions("Select")
+    assert "player-version:" not in read_log()[mark:]
+    print("PASS Version opens on the effective file and selecting it does not restart playback")
     chapters(1)
     assert "skip-prompt:intro:" in read_log()[mark:]
     print("PASS alternate version supplies its chapter and intro")

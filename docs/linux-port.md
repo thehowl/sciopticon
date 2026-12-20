@@ -461,6 +461,13 @@ Added desktop platform actuals/sources:
     playing file when Silo switches versions. If that file isn't listed,
     the player leaves out the original's chapters and markers. Browsing
     chapters leaves the playhead in place.
+    **Playback → Version** lists other encodes of the playing cut and
+    part during solo video. The checkmark follows the file Silo is serving.
+    A switch requests a new pinned session at the current time without
+    resume rewind. It keeps the viewer's quality and bitrate settings,
+    matches manual tracks against the new file and honors subtitles Off.
+    The current decoder stays available if Silo refuses the switch. Leaving
+    during a switch closes any session that arrives late.
     The solo playback rate follows the viewer across plans and episodes.
     An approved phone sees it too.
     Changing the speed on the Deck sets the device default. Changes

@@ -11,6 +11,7 @@ import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.FileVersion
 import org.siloserver.silo.model.catalog.LeafItemUserData
+import org.siloserver.silo.model.catalog.PlaybackVariant
 import org.siloserver.silo.model.catalog.initialSeasonForDisplay
 import org.siloserver.silo.model.playback.AudioPassthroughCapabilities
 import org.siloserver.silo.model.playback.CAPABILITY_EVIDENCE_DECLARED
@@ -73,6 +74,8 @@ import org.siloserver.silo.network.getOrNull
 import org.siloserver.silo.network.isSameHttpOrigin
 import org.siloserver.silo.playback.ADMIN_ENDED_PLAYBACK_NOTICE
 import org.siloserver.silo.playback.AutoVideoQuality
+import org.siloserver.silo.playback.EpisodeAudioIntent
+import org.siloserver.silo.playback.EpisodeSubtitleIntent
 import org.siloserver.silo.playback.EpisodeSubtitleMode
 import org.siloserver.silo.playback.canToneMapToSdr
 import org.siloserver.silo.playback.captureEpisodeSourceIntent
@@ -84,6 +87,7 @@ import org.siloserver.silo.playback.resolveEpisodeSubtitleIntent
 import org.siloserver.silo.playback.resolveOn
 import org.siloserver.silo.playback.resolvePreferredAudioTrackOrdinal
 import org.siloserver.silo.playback.selectPlaybackVersion
+import org.siloserver.silo.playback.switchablePlaybackVersions
 import org.siloserver.silo.repository.CatalogRepository
 import java.util.UUID
 
@@ -95,7 +99,7 @@ data class DesktopPlaybackSession(
     val seriesId: String?,
     val contentId: String,
     val episode: EpisodeLocation?,
-    val episodeChoices: EpisodeChoices?,
+    val selections: VideoSelections?,
     val episodeLabels: String?,
     val audio: AudioPart?,
     val streamUrl: String,
@@ -104,6 +108,7 @@ data class DesktopPlaybackSession(
     val title: String,
     val subtitle: String?,
     val versions: List<FileVersion>,
+    val variants: List<PlaybackVariant>,
     val markersByFile: Map<Int, MarkerTimeline>,
     val plan: PlaybackPlanV3,
     val request: PlaybackStartRequestV3,
@@ -116,6 +121,8 @@ data class DesktopPlaybackSession(
     // encode, and an unlisted encode must not inherit the original's timeline.
     val sourceFileId = plan.sourceFileId(request.fileId)
     val sourceVersion = versions.firstOrNull { it.fileId == sourceFileId }
+    val versionChoices get() = if (selections == null) emptyList()
+        else switchablePlaybackVersions(versions, variants, sourceFileId)
     val chapters get() = sourceVersion?.chapters.orEmpty()
     val markers = markersByFile[sourceFileId] ?: sourceVersion?.run {
         MarkerTimeline.resolve(markerSegments, intro, credits, recap, preview)
@@ -351,20 +358,24 @@ private suspend fun CatalogRepository.seriesTarget(seriesId: String, libraryId: 
 // -1 means subtitles were explicitly switched off and stays off the wire.
 data class VersionTracks(val version: FileVersion, val audioIndex: Int?, val subtitleIndex: Int?)
 
-// Shared only by consecutive solo episodes and their replacement plans. A
+// Shared by encodes of one movie or consecutive solo episodes. A
 // fallback on one file must not overwrite what the viewer originally chose.
-class EpisodeChoices internal constructor(
+class VideoSelections internal constructor(
     private val owner: AuthScopeSnapshot,
-    private val seriesId: String,
+    private val titleId: String,
     version: FileVersion?,
     picks: VersionTracks?,
+    previous: VideoSelections?,
 ) {
     internal val source = version?.let(::captureEpisodeSourceIntent)
-    internal var audio = picks?.audioIndex?.let { picks.version.audioTracks?.getOrNull(it)?.episodeAudioIntent() }
-    internal var subtitle = captureEpisodeSubtitleIntent(picks?.subtitleIndex, picks?.version?.episodeSubtitles().orEmpty())
+    internal var audio: EpisodeAudioIntent? = previous?.audio
+        ?: picks?.audioIndex?.let { picks.version.audioTracks?.getOrNull(it)?.episodeAudioIntent() }
+    internal var audioOff: Boolean = previous?.audioOff == true
+    internal var subtitle: EpisodeSubtitleIntent = previous?.subtitle
+        ?: captureEpisodeSubtitleIntent(picks?.subtitleIndex, picks?.version?.episodeSubtitles().orEmpty())
 
-    internal fun appliesTo(current: AuthScopeSnapshot, episode: EpisodeLocation) =
-        episode.seriesId == seriesId && owner.profileId == current.profileId && owner.isSameIdentityAs(current)
+    internal fun appliesTo(current: AuthScopeSnapshot, title: String) =
+        title == titleId && owner.profileId == current.profileId && owner.isSameIdentityAs(current)
 }
 
 private fun FileVersion.episodeSubtitles() = buildPlaybackSubtitleChoices(subtitleTracks.orEmpty(), emptyList())
@@ -373,6 +384,7 @@ suspend fun startDesktopPlayback(
     appState: SiloAppState,
     route: AppRoute.Player,
     video: VideoEngine,
+    switchingFrom: DesktopPlaybackSession? = null,
 ): DesktopPlaybackResult {
     val profile = appState.activeProfile
         ?: return DesktopPlaybackResult.Failed("No active profile. Choose a profile and try again.")
@@ -381,7 +393,7 @@ suspend fun startDesktopPlayback(
             ?: return DesktopPlaybackResult.Failed("Couldn't find a playable episode for this series.")
     } else route.contentId
 
-    val owner = appState.catalogRepository.captureWatchAuthority()
+    val owner = switchingFrom?.owner ?: appState.catalogRepository.captureWatchAuthority()
         ?: return DesktopPlaybackResult.Failed("Your session is not ready. Sign in again.")
     val watchResult = appState.catalogRepository.getWatchDetail(playableId, owner, route.libraryId, route.fileId)
     val watchDetail = when (watchResult) {
@@ -403,16 +415,23 @@ suspend fun startDesktopPlayback(
     } else null
     val settings = appState.viewing
     val episode = EpisodeLocation.from(watchDetail.seriesId, watchDetail.seasonNumber, watchDetail.episodeNumber, playableId)
-    val carried = if (episode != null && route.party == null && audio == null) {
-        route.episodeChoices?.takeIf { it.appliesTo(owner, episode) }
+    val titleId = episode?.seriesId ?: playableId
+    val carried = if (route.party == null && audio == null) {
+        route.selections?.takeIf { it.appliesTo(owner, titleId) }
     } else null
-    val preferredSource = carried?.source?.let { source ->
+    val preferredSource = carried?.source?.takeIf { route.fileId == null }?.let { source ->
         val versions = playbackEditions(watchDetail.versions, watchDetail.playbackVariants).flatMap { it.versions }
         resolveEpisodeSourceIntent(source, versions)
     }
     val estimate = appState.connectionTests.playbackStarting(owner).takeIf { audio == null && route.party == null }
-    val quality = if (audio != null) QUALITY_ORIGINAL_V3 else settings.resolution
-    val cap = settings.bitrate.takeIf { audio == null }
+    val quality = if (audio != null) QUALITY_ORIGINAL_V3 else switchingFrom?.request?.qualityPreference ?: settings.resolution
+    // A temporary decoder reduction belongs to the old file. A viewer's
+    // quality and bitrate pair still applies to the newly pinned file.
+    val cap = when {
+        audio != null -> null
+        switchingFrom != null && switchingFrom.decoderMaxHeight == null -> switchingFrom.request.bandwidthCapKbps
+        else -> settings.bitrate
+    }
     val native = video is MpvVideoEngine && audio == null && route.party == null
     val toneMapHdr = native && video.canToneMap
     val auto = appState.autoVideo(quality, cap, estimate, toneMapHdr)
@@ -424,9 +443,16 @@ suspend fun startDesktopPlayback(
     if (route.party != null && (version.fileId != route.party.fileId || audio != null)) {
         return DesktopPlaybackResult.Failed("The party's video file is unavailable.")
     }
+    if (switchingFrom != null) {
+        val choices = switchablePlaybackVersions(watchDetail.versions, watchDetail.playbackVariants, switchingFrom.sourceFileId)
+        if (carried == null || switchingFrom.contentId != playableId || version !in choices ||
+            version.duration > 0 && position >= version.duration) {
+            return DesktopPlaybackResult.Failed("This version isn't available at the current position.")
+        }
+    }
     val resolutionStart = audio?.timeline?.localTimeFor(position, audio.track)
         ?: org.siloserver.silo.model.playback.applyResumeRewind(
-            position, isExplicitOverride = route.party != null || route.startPosition == 0.0,
+            position, isExplicitOverride = switchingFrom != null || route.party != null || route.startPosition == 0.0,
             rewindSeconds = appState.viewing.rewind.toDouble(),
         )
     val caps = desktopCodecs.copy(maxResolution = auto?.maxResolution(version))
@@ -437,8 +463,9 @@ suspend fun startDesktopPlayback(
             (picks.subtitleIndex ?: -1) >= 0 && picks.version.subtitleTracks != version.subtitleTracks)) {
         return DesktopPlaybackResult.Failed("The tracks for this version changed. Choose them again.")
     }
-    val episodeChoices = if (episode != null && route.party == null && audio == null) {
-        carried ?: EpisodeChoices(owner, episode.seriesId, version.takeIf { route.fileId != null }, picks)
+    val selections = if (route.party == null && audio == null) {
+        if (carried != null && route.fileId == null) carried
+        else VideoSelections(owner, titleId, version.takeIf { route.fileId != null }, picks, carried)
     } else null
     val subtitleChoice = picks?.subtitleIndex ?: carried?.subtitle?.takeUnless { it.mode == EpisodeSubtitleMode.AUTO }
         ?.let { resolveEpisodeSubtitleIntent(it, version.episodeSubtitles()).trackIndex }
@@ -512,7 +539,7 @@ suspend fun startDesktopPlayback(
             seriesId = watchDetail.seriesId?.takeIf { it.isNotBlank() },
             contentId = playableId,
             episode = episode,
-            episodeChoices = episodeChoices,
+            selections = selections,
             audio = audio,
             streamUrl = "",
             headers = emptyMap(),
@@ -524,6 +551,7 @@ suspend fun startDesktopPlayback(
                 "$label  ·  $title"
             },
             versions = watchDetail.versions,
+            variants = watchDetail.playbackVariants,
             markersByFile = mapOf(version.fileId to markers),
             plan = plan,
             request = request,

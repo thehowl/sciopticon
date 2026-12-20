@@ -88,6 +88,7 @@ import org.siloserver.silo.watchtogether.RoomPlayerState
 import org.siloserver.silo.watchtogether.RoomTransportIntent
 import org.siloserver.silo.linux.playback.StreamProxy
 import org.siloserver.silo.linux.playback.VideoChoices
+import org.siloserver.silo.linux.playback.VideoEngine
 import org.siloserver.silo.linux.playback.VideoSizing
 import org.siloserver.silo.linux.playback.VlcFrame
 import org.siloserver.silo.linux.playback.atBrightness
@@ -192,7 +193,8 @@ internal fun PlayerScreen(
                 replacement = session
                 attempt++
             },
-            remount = { session, startPaused ->
+            remount = { session, startPaused, next ->
+                request = next
                 replacement = session
                 paused = startPaused
                 attempt++
@@ -234,7 +236,7 @@ private fun PlayerAttempt(
     sizing: MutableState<VideoSizing>,
     subtitleDelay: MutableState<Long?>,
     fallback: (DesktopPlaybackSession) -> Unit,
-    remount: (DesktopPlaybackSession, Boolean) -> Unit,
+    remount: (DesktopPlaybackSession, Boolean, AppRoute.Player) -> Unit,
     restart: (AppRoute.Player, Boolean) -> Unit,
 ) {
     val engine = remember {
@@ -376,47 +378,68 @@ private fun PlayerAttempt(
 
     var changing by remember { mutableStateOf(false) }
     var options by remember { mutableStateOf(false) }
-    var pauseAfterRenewal by remember { mutableStateOf<Boolean?>(null) }
+    var resumeAfterMenu by remember { mutableStateOf(false) }
+    var pauseAfterRestart by remember { mutableStateOf<Boolean?>(null) }
+
+    // Keep the mounted decoder until the new session has a playable plan.
+    fun replaceSession(current: DesktopPlaybackSession, video: VideoEngine, fileId: Int? = null) {
+        if (changing || stopped || !soloVideo) return
+        val start = positionMs
+        val pick = fileId?.let {
+            if (it == current.sourceFileId || current.versionChoices.none { file -> file.fileId == it }) return
+            recovery.onQualityPickSent()
+            route.copy(contentId = current.contentId, series = false, fileId = it, startPosition = start / 1000.0,
+                versionTracks = null, selections = current.selections)
+        }
+        changing = true
+        pauseAfterRestart = !isPlaying && !resumeAfterMenu
+        resumeAfterMenu = false
+        if (isPlaying) video.pause()
+        if (pick == null) appState.trace("player-renew:position_ms=$start")
+        else appState.trace("player-version:file=$fileId:position_ms=$start")
+        // A start may finish after Back. Keep ownership of its reply so we
+        // can stop the new session without reopening the player.
+        appState.scope.launch {
+            val next = if (pick == null) current.renewVideo(appState, video, start / 1000.0)
+                else startDesktopPlayback(appState, pick, video, switchingFrom = current)
+            if (stopped || appState.route !== playerRoute) {
+                if (next is DesktopPlaybackResult.Ready) appState.stopPlayback(next.session.sessionId, null)
+                return@launch
+            }
+            val hold = pauseAfterRestart == true
+            pauseAfterRestart = null
+            when (next) {
+                is DesktopPlaybackResult.Ready -> {
+                    stopSession()
+                    if (pick != null) recovery.onViewerQualityChange()
+                    remount(next.session, hold, pick ?: route)
+                }
+                is DesktopPlaybackResult.Ended -> serverEnded(next)
+                is DesktopPlaybackResult.Failed -> {
+                    changing = false
+                    options = false
+                    if (!hold) video.resume()
+                    if (pick != null) {
+                        recovery.onQualityPickRefused()
+                        notice = "Couldn't switch versions. Keeping the current video."
+                    } else notice = "Couldn't reconnect. Progress may not be saved."
+                }
+            }
+        }
+    }
 
     suspend fun report(session: DesktopPlaybackSession, seconds: Double, paused: Boolean) {
         val result = appState.playbackRepository.updateProgress(session.sessionId, seconds, paused)
         val current = activeSession ?: return
         if (stopped || appState.route !== playerRoute || current.sessionId != session.sessionId) return
         result.serverEnd()?.let { return serverEnded(it) }
-        if (result is ApiResult.Success && pauseAfterRenewal == null) canRenew.value = true
+        if (result is ApiResult.Success && pauseAfterRestart == null) canRenew.value = true
         if (!result.missingPlaybackSession() || !canRenew.value || !soloVideo || engine == null ||
             changing || options || gesture != null || ended || loading || shuffling || showNext
         ) return
         // Renew once until a sample succeeds, even if the new session also gets 404s.
         canRenew.value = false
-        changing = true
-        pauseAfterRenewal = !isPlaying
-        if (isPlaying) engine.pause()
-        val start = positionMs
-        appState.trace("player-renew:position_ms=$start")
-        // A start may finish after Back. Keep ownership of its reply so we
-        // can stop the new session without reopening the player.
-        appState.scope.launch {
-            val next = current.renewVideo(appState, engine, start / 1000.0)
-            if (stopped || appState.route !== playerRoute) {
-                if (next is DesktopPlaybackResult.Ready) appState.stopPlayback(next.session.sessionId, null)
-                return@launch
-            }
-            val hold = pauseAfterRenewal == true
-            pauseAfterRenewal = null
-            when (next) {
-                is DesktopPlaybackResult.Ready -> {
-                    stopSession()
-                    remount(next.session, hold)
-                }
-                is DesktopPlaybackResult.Ended -> serverEnded(next)
-                is DesktopPlaybackResult.Failed -> {
-                    changing = false
-                    if (!hold) engine.resume()
-                    notice = "Couldn't reconnect. Progress may not be saved."
-                }
-            }
-        }
+        replaceSession(current, engine)
     }
 
     fun sendSample() {
@@ -445,8 +468,6 @@ private fun PlayerAttempt(
         }
         sendSample()
     }
-
-    var resumeAfterMenu by remember { mutableStateOf(false) }
 
     val viewing = appState.viewing
     val autoplay = viewing.autoplay
@@ -479,7 +500,7 @@ private fun PlayerAttempt(
             is DesktopPlaybackResult.Ended -> serverEnded(retry)
             is DesktopPlaybackResult.Ready -> {
                 stopped = true
-                remount(retry.session, paused)
+                remount(retry.session, paused, route)
             }
             is DesktopPlaybackResult.Failed -> return false
         }
@@ -542,7 +563,7 @@ private fun PlayerAttempt(
                     }
                     buffering.adapting = adjustment != null
                     stopped = true // The replacement owns the session from here.
-                    remount(next, paused)
+                    remount(next, paused, route)
                 }
                 is DesktopPlaybackResult.Failed -> {
                     changing = false
@@ -629,7 +650,7 @@ private fun PlayerAttempt(
                 is PlaybackAction.SetAudioTrack, is PlaybackAction.SetSubtitleTrack -> {
                     val session = activeSession ?: return false
                     // A server command changes only the active stream.
-                    val choices = VideoChoices(session, engine, episodeChoices = null)
+                    val choices = VideoChoices(session, engine, selections = null)
                     val selection = if (action is PlaybackAction.SetAudioTrack) {
                         choices.selectAudio(choices.audio.getOrNull(action.index) ?: return false)
                     } else {
@@ -818,6 +839,7 @@ private fun PlayerAttempt(
                             video.audioTracks().getOrNull(index)?.let { video.selectAudio(it.id) }
                         }
                     }
+                    if (session.selections?.audioOff == true) video.selectAudio(-1)
                     val tracks = mounted.plan.selectedTracks
                     appState.trace("selected-tracks:audio=${tracks.audio?.index}:subtitle=${tracks.subtitle?.index}")
                     when {
@@ -1060,8 +1082,8 @@ private fun PlayerAttempt(
                 back()
             }
             error != null -> if (action == TvAction.Select) restart(route, false)
-            pauseAfterRenewal != null && (action == TvAction.PlayPause || action == TvAction.Select && controlsVisible) ->
-                pauseAfterRenewal = pauseAfterRenewal != true
+            pauseAfterRestart != null && (action == TvAction.PlayPause || action == TvAction.Select && controlsVisible) ->
+                pauseAfterRestart = pauseAfterRestart != true
             loading || ended || changing -> Unit
             else -> when (action) {
                 TvAction.Select -> if (controlsVisible) togglePlayback() else showControls()
@@ -1107,7 +1129,7 @@ private fun PlayerAttempt(
                     val pick = result.data.current
                     appState.trace("shuffle-advanced")
                     appState.replace(AppRoute.Player(pick.contentId, route.libraryId, startPosition = 0.0,
-                        titleHint = pick.title, shuffle = shuffle, automaticStarts = starts, episodeChoices = session.episodeChoices))
+                        titleHint = pick.title, shuffle = shuffle, automaticStarts = starts, selections = session.selections))
                 }
                 else -> {
                     next = shuffle.upcoming(session.contentId)
@@ -1121,7 +1143,7 @@ private fun PlayerAttempt(
         val starts = if (automatic) automaticStarts + 1 else 0
         if (shuffle != null) updateShuffle(true, starts)
         else appState.replace(AppRoute.Player(pick.contentId, route.libraryId, startPosition = 0.0,
-            titleHint = session?.title, automaticStarts = starts, episodeChoices = session?.episodeChoices))
+            titleHint = session?.title, automaticStarts = starts, selections = session?.selections))
     }
     fun setDelay(delta: Long) {
         if (session == null || engine == null) return
@@ -1195,7 +1217,11 @@ private fun PlayerAttempt(
         if (session != null && !loading && error == null) {
             val previews = rememberPreviews(appState, session)
             if (changing) {
-                LoadingView(if (pauseAfterRenewal != null) "Reconnecting to Silo…" else "Changing playback…")
+                LoadingView(when {
+                    pauseAfterRestart == null -> "Changing playback…"
+                    options -> "Switching versions…"
+                    else -> "Reconnecting to Silo…"
+                })
             } else if (options && audio != null && !ended) {
                 AudioOptions(appState, session, book, globalMs, listening, { seekBy(it - globalMs) }, ::closeOptions)
             } else if (options && engine != null && !ended) {
@@ -1215,6 +1241,7 @@ private fun PlayerAttempt(
                         replacePlan(session, session.request.qualityPreference, session.plan.selectedTracks, refresh = true)
                     },
                     onAutoplay = viewing::setAutoplay,
+                    onVersion = { fileId -> replaceSession(session, engine, fileId) },
                     onChange = { quality, tracks -> replacePlan(session, quality, tracks) },
                     onDismiss = ::closeOptions,
                 )
@@ -1239,7 +1266,7 @@ private fun PlayerAttempt(
                     onStop = { appState.back() },
                     onReplay = {
                         restart(AppRoute.Player(session.contentId, route.libraryId, route.fileId, 0.0, session.title,
-                            shuffle = shuffle, episodeChoices = session.episodeChoices), false)
+                            shuffle = shuffle, selections = session.selections), false)
                     },
                     onDismiss = {
                         if (ended) appState.back() else {

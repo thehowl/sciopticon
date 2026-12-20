@@ -170,6 +170,19 @@ internal fun FileVersion.sizeLabel(): String? = when {
     else -> String.format(Locale.ROOT, "%.2f GB", fileSize / 1e9)
 }
 
+internal fun FileVersion.videoLabel(): String = buildList {
+    val video = videoTracks.orEmpty()
+    (resolution ?: video.firstOrNull()?.resolution)?.let { add(it) }
+    (codecVideo ?: video.firstOrNull()?.codec)?.let { add(it.uppercase()) }
+    when {
+        DolbyVisionDetection.isDolbyVision(videoCodec = codecVideo) || video.any {
+            !it.dolbyVision.isNullOrBlank() ||
+                DolbyVisionDetection.isDolbyVision(it.dolbyVisionProfile, it.hdrFormat, it.codec)
+        } -> add("Dolby Vision")
+        hdr || video.any { it.hdr || !it.hdrFormat.isNullOrBlank() } -> add("HDR")
+    }
+}.joinToString(" · ")
+
 private data class VersionOption(val label: String, val file: FileVersion, val resume: Double, val title: String) {
     val start = if (resume > 0) "Resume ${formatPlayerTime((resume * 1000).toLong())}" else "Play"
     // Older servers can omit the preferred track. The default flag alone can't
@@ -213,20 +226,9 @@ internal fun Versions(app: SiloAppState, id: String, libraryId: Int?, onBack: ()
                 val resume = if (lastEdition == edition.id && edition.canResume(file, lastFile)) {
                     progress.resumeSeconds()
                 } else 0.0
-                val label = buildList {
-                    add(edition.label + if (edition.versions.size > 1) " ${index + 1}" else "")
-                    val video = file.videoTracks.orEmpty()
-                    (file.resolution ?: video.firstOrNull()?.resolution)?.let { add(it) }
-                    (file.codecVideo ?: video.firstOrNull()?.codec)?.let { add(it.uppercase()) }
-                    when {
-                        DolbyVisionDetection.isDolbyVision(videoCodec = file.codecVideo) || video.any {
-                            !it.dolbyVision.isNullOrBlank() ||
-                                DolbyVisionDetection.isDolbyVision(it.dolbyVisionProfile, it.hdrFormat, it.codec)
-                        } -> add("Dolby Vision")
-                        file.hdr || video.any { it.hdr || !it.hdrFormat.isNullOrBlank() } -> add("HDR")
-                    }
-                }
-                VersionOption(label.joinToString(" · "), file, resume, detail.title)
+                val name = edition.label + if (edition.versions.size > 1) " ${index + 1}" else ""
+                val label = listOf(name, file.videoLabel()).filter(String::isNotBlank).joinToString(" · ")
+                VersionOption(label, file, resume, detail.title)
             }
         }
         if (options.isEmpty()) error = "No playable versions found."

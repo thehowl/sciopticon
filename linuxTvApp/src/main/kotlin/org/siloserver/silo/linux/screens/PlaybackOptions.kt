@@ -134,6 +134,7 @@ internal fun PlaybackOptions(
     onDelay: (Long) -> Unit,
     onRefresh: () -> Unit,
     onAutoplay: (Boolean) -> Unit,
+    onVersion: (Int) -> Unit,
     onChange: (String, SelectedPlaybackTracksV3) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -150,6 +151,19 @@ internal fun PlaybackOptions(
     val tracks = media.tracks
     val quality = media.quality
     val qualities = media.qualities
+    val versions = remember(session) { session.versionChoices }
+    val versionLabels = remember(versions) {
+        val labels = versions.map { it.videoLabel() }
+        val counts = labels.groupingBy { it }.eachCount()
+        labels.mapIndexed { i, label ->
+            when {
+                label.isBlank() -> "Version ${i + 1}"
+                counts.getValue(label) > 1 -> "${i + 1}.  $label"
+                else -> label
+            }
+        }
+    }
+    val playingVersion = versions.indexOfFirst { it.fileId == session.sourceFileId }
     val chapters = session.chapters
     val currentChapter = chapters.indexOfLast { it.startSeconds * 1000 <= positionMs }
     val speeds = remember(remote?.speed) {
@@ -349,12 +363,21 @@ internal fun PlaybackOptions(
             val label = listOfNotNull(option.name, option.bitrateLabel).joinToString(" · ")
             Choice(label, option.id == media.activeQuality) { onChange(option.id, tracks) }
         }
+        "Version" -> versions.mapIndexed { i, file ->
+            val detail = listOfNotNull(file.container?.uppercase(), file.codecAudio?.uppercase(), file.sizeLabel()).joinToString(" · ")
+            Choice(versionLabels[i], i == playingVersion, detail) {
+                if (i == playingVersion) onDismiss() else onVersion(file.fileId)
+            }
+        }
         else -> buildList {
             add(Choice("Audio", detail = activeAudio) { open("Audio") })
             add(Choice("Subtitles", detail = activeSubtitle?.title ?: "Off") { open("Subtitles") })
             if (qualities.isNotEmpty()) {
                 val current = qualities.indexOfFirst { it.id == media.activeQuality }
                 add(Choice("Quality", detail = qualities.getOrNull(current)?.name ?: quality) { open("Quality", current) })
+            }
+            if (versions.size > 1) {
+                add(Choice("Version", detail = versionLabels[playingVersion]) { open("Version", playingVersion) })
             }
             if (remote != null) {
                 val status = when {

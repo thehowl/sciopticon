@@ -81,7 +81,7 @@ internal fun PlaybackSubtitleInventoryItemV3.subtitleInfo() = PlayerSubtitleInfo
 internal class VideoChoices(
     val session: DesktopPlaybackSession,
     private val engine: VideoEngine,
-    private val episodeChoices: EpisodeChoices? = session.episodeChoices,
+    private val selections: VideoSelections? = session.selections,
 ) {
     val tracks = session.plan.selectedTracks
     val quality = session.request.qualityPreference
@@ -118,7 +118,8 @@ internal class VideoChoices(
         // original order, and only a complete inventory can be mapped safely.
         val ordinal = option?.source?.index ?: if (session.delivery == PlaybackDelivery.ORIGINAL_HTTP &&
             decodedAudio.size == sourceAudio.size) decodedAudio.indexOfFirst { it.id == option?.id } else -1
-        episodeChoices?.audio = sourceAudio.getOrNull(ordinal)?.episodeAudioIntent()
+        selections?.audio = sourceAudio.getOrNull(ordinal)?.episodeAudioIntent()
+        selections?.audioOff = option == null
         if (option?.source != null) return tracks.copy(audio = option.source)
         engine.selectAudio(option?.id ?: -1)
         return null
@@ -126,7 +127,7 @@ internal class VideoChoices(
 
     fun selectSubtitle(option: TrackOption?): SelectedPlaybackTracksV3? {
         val index = if (option == null) -1 else option.source?.index
-        episodeChoices?.subtitle = captureEpisodeSubtitleIntent(index, inventory)
+        selections?.subtitle = captureEpisodeSubtitleIntent(index, inventory)
         if (option?.source != null || option == null && tracks.subtitle != null) return tracks.copy(subtitle = option?.source)
         engine.selectSubtitle(option?.id ?: -1)
         return null

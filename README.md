@@ -19,7 +19,7 @@ Watch the 28-second demo (silent, 60 fps): [WebM](https://drop.howl.moe/87672343
 
 ## Feature comparison
 
-Sciopticon on `main` and [Silo for Android](https://github.com/Silo-Server/silo-android/tree/ee5370fbe436bac748aa22a1513ad194ed6f81ee) as of 19 December 2026. Availability depends on your server, profile permissions, media and hardware.
+Sciopticon on `main` and [Silo for Android](https://github.com/Silo-Server/silo-android/tree/ee5370fbe436bac748aa22a1513ad194ed6f81ee) as of 20 December 2026. Availability depends on your server, profile permissions, media and hardware.
 
 **All three apps support:**
 
@@ -39,7 +39,7 @@ Sciopticon on `main` and [Silo for Android](https://github.com/Silo-Server/silo-
 | 4K, HDR and Dolby Vision | On supported devices | On supported devices | 4K direct play; bundled mpv can map HDR10 and HLG to SDR on the GPU. No Dolby Vision output. |
 | Match display refresh rate to video | Optional | Automatic when supported | No |
 | Audio passthrough | Yes, including HD audio | On supported devices | No |
-| Choose a file version | Before or during playback | Before or during playback | Before playback |
+| Choose a file version | Before or during playback | Before or during playback | Before playback; **Playback → Version** switches files for the same cut and part during solo video |
 | Watch Party | On by default | On by default | Turn on in **Settings → Experimental** |
 | Search | Text and voice | Text and voice | Text only |
 | Interface language | Selectable | Selectable | English only |
