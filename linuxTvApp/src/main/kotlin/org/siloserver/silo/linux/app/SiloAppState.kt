@@ -97,6 +97,8 @@ data class LibraryFilter(
 data class ShelfLink(val page: AppRoute.Shelf, val poster: String?, val caption: String?, val thumbhash: String? = null)
 data class BookIndex(val libraryId: Int, val field: String)
 data class CalendarReturn(val calendar: CalendarViewModel, val contentId: String, val index: Int)
+internal enum class DetailRow { BoxSet, Collections, Similar }
+internal data class DetailPosterFocus(val row: DetailRow, val key: String)
 internal data class SectionFocus(
     val sectionId: String,
     val key: String?,
@@ -171,9 +173,10 @@ sealed interface AppRoute {
         val typeHint: String? = null,
         val returnEpisode: EpisodeLocation? = null,
         val preview: ItemDetail? = null,
+        val fromRecommendation: Boolean = false,
     ) : AppRoute {
         var returnCast: Int? = null
-        var returnBoxSetCard: String? = null
+        internal var returnPoster: DetailPosterFocus? = null
         var returnBookList: String? = null
         var returnBookMenu = 0
         var returnBookIndex = 0
@@ -939,13 +942,17 @@ class SiloAppState(
     fun openDetail(
         contentId: String, libraryId: Int?, titleHint: String? = null, typeHint: String? = null,
         preview: ItemDetail? = null,
+        fromRecommendation: Boolean = false,
     ) {
         profileMenuOpen = false
-        if ((route as? AppRoute.Detail)?.contentId == contentId) return
-        if (route is AppRoute.Shelf.Similar && (typeHint == "movie" || typeHint == "series")) {
+        val current = route as? AppRoute.Detail
+        if (current?.contentId == contentId) return
+        val nextRecommendation = fromRecommendation && current?.fromRecommendation == true
+        val similarShelf = route is AppRoute.Shelf.Similar && (typeHint == "movie" || typeHint == "series")
+        if (nextRecommendation || similarShelf) {
             // Keep the latest shelf (including its focus) and the detail that
             // started the chain. Closing a shelf without picking stays local.
-            if (backStack.getOrNull(backStack.lastIndex - 1) is AppRoute.Shelf.Similar) {
+            if (similarShelf && backStack.getOrNull(backStack.lastIndex - 1) is AppRoute.Shelf.Similar) {
                 backStack.removeAt(backStack.lastIndex) // previous detail
                 backStack.removeAt(backStack.lastIndex) // previous shelf
             }
@@ -955,7 +962,9 @@ class SiloAppState(
             }
         }
         trace("open-detail:" + contentId)
-        navigate(AppRoute.Detail(contentId, libraryId, titleHint, typeHint, preview = preview))
+        val detail = AppRoute.Detail(contentId, libraryId, titleHint, typeHint, preview = preview, fromRecommendation = fromRecommendation)
+        // A chain of recommendations keeps its starting page and the latest pick.
+        if (nextRecommendation) replace(detail) else navigate(detail)
     }
 
     fun openSeries(episode: EpisodeLocation, libraryId: Int?, seriesTitle: String?, preview: ItemDetail? = null) {

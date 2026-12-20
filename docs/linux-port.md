@@ -246,6 +246,13 @@ Added desktop platform actuals/sources:
     with a **This film** badge and **Explore all** for the full set.
     Returning to either row follows the selected poster even if the
     order changes.
+  - Movie and series pages preview up to six other titles when one
+    collection holds the title. **Explore all** opens that collection.
+    **Also in** lists the collections when there are several or no
+    preview titles are visible. These rows require Silo's
+    `item_collections` capability. Browsing several recommendations
+    in a row keeps the starting page one step away. **More** still
+    offers the collection and recommendation shortcuts.
   - Voice search appears on the search field when `SCIOPTICON_VOICE_MODEL`
     points to a readable local model and `pw-record` and `whisper-cli` are
     available on `PATH`. Follow the hold prompt, speak when **Listening**

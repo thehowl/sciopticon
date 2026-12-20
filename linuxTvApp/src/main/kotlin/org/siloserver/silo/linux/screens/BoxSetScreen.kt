@@ -44,7 +44,6 @@ import org.siloserver.silo.linux.ui.EmptyView
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.MediaIcon
-import org.siloserver.silo.linux.ui.PosterCard
 import org.siloserver.silo.linux.ui.PreviewBackdrop
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvActionButton
@@ -57,8 +56,6 @@ import org.siloserver.silo.model.catalog.boxSetNextMovie
 import org.siloserver.silo.model.catalog.boxSetResumePosition
 import org.siloserver.silo.model.catalog.heroFacts
 import org.siloserver.silo.model.catalog.playLabel
-import org.siloserver.silo.overlays.CardWatchStatus
-import org.siloserver.silo.overlays.OverlayDataExtractor
 import org.siloserver.silo.repository.withMembership
 import org.siloserver.silo.viewmodel.BoxSetViewModel
 
@@ -203,17 +200,9 @@ internal fun BoxSetScreen(app: SiloAppState, page: Shelf.BoxSet) {
             LazyRow(state = row, contentPadding = PaddingValues(horizontal = 54.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 itemsIndexed(movies, key = { _, item -> item.contentId }) { i, item ->
-                    BoxSetMovie(item, !onPlay && i == index) { open(i) }
+                    TitlePoster(item, !onPlay && i == index) { open(i) }
                 }
             }
         }
     }
-}
-
-@Composable
-internal fun BoxSetMovie(item: BrowseItem, focused: Boolean, current: Boolean = false, onClick: () -> Unit) {
-    PosterCard(item.title, item.artwork(), focused, mediaType = item.type,
-        badges = if (current) listOf("This film") else emptyList(),
-        caption = item.caption(), progress = item.progressFraction(), status = CardWatchStatus.of(item.userState),
-        overlays = remember(item) { OverlayDataExtractor.fromBrowseItem(item) }, onClick = onClick)
 }

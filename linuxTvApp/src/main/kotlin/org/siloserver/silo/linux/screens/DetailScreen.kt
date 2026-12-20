@@ -46,7 +46,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +61,8 @@ import kotlinx.coroutines.launch
 import org.siloserver.silo.audiobook.AudiobookDetailFormatting
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.AppRoute.Shelf
+import org.siloserver.silo.linux.app.DetailPosterFocus
+import org.siloserver.silo.linux.app.DetailRow
 import org.siloserver.silo.linux.app.LocalShowAdvisoryAge
 import org.siloserver.silo.linux.app.LocalSpoilers
 import org.siloserver.silo.linux.app.ShelfLink
@@ -72,7 +78,6 @@ import org.siloserver.silo.linux.ui.titleLogo
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.MediaIcon
-import org.siloserver.silo.linux.ui.PosterCard
 import org.siloserver.silo.linux.ui.RemoteImage
 import org.siloserver.silo.linux.ui.SciopticonLogo
 import org.siloserver.silo.linux.ui.TvActionButton
@@ -85,9 +90,6 @@ import org.siloserver.silo.linux.ui.TvPillButton
 import org.siloserver.silo.linux.ui.TvPillShape
 import org.siloserver.silo.linux.ui.artworkRef
 import org.siloserver.silo.model.catalog.BrowseItem
-import org.siloserver.silo.model.catalog.CatalogBoxSetDetail
-import org.siloserver.silo.model.catalog.boxSetRowWindow
-import org.siloserver.silo.model.catalog.toSearchCard
 import org.siloserver.silo.model.catalog.seriesHeroBackdrop
 import org.siloserver.silo.model.catalog.CastMember
 import org.siloserver.silo.model.catalog.EpisodeListItem
@@ -106,11 +108,10 @@ import org.siloserver.silo.overlays.OverlayDataExtractor
 import org.siloserver.silo.model.settings.EpisodeSpoilerPrefs
 import org.siloserver.silo.model.settings.EpisodeSpoilers
 import org.siloserver.silo.network.ApiResult
-import org.siloserver.silo.network.isAccessRefusal
 import org.siloserver.silo.repository.port.MembershipPort
 import org.siloserver.silo.viewmodel.WatchPartyItem
 
-private enum class DetailZone { Overview, Actions, Cast, BoxSet, Seasons, Episodes }
+private enum class DetailZone { Overview, Actions, Cast, Seasons, Episodes, Posters }
 
 private class DetailAction(
     val label: String,
@@ -255,7 +256,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         val restore = restoreEpisode?.takeIf { it.season == selectedSeasonNumber }
         val rowId = EpisodeRange.rowIdFor(episodes, restore?.contentId)
         if (episodes.any { it.contentId == rowId }) {
-            if (zone != DetailZone.Cast) zone = DetailZone.Episodes
+            if (zone != DetailZone.Cast && zone != DetailZone.Posters) zone = DetailZone.Episodes
             episodeKey = rowId
             partId = restore?.contentId
             choseEpisode = true
@@ -335,81 +336,57 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     var similar by remember(contentId) { mutableStateOf<List<BrowseItem>?>(null) }
     LaunchedEffect(hasOptions) {
         if (!hasOptions) return@LaunchedEffect
-        val owner = appState.recommendations.captureSimilarAuthority()
-        if (owner == null) {
-            similar = emptyList()
-            return@LaunchedEffect
-        }
-        appState.recommendations.loadSimilarCards(contentId, owner, { appState.route == route }) { cards ->
-            similar = cards.filter { it.contentId != contentId &&
-                (if (isBook) isAudiobookItemType(it.type) else it.type in listOf("movie", "series")) }
-            appState.trace("similar-loaded:count=${similar.orEmpty().size}")
-        }
-    }
-    var groups by remember(contentId, appState.libraries) { mutableStateOf(emptyList<ShelfLink>()) }
-    LaunchedEffect(item?.contentId, reload, appState.libraries) {
-        if (item?.type !in listOf("movie", "series")) return@LaunchedEffect
-        val cards = mutableListOf<ShelfLink>()
-        val collections = appState.catalogRepository.getItemCollections(contentId, libraryId)
-        if (collections is ApiResult.Success) {
-            collections.data.cards.filter(appState::showsCollection).forEach { card ->
-                cards.add(ShelfLink(Shelf.Collection(card.id, card.title, card.libraryIdInt, card.isUserCollection),
-                    card.posterUrl, "Collection"))
+        appState.accessChanges.changes.onStart { emit(Unit) }.collectLatest {
+            val owner = appState.recommendations.captureSimilarAuthority()
+            if (owner == null) {
+                similar = emptyList()
+                return@collectLatest
+            }
+            appState.recommendations.loadSimilarCards(contentId, owner, { appState.route == route }) { cards ->
+                similar = cards.filter { it.contentId != contentId &&
+                    (if (isBook) isAudiobookItemType(it.type) else it.type in listOf("movie", "series")) }
+                appState.trace("similar-loaded:count=${similar.orEmpty().size}")
             }
         }
-        groups = cards
     }
-    val showSets = item?.type == "movie" && appState.libraries.any { it.boxSetsEnabled && (libraryId == null || it.id == libraryId) }
-    var boxSet by remember(showSets) { mutableStateOf<CatalogBoxSetDetail?>(null) }
-    LaunchedEffect(showSets, reload) {
-        if (!showSets) return@LaunchedEffect
-        appState.accessChanges.changes.onStart { emit(Unit) }.collectLatest {
-            val result = appState.catalogRepository.getItemBoxSet(contentId, libraryId)
-            if (result is ApiResult.Success) boxSet = result.data
-            else if (result.isAccessRefusal()) boxSet = null
+    val rows = rememberDetailRows(appState, item, libraryId, reload, similar)
+    var posterFocus by remember { mutableStateOf<DetailPosterFocus?>(null) }
+    val lastPoster = remember { mutableMapOf<DetailRow, String>() }
+    fun enterRow(row: DetailPosterRow, key: String? = lastPoster[row.kind]) {
+        val selected = row.keys[row.index(key, contentId)]
+        lastPoster[row.kind] = selected
+        zone = DetailZone.Posters
+        posterFocus = DetailPosterFocus(row.kind, selected)
+    }
+    LaunchedEffect(rows) {
+        route.returnPoster?.let { target ->
+            rows.firstOrNull { it.kind == target.row }?.let {
+                route.returnPoster = null
+                enterRow(it, target.key)
+                return@LaunchedEffect
+            }
+        }
+        if (zone == DetailZone.Posters) {
+            val row = rows.firstOrNull { it.kind == posterFocus?.row }
+            if (row == null) zone = DetailZone.Actions else enterRow(row, posterFocus?.key)
         }
     }
-    val set = boxSet?.boxSet
-    val slots = posterColumns() - 1
-    val setCards = remember(boxSet, slots) {
-        val movies = boxSet?.items.orEmpty()
-        if (set == null || movies.isEmpty()) emptyList() else {
-            val current = movies.indexOfFirst { it.contentId == contentId }
-            movies.slice(boxSetRowWindow(movies.size, current, slots)) + set.toSearchCard()
-        }
-    }
-    var setKey by remember { mutableStateOf(contentId) }
-    fun setIndex() = setCards.indexOfFirst { it.contentId == setKey }.takeIf { it >= 0 }
-        ?: setCards.indexOfFirst { it.contentId == contentId }.coerceAtLeast(0)
-    LaunchedEffect(setCards) {
-        if (setCards.isEmpty()) {
-            if (zone == DetailZone.BoxSet) zone = DetailZone.Actions
-            return@LaunchedEffect
-        }
-        route.returnBoxSetCard?.let {
-            setKey = it
-            zone = DetailZone.BoxSet
-            route.returnBoxSetCard = null
-        }
-        setKey = setCards[setIndex()].contentId
-        appState.trace("movie-box-set:count=${setCards.size - 1}")
-    }
-    fun openSetCard(index: Int, play: Boolean = false) {
-        val card = setCards.getOrNull(index) ?: return
-        zone = DetailZone.BoxSet
-        setKey = card.contentId
-        if (setKey == contentId && !play) return
-        route.returnBoxSetCard = setKey
-        appState.openCard(card, set?.libraryId?.toIntOrNull(), play)
+    val setRow = rows.firstOrNull { it.kind == DetailRow.BoxSet }
+    LaunchedEffect(setRow?.items) {
+        if (setRow != null) appState.trace("movie-box-set:count=${setRow.items.size - 1}")
     }
     val cast = remember(item?.cast) { item?.cast.orEmpty().sortedBy { it.order } }
-    val related = remember(item?.crew, groups, set) {
+    val related = remember(item?.crew, rows) {
+        val groups = rows.flatMap { it.collections }.map { card ->
+            ShelfLink(Shelf.Collection(card.id, card.title, card.libraryIdInt, card.isUserCollection),
+                card.posterUrl, "Collection", card.posterThumbhash)
+        }
         val crew = item?.crew.orEmpty().mapNotNull { member ->
             member.personId?.toLongOrNull()?.let { id ->
                 ShelfLink(Shelf.Person(id, member.name), member.photoUrl, member.job)
             }
         }
-        val link = set?.let { ShelfLink(Shelf.BoxSet(it.id, it.title, it.libraryId), it.posterUrl, "Box set", it.posterThumbhash) }
+        val link = setRow?.boxSet?.let { ShelfLink(Shelf.BoxSet(it.id, it.title, it.libraryId), it.posterUrl, "Box set", it.posterThumbhash) }
         groups + listOfNotNull(link) + crew.distinctBy { (it.page as Shelf.Person).id }
     }
     val partyItem = if (appState.parties.available && item != null) {
@@ -627,9 +604,9 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             if (action == TvAction.Select && error != null) reload++
             return@RegisterTvInput
         }
-        // A delayed box-set read must not take focus back after the viewer has moved on.
-        route.returnBoxSetCard = null
-        if (action == TvAction.Options && hasOptions && zone != DetailZone.Episodes && zone != DetailZone.BoxSet) {
+        // A delayed row must not take focus back after the viewer has moved on.
+        route.returnPoster = null
+        if (action == TvAction.Options && hasOptions && zone != DetailZone.Episodes && zone != DetailZone.Posters) {
             titleOptions = true
             return@RegisterTvInput
         }
@@ -648,8 +625,8 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 TvAction.Right -> actionKey = actions[(focusedAction + 1).coerceAtMost(actions.lastIndex)].key
                 TvAction.Down -> when {
                     cast.isNotEmpty() -> zone = DetailZone.Cast
-                    setCards.isNotEmpty() -> zone = DetailZone.BoxSet
                     seasons.isNotEmpty() -> zone = DetailZone.Seasons
+                    rows.isNotEmpty() -> enterRow(rows.first())
                 }
                 TvAction.Select -> selectAction(focusedAction)
                 TvAction.PlayPause -> selectAction(0)
@@ -660,20 +637,28 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 TvAction.Right -> castIndex = (castIndex + 1).coerceAtMost(cast.lastIndex)
                 TvAction.Up -> zone = DetailZone.Actions
                 TvAction.Down -> when {
-                    setCards.isNotEmpty() -> zone = DetailZone.BoxSet
                     seasons.isNotEmpty() -> zone = DetailZone.Seasons
+                    rows.isNotEmpty() -> enterRow(rows.first())
                 }
                 TvAction.Select -> selectCast(castIndex)
                 else -> Unit
             }
-            DetailZone.BoxSet -> {
-                val index = setIndex()
+            DetailZone.Posters -> {
+                val r = rows.indexOfFirst { it.kind == posterFocus?.row }
+                val row = rows.getOrNull(r) ?: return@RegisterTvInput
+                val index = row.index(posterFocus?.key, contentId)
                 when (action) {
-                    TvAction.Up -> zone = if (cast.isNotEmpty()) DetailZone.Cast else DetailZone.Actions
-                    TvAction.Left -> if (index > 0) setKey = setCards[index - 1].contentId
-                    TvAction.Right -> if (index < setCards.lastIndex) setKey = setCards[index + 1].contentId
-                    TvAction.Select -> openSetCard(index)
-                    TvAction.PlayPause -> openSetCard(index, play = true)
+                    TvAction.Up -> when {
+                        r > 0 -> enterRow(rows[r - 1])
+                        cards.isNotEmpty() -> zone = DetailZone.Episodes
+                        seasons.isNotEmpty() -> zone = DetailZone.Seasons
+                        cast.isNotEmpty() -> zone = DetailZone.Cast
+                        else -> zone = DetailZone.Actions
+                    }
+                    TvAction.Down -> if (r < rows.lastIndex) enterRow(rows[r + 1])
+                    TvAction.Left -> if (index > 0) enterRow(row, row.keys[index - 1])
+                    TvAction.Right -> if (index < row.keys.lastIndex) enterRow(row, row.keys[index + 1])
+                    TvAction.Select, TvAction.PlayPause -> row.open(appState, route, index, action == TvAction.PlayPause)
                     else -> Unit
                 }
             }
@@ -682,6 +667,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 TvAction.Right -> selectSeason(seasonIndex + 1)
                 TvAction.Up -> zone = if (cast.isEmpty()) DetailZone.Actions else DetailZone.Cast
                 TvAction.Down, TvAction.Select -> when {
+                    action == TvAction.Down && cards.isEmpty() && !episodesLoading && rows.isNotEmpty() -> enterRow(rows.first())
                     episodesError != null -> reload++
                     cards.isNotEmpty() || episodesLoading -> {
                         choseEpisode = true
@@ -701,6 +687,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                     TvAction.Left -> moveEpisode(index, -1)
                     TvAction.Right -> moveEpisode(index, 1)
                     TvAction.Up -> zone = DetailZone.Seasons
+                    TvAction.Down -> if (rows.isNotEmpty()) enterRow(rows.first())
                     TvAction.SeekBack, TvAction.SeekForward -> episode?.partTabs(partId, spoilers)?.let {
                         partId = it.adjacentPart(action)
                     }
@@ -716,7 +703,15 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         }
     }
 
-    Box(Modifier.fillMaxSize().background(TvColors.Background)) {
+    Box(Modifier.fillMaxSize().background(TvColors.Background).pointerInput(route) {
+        // Let a click or scroll supersede a pending return just like controller input.
+        awaitPointerEventScope {
+            while (route.returnPoster != null) {
+                val type = awaitPointerEvent(PointerEventPass.Initial).type
+                if (type == PointerEventType.Press || type == PointerEventType.Scroll) route.returnPoster = null
+            }
+        }
+    }) {
         when {
             display == null && error == null -> LoadingView("Loading details…")
             error != null && item == null -> {
@@ -752,9 +747,12 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 cast = cast,
                 castIndex = castIndex,
                 onSelectCast = ::selectCast,
-                setCards = setCards,
-                setIndex = setIndex(),
-                onSelectSetCard = { openSetCard(it) },
+                rows = rows,
+                posterFocus = posterFocus.takeIf { zone == DetailZone.Posters },
+                onSelectPoster = { row, index ->
+                    enterRow(row, row.keys[index])
+                    row.open(appState, route, index, play = false)
+                },
                 seasonIndex = seasonIndex,
                 episodeIndex = episodeIndex,
                 partId = partId,
@@ -996,9 +994,9 @@ private fun DetailHero(
     cast: List<CastMember>,
     castIndex: Int,
     onSelectCast: (Int) -> Unit,
-    setCards: List<BrowseItem>,
-    setIndex: Int,
-    onSelectSetCard: (Int) -> Unit,
+    rows: List<DetailPosterRow>,
+    posterFocus: DetailPosterFocus?,
+    onSelectPoster: (DetailPosterRow, Int) -> Unit,
     seasonIndex: Int,
     episodeIndex: Int,
     partId: String?,
@@ -1061,8 +1059,11 @@ private fun DetailHero(
             ) {
                 SciopticonLogo(dimmed = true)
                 val descriptionHint = if (zone == DetailZone.Actions && truncated) "{Up} Description      " else ""
+                val activeRow = rows.firstOrNull { it.kind == posterFocus?.row }
+                val browseHint = if (rows.isNotEmpty() && (zone == DetailZone.Episodes ||
+                    zone == DetailZone.Actions && !isSeries && cast.isEmpty())) "{Down} Browse      " else ""
                 PromptText(
-                    descriptionHint + when {
+                    descriptionHint + browseHint + when {
                         actions.isEmpty() -> "{Back} Back"
                         zone == DetailZone.Overview -> "{Select} Read more      {Down} Actions      {Back} Back"
                         zone == DetailZone.Episodes -> when (cards.getOrNull(episodeIndex)) {
@@ -1073,11 +1074,8 @@ private fun DetailHero(
                             else -> "{Options} Episode options      {Back} Back"
                         }
                         zone == DetailZone.Cast && cast.getOrNull(castIndex)?.personId?.toLongOrNull() != null -> "{Select} View titles      {Back} Back"
-                        zone == DetailZone.BoxSet -> when (setCards.getOrNull(setIndex)?.contentId) {
-                            item.contentId -> "{PlayPause} Play      {Back} Back"
-                            setCards.lastOrNull()?.contentId -> "{Select} Explore all      {Back} Back"
-                            else -> "{Select} View movie      {PlayPause} Play      {Back} Back"
-                        }
+                        activeRow != null -> activeRow.prompt(activeRow.index(posterFocus?.key, item.contentId), item.contentId) +
+                            "      {Back} Back"
                         book -> "{Options} Explore book      {Back} Back"
                         item.type in listOf("movie", "series", "episode") -> "{Options} Title options      {Back} Back"
                         else -> "{Back} Back"
@@ -1088,10 +1086,21 @@ private fun DetailHero(
             }
             val previewEntry = if (zone == DetailZone.Episodes) cards.getOrNull(episodeIndex) else null
             val scroll = rememberScrollState()
+            val heights = remember { mutableStateMapOf<DetailRow, Int>() }
             if (previewEntry == null) {
-                LaunchedEffect(zone, scroll.maxValue) {
-                    val below = zone == DetailZone.Episodes || zone == DetailZone.Seasons || zone == DetailZone.BoxSet
-                    scroll.animateScrollTo(if (below) scroll.maxValue else 0)
+                // Anchor the selected row even if other rows arrive later or the display changes.
+                val selected = rows.indexOfFirst { it.kind == posterFocus?.row }
+                val below = rows.drop(selected + 1).sumOf { heights[it.kind] ?: 0 }
+                val target = when {
+                    selected >= 0 -> {
+                        val height = heights[rows[selected].kind] ?: 0
+                        scroll.maxValue - below + (scroll.viewportSize - height) / 2
+                    }
+                    zone == DetailZone.Episodes || zone == DetailZone.Seasons -> scroll.maxValue - below
+                    else -> 0
+                }.coerceIn(0, scroll.maxValue)
+                LaunchedEffect(zone, target) {
+                    if (scroll.maxValue != Int.MAX_VALUE) scroll.animateScrollTo(target)
                 }
             }
             Column(
@@ -1211,21 +1220,6 @@ private fun DetailHero(
                     CastRow(cast, castIndex, zone == DetailZone.Cast, onSelectCast)
                 }
 
-                if (setCards.isNotEmpty()) {
-                    Spacer(Modifier.height(18.dp))
-                    Text(setCards.last().title, color = TvColors.OnSurface, style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(Modifier.padding(horizontal = 8.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                        setCards.forEachIndexed { index, movie ->
-                            val focused = zone == DetailZone.BoxSet && index == setIndex
-                            if (index == setCards.lastIndex) {
-                                PosterCard("Explore all", movie.posterUrl.artworkRef(movie.posterThumbhash), focused,
-                                    caption = movie.caption(), onClick = { onSelectSetCard(index) })
-                            } else BoxSetMovie(movie, focused, movie.contentId == item.contentId) { onSelectSetCard(index) }
-                        }
-                    }
-                }
-
                 if (isSeries) {
                     Spacer(Modifier.height(16.dp))
                     if (seasonsError != null && seasons.isEmpty()) {
@@ -1324,6 +1318,12 @@ private fun DetailHero(
                             }
                         }
                         else -> Text("No episodes in this season.", color = TvColors.SecondaryText)
+                    }
+                }
+                if (previewEntry == null) for (row in rows) key(row.kind) {
+                    val selected = posterFocus?.takeIf { it.row == row.kind }?.let { row.index(it.key, item.contentId) }
+                    DetailPosters(row, item.contentId, selected, Modifier.onSizeChanged { heights[row.kind] = it.height }) {
+                        onSelectPoster(row, it)
                     }
                 }
             }

@@ -76,6 +76,7 @@ python3 rig/test_embedded_subtitles.py # mpv and a server with embedded_subtitle
 python3 rig/test_burned_subtitles.py   # VobSub burn-in and returning to Off (Tesseract with English data)
 python3 rig/test_search.py    # translation, people, filmographies and requests (Tesseract with English data)
 python3 rig/test_box_sets.py  # box-set actions, progress and playback (Tesseract with English data)
+python3 rig/test_detail_rows.py  # collection previews and recommendation navigation (Tesseract with English data)
 python3 rig/test_request_search.py  # Requests feedback, retry and audiobook results (Tesseract with English data)
 python3 rig/test_voice_search.py    # voice input and cancellation (Tesseract with English data)
 python3 rig/test_titles.py    # versions, automatic subtitles, collections and shuffle (Tesseract with English data)
@@ -258,6 +259,12 @@ disposable Silo. It checks Favorites, Watchlist, a refused watched change,
 the next movie's resume position, restarting a completed set, nearby
 movies on the detail page and **Explore all**. It reorders movies to
 check focus on both pages, then simulates temporary and permanent errors.
+
+The detail rows suite opens a movie and a series on a disposable server.
+It supplies a six-title preview, two collections with the same ID but
+different sources, a hidden library and a chain of recommendations.
+It checks focus across reordering and late responses, navigation back
+to episodes and compatibility with servers without `item_collections`.
 
 The request search suite delays and refuses a lookup, then checks that
 retrying leaves library results in place. It distinguishes an empty response
