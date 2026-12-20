@@ -187,10 +187,10 @@ test -f "$SCIOPTICON_DATA_DIR/accept"
     drive.tap("Y", .45)
     rig.shot("first-version-tracks")
     actions("Down Select Down Select")
-    text = rig.rendered_text(rig.shot("saved-subtitle"))
+    text = rig.rendered_text(rig.shot("saved-subtitle"), threshold="50%")
     assert "automatic: italian" in text and "mp4 text" in text, text
     actions("Down Select Down Select Up Select Down Select")
-    text = rig.rendered_text(rig.shot("explicit-off"))
+    text = rig.rendered_text(rig.shot("explicit-off"), threshold="50%")
     assert "off" in text and "automatic:" not in text, text
     actions("Back Down")
     text = rig.rendered_text(rig.shot("forced-preview"))

@@ -179,7 +179,7 @@ def exercise(root, base, password, headers, movie, series):
                 drive.action("Down")  # Start Over appears below Resume.
             actions("Down Select Down Down Select")
             if start == "Play":
-                text = rig.rendered_text(rig.shot("automatic-subtitles"))
+                text = rig.rendered_text(rig.shot("automatic-subtitles"), threshold="50%")
                 assert "automatic: english" in text and "external" in text, text
             actions("Down Select")
             rig.shot("version-subtitles")
