@@ -659,7 +659,14 @@ Added desktop platform actuals/sources:
   - Both backends can shift subtitle timing locally. The solo player uses
     the shared subtitle repository for provider search, downloads to the
     server, synchronization, AI jobs and cancellation. The language picker
-    uses the same ISO code mapping as the Android clients.
+    opens on the current language and uses the same ISO codes as Android.
+    Search results show provider warnings, match scores, language, SDH
+    and download counts. After confirmation, the player selects the
+    downloaded track when Silo supplies its exact identity for this
+    session and file. The same applies to a new AI job while the viewer
+    watches its progress or chooses a completed job. Leaving the menu
+    stops waiting. If the track hasn't arrived after five seconds, use
+    **Reload tracks**, then select it under **Subtitles**.
     **Subtitles → Find and manage subtitles → Sync on server** asks for
     confirmation before syncing or resetting a track for everyone. The
     player follows progress after the menu closes, including automatic

@@ -22,7 +22,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.siloserver.silo.common.ui.LanguageNames
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
+import org.siloserver.silo.linux.app.groupedCount
 import org.siloserver.silo.linux.app.toDisplayString
+import org.siloserver.silo.linux.playback.TrackOption
 import org.siloserver.silo.linux.playback.VideoChoices
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
@@ -31,8 +33,10 @@ import org.siloserver.silo.model.playback.PlayerSubtitleInfo
 import org.siloserver.silo.model.subtitles.SUBTITLE_PROVIDER_STATUS_TIMEOUT_MS
 import org.siloserver.silo.model.subtitles.SubtitleAiJob
 import org.siloserver.silo.model.subtitles.SubtitleAiJobKind
+import org.siloserver.silo.model.subtitles.SubtitleAiJobStatus
 import org.siloserver.silo.model.subtitles.SubtitleAiStatus
 import org.siloserver.silo.model.subtitles.SubtitleDownloadRequest
+import org.siloserver.silo.model.subtitles.SubtitleProvider
 import org.siloserver.silo.model.subtitles.SubtitleResult
 import org.siloserver.silo.model.subtitles.SubtitleSearchRequest
 import org.siloserver.silo.model.subtitles.SubtitleTranslateRequest
@@ -58,6 +62,19 @@ private fun PlayerSubtitleInfo.canTranslate(): Boolean = when (codec?.trim()?.lo
     else -> source == "embedded" && !isBitmapSubtitleCodecFamily(codec)
 }
 
+private fun SubtitleResult.providerName() = when (provider) {
+    SubtitleProvider.OpenSubtitles -> "OpenSubtitles"
+    SubtitleProvider.Subdl -> "SubDL"
+    SubtitleProvider.Subsource -> "SubSource"
+    else -> provider
+}
+
+private fun SubtitleResult.details(): String {
+    val count = if (downloads == 1) "1 download" else "${downloads.groupedCount()} downloads"
+    val features = listOfNotNull(providerName(), "${score.toInt()}%", "SDH".takeIf { hearingImpaired })
+    return features.joinToString(" · ") + "\n$count · ${LanguageNames.displayName(language)}"
+}
+
 @Composable
 internal fun SubtitleTools(
     app: SiloAppState,
@@ -65,6 +82,7 @@ internal fun SubtitleTools(
     positionMs: Long,
     controller: SubtitleSyncController,
     refreshTracks: () -> Unit,
+    selectSubtitle: (TrackOption) -> Unit,
     dismiss: () -> Unit,
 ) {
     val repo = app.subtitles
@@ -85,6 +103,8 @@ internal fun SubtitleTools(
     val timing by controller.state.collectAsState()
     var results by remember { mutableStateOf(emptyList<SubtitleResult>()) }
     var jobs by remember { mutableStateOf(emptyList<SubtitleAiJob>()) }
+    var submittedJob by remember { mutableStateOf<Long?>(null) }
+    var pendingDownload by remember { mutableStateOf<Int?>(null) }
     var prompt by remember { mutableStateOf<TvOption?>(null) }
     var hint by remember { mutableStateOf("Checking server…") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -95,6 +115,8 @@ internal fun SubtitleTools(
         hint = message
         error = null
         prompt = null
+        submittedJob = null
+        pendingDownload = null
     }
 
     fun back() {
@@ -102,6 +124,26 @@ internal fun SubtitleTools(
             prompt != null -> prompt = null
             page == SubtitlePage.Tools -> dismiss()
             else -> open(SubtitlePage.Tools)
+        }
+    }
+
+    fun showDownload(id: Int) {
+        open(SubtitlePage.Tools, "Saved on the server. Waiting for the new track…")
+        pendingDownload = id
+    }
+
+    // The ready event and the HTTP response can arrive in either order. Only
+    // use a server-issued row, and stop waiting when the viewer leaves.
+    pendingDownload?.let { id ->
+        val track = media.downloadedSubtitle(id)
+        LaunchedEffect(id, track) {
+            if (track != null) {
+                pendingDownload = null
+                selectSubtitle(track)
+            } else {
+                delay(5_000)
+                open(SubtitlePage.Tools, "Saved on the server. Choose Reload tracks to find the new subtitles.")
+            }
         }
     }
 
@@ -163,13 +205,20 @@ internal fun SubtitleTools(
                 SubtitlePage.Results -> {
                     val data = read(repo.search(SubtitleSearchRequest(file, listOf(language)))) ?: return@LaunchedEffect
                     results = data.results
-                    hint = data.warnings.firstOrNull() ?: if (results.isEmpty()) "No matches for $name." else "Select a match to download to the server."
+                    val guidance = if (results.isEmpty()) "No matches for $name." else "Choose a release to download to the server."
+                    hint = (data.warnings + guidance).joinToString("\n")
                     app.trace("subtitle-results:count=${results.size}")
                     return@LaunchedEffect
                 }
                 SubtitlePage.Jobs -> {
                     jobs = read(repo.listJobs(file))?.jobs ?: return@LaunchedEffect
-                    hint = if (jobs.isEmpty()) "No AI jobs for this video." else "Select an active job to cancel it. Reload tracks after completion."
+                    val finished = jobs.find { it.id == submittedJob && it.status == SubtitleAiJobStatus.Completed }
+                    if (finished?.resultSubtitleId != null && prompt == null) {
+                        showDownload(requireNotNull(finished.resultSubtitleId))
+                        return@LaunchedEffect
+                    }
+                    hint = if (jobs.isEmpty()) "No AI jobs for this video."
+                        else "Choose an active job to cancel it or a completed job to show its subtitles."
                     if (jobs.all { it.isTerminal }) return@LaunchedEffect
                 }
                 SubtitlePage.Timing -> {
@@ -211,14 +260,24 @@ internal fun SubtitleTools(
         val sourceCode = canonicalSubtitleLanguage(source)?.takeIf { it.length == 2 }
         val request = SubtitleTranslateRequest(file, kind, index, sourceCode, target, positionMs / 1000.0, session.sessionId)
         prompt = TvOption("$label? This uses the server’s AI service.") {
-            save({ repo.translate(request, session.owner) }) { open(SubtitlePage.Jobs, "Loading jobs…") }
+            save({ repo.translate(request, session.owner) }) {
+                open(SubtitlePage.Jobs, "Loading jobs…")
+                submittedJob = it.job.id
+            }
         }
     }
 
     val reload = TvOption("Reload tracks", refreshTracks)
-    val focus = remember(page) { mutableIntStateOf(0) }
+    val focus = remember(page) {
+        val initial = if (page == SubtitlePage.Language) LanguageNames.dropdownOptions.indexOfFirst { it.first == language } else 0
+        mutableIntStateOf(initial.coerceAtLeast(0))
+    }
     var timingDetail: String? = null
     val options = buildList {
+        if (pendingDownload != null) {
+            add(TvOption("Back", ::back))
+            return@buildList
+        }
         when (page) {
             SubtitlePage.Tools -> {
                 val translate = ai.enabled && sources.isNotEmpty()
@@ -247,14 +306,14 @@ internal fun SubtitleTools(
                 })
             }
             SubtitlePage.Results -> results.forEach { result ->
-                val label = "${result.releaseName}    ·    ${result.provider}    ·    ${result.score.toInt()}%"
-                add(TvOption(label) {
-                    prompt = TvOption("Download ${result.releaseName} to the server?") {
+                val title = result.releaseName.ifBlank { "Unnamed release" }
+                add(TvOption("$title    ·    ${result.details()}") {
+                    prompt = TvOption("Download $title from ${result.providerName()} to the server?") {
                         val request = SubtitleDownloadRequest(file, result.provider, result.id, result.language,
                             result.releaseName, result.format, result.score, result.hearingImpaired)
                         save({ repo.download(request) }) {
                             controller.remember(it.subtitle)
-                            open(SubtitlePage.Tools, "Downloaded. Reload tracks to select the new subtitle.")
+                            showDownload(it.subtitle.id)
                         }
                     }
                 })
@@ -286,8 +345,11 @@ internal fun SubtitleTools(
                     }
                     val progress = job.progressMessage.ifBlank { "${(job.progress * 100).toInt()}%" }
                     add(TvOption("$kind    ·    ${job.status}    $progress") {
+                        submittedJob = null
                         if (!job.isTerminal) prompt = TvOption("Cancel this ${kind.lowercase()} job?") {
                             save({ repo.cancelJob(job.id, session.owner) }) { hint = "Refreshing jobs…" }
+                        } else if (job.status == SubtitleAiJobStatus.Completed && job.resultSubtitleId != null) {
+                            showDownload(requireNotNull(job.resultSubtitleId))
                         } else hint = job.errorMessage ?: "Reload tracks to check for new subtitles."
                     })
                 }

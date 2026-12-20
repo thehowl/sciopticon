@@ -17,6 +17,7 @@ import org.siloserver.silo.playback.decodeMarkersUpdate
 import org.siloserver.silo.playback.decodePlaybackSubtitleReady
 import org.siloserver.silo.playback.decodePlaybackSubtitleSyncUpdated
 import org.siloserver.silo.playback.decodePlaybackSubtitleTimingChanged
+import org.siloserver.silo.playback.storedSubtitleId
 
 /** A control connection belongs to exactly one video session. Playback can outlive a lost socket. */
 internal suspend fun listenForPlaybackCommands(
@@ -88,6 +89,8 @@ internal fun DesktopPlaybackSession.withServerEvent(
         "subtitle_ready" -> {
             val update = decodePlaybackSubtitleReady(event)
             if (!matches(update.sessionId, update.mediaFileId)) return this
+            val pinned = update.track?.subtitleInfo()?.storedSubtitleId()
+            if (pinned != null && update.subtitleId != null && pinned != update.subtitleId) return this
             val rows = applyAuthoritativeSubtitleReadyTrack(subs.inventory.map { it.subtitleInfo() }, update)
             if (rows == null) {
                 reload()
@@ -95,7 +98,8 @@ internal fun DesktopPlaybackSession.withServerEvent(
             }
             val item = requireNotNull(update.track)
             val inventory = rows.map { row ->
-                if (row.serverTrackId == item.trackId) item else subs.inventory.first { it.trackId == row.serverTrackId }
+                if (row.serverTrackId == item.trackId) item.copy(downloadId = row.downloadId)
+                else subs.inventory.first { it.trackId == row.serverTrackId }
             }
             return copy(plan = plan.copy(subtitle = subs.copy(inventory = inventory)))
         }

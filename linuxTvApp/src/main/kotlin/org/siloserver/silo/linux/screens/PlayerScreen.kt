@@ -111,6 +111,7 @@ import org.siloserver.silo.linux.playback.missingPlaybackSession
 import org.siloserver.silo.linux.playback.renewVideo
 import org.siloserver.silo.linux.playback.serverEnd
 import org.siloserver.silo.linux.playback.startDesktopPlayback
+import org.siloserver.silo.linux.playback.subtitleInfo
 import org.siloserver.silo.linux.playback.toneMapsOriginal
 import org.siloserver.silo.linux.playback.withoutToneMapping
 import org.siloserver.silo.linux.playback.withPlayingAudio
@@ -130,6 +131,7 @@ import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.api.DownloadProgressReceipt
 import org.siloserver.silo.playback.PlaybackAction
 import org.siloserver.silo.playback.ShufflePlayback
+import org.siloserver.silo.playback.captureEpisodeSubtitleIntent
 import org.siloserver.silo.playback.firstPlaybackPart
 import org.siloserver.silo.watchtogether.RoomTransportResult
 import org.siloserver.silo.model.playback.PlaybackDelivery
@@ -583,6 +585,7 @@ private fun PlayerAttempt(
         adjustment: BufferingQualityReplan? = null,
         roomOffer: Boolean = false,
         seekMs: Long? = null,
+        serverCommand: Boolean = false,
     ) {
         if (changing || stopped) return
         val pick = session.request.qualityPreference != quality && adjustment == null
@@ -594,7 +597,7 @@ private fun PlayerAttempt(
         options = false
         changing = true
         val selected = if (loading || engine == null) tracks else session.withPlayingAudio(tracks, engine)
-        val subtitleChange = !loading && engine is MpvVideoEngine && party == null && !pick && !refresh &&
+        val subtitleChange = !loading && engine != null && party == null && !pick && !refresh &&
             failure == null && adjustment == null && seekMs == null && tracks.audio == session.plan.selectedTracks.audio &&
             selected.subtitle != session.plan.selectedTracks.subtitle
         scope.launch {
@@ -606,7 +609,12 @@ private fun PlayerAttempt(
                 is DesktopPlaybackResult.Ready -> {
                     val next = result.session
                     val paused = !loading && failure == null && !resumeAfterMenu && !isPlaying
-                    val adopted = if (subtitleChange) session.withSubtitleChange(next, selected.audio) else null
+                    if (subtitleChange && !serverCommand) {
+                        session.selections?.subtitle = captureEpisodeSubtitleIntent(
+                            selected.subtitle?.index ?: -1, session.plan.subtitle.inventory.map { it.subtitleInfo() },
+                        )
+                    }
+                    val adopted = if (subtitleChange && engine is MpvVideoEngine) session.withSubtitleChange(next, selected.audio) else null
                     if (adopted != null && engine is MpvVideoEngine) {
                         val applied = engine.selectEmbedded(adopted.plan.subtitle.embedded, subtitleDelayMs())
                         if (stopped) return@launch
@@ -634,7 +642,7 @@ private fun PlayerAttempt(
                 }
                 is DesktopPlaybackResult.Failed -> {
                     changing = false
-                    if (subtitleChange) {
+                    if (subtitleChange || refresh) {
                         subtitleUnavailable()
                         closeOptions()
                     } else if (seekMs != null) {
@@ -738,7 +746,9 @@ private fun PlayerAttempt(
                         }
                         choices.selectSubtitle(track)
                     }
-                    if (selection != null && selection != choices.tracks) replacePlan(session, choices.quality, selection)
+                    if (selection != null && selection != choices.tracks) {
+                        replacePlan(session, choices.quality, selection, serverCommand = true)
+                    }
                 }
                 PlaybackAction.Ignore -> Unit
                 else -> return false

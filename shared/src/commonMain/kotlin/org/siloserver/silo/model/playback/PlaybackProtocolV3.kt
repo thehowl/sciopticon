@@ -623,6 +623,8 @@ data class PlaybackSubtitleInventoryItemV3(
     @SerialName("native_selectable") val nativeSelectable: Boolean? = null,
     /** The row's track among the HLS stream's own subtitle renditions. */
     @SerialName("hls_rendition") val hlsRendition: PlaybackSubtitleInventoryHlsRenditionV3? = null,
+    /** A `subtitle_ready` event can carry the stored ID separately from its track URL. */
+    @Transient val downloadId: Int? = null,
 )
 
 /**

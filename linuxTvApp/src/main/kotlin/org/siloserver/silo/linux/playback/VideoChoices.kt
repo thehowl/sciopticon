@@ -7,6 +7,7 @@ import org.siloserver.silo.model.playback.PlaybackSubtitleInventoryItemV3
 import org.siloserver.silo.model.playback.PlaybackTrackIdentityV3
 import org.siloserver.silo.model.playback.PlaybackQualityOption
 import org.siloserver.silo.model.playback.PlayerSubtitleInfo
+import org.siloserver.silo.model.playback.SUBTITLE_SOURCE_DOWNLOADED
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
 import org.siloserver.silo.model.playback.activePlaybackQualityId
 import org.siloserver.silo.model.playback.isUnplayableSubtitle
@@ -15,6 +16,7 @@ import org.siloserver.silo.model.playback.reportedQuality
 import org.siloserver.silo.model.playback.resolvedSelectedSubtitleIndex
 import org.siloserver.silo.playback.captureEpisodeSubtitleIntent
 import org.siloserver.silo.playback.episodeAudioIntent
+import org.siloserver.silo.playback.storedSubtitleId
 
 private fun subtitleCodecLabel(codec: String?): String? = when (codec?.lowercase()) {
     "subrip" -> "SRT"
@@ -87,7 +89,7 @@ internal fun DesktopPlaybackSession.lowerPartyQuality(): PlaybackQualityOption? 
 internal fun PlaybackSubtitleInventoryItemV3.subtitleInfo() = PlayerSubtitleInfo(
     index = combinedIndex, language = language, codec = codec, label = label,
     source = source, forced = forced, hearingImpaired = hearingImpaired,
-    url = url.orEmpty(), serverTrackId = trackId, syncKey = syncKey,
+    url = url.orEmpty(), serverTrackId = trackId, syncKey = syncKey, downloadId = downloadId,
 )
 
 // The local menu and phone must offer the same tracks. An engine ID only
@@ -126,6 +128,13 @@ internal class VideoChoices(
     val subtitleId: Int? get() = if (inventory.isEmpty()) engine.subtitleTrack().takeIf { it >= 0 } else session.plan.resolvedSelectedSubtitleIndex()
     val canDelay get() = engine.subtitleTrack() >= 0 || tracks.subtitle != null && session.plan.subtitle.artifact != null
 
+    fun downloadedSubtitle(id: Int): TrackOption? {
+        val row = inventory.singleOrNull {
+            it.source == SUBTITLE_SOURCE_DOWNLOADED && it.storedSubtitleId() == id
+        } ?: return null
+        return subtitles.singleOrNull { it.source?.id == row.serverTrackId }
+    }
+
     /** Returns the new selection only when the server must change the plan. */
     fun selectAudio(option: TrackOption?): SelectedPlaybackTracksV3? {
         // Decoder IDs are local to the player. Only Direct Play exposes the
@@ -140,10 +149,11 @@ internal class VideoChoices(
     }
 
     fun selectSubtitle(option: TrackOption?): SelectedPlaybackTracksV3? {
+        // A server change becomes the viewer's choice only after Silo accepts it.
+        if (option?.source != tracks.subtitle) return tracks.copy(subtitle = option?.source)
         val index = if (option == null) -1 else option.source?.index
         selections?.subtitle = captureEpisodeSubtitleIntent(index, inventory)
-        if (option?.source != null || option == null && tracks.subtitle != null) return tracks.copy(subtitle = option?.source)
-        engine.selectSubtitle(option?.id ?: -1)
+        if (option?.source == null) engine.selectSubtitle(option?.id ?: -1)
         return null
     }
 }
