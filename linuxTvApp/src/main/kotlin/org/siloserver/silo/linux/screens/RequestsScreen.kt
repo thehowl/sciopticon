@@ -71,13 +71,24 @@ import org.siloserver.silo.viewmodel.discoverCarousels
 
 private enum class RequestTab(val label: String) { Mine("My requests"), Search("Search titles"), Discover("Discover") }
 
-internal fun String.isRequestType() = this == RequestMediaType.Movie || this == RequestMediaType.Series
+private fun String.requestType(showAudio: Boolean): String? = when (val type = trim().lowercase()) {
+    RequestMediaType.Movie, RequestMediaType.Series -> type
+    RequestMediaType.Audiobook, "audiobooks" -> RequestMediaType.Audiobook.takeIf { showAudio }
+    else -> null
+}
+
+internal fun List<RequestMediaResult>.visibleRequests(showAudio: Boolean, filter: String? = null) =
+    mapNotNull { item ->
+        val type = item.mediaType.requestType(showAudio) ?: return@mapNotNull null
+        if (filter != null && filter != RequestMediaType.All && type != filter) return@mapNotNull null
+        if (type == item.mediaType) item else item.copy(mediaType = type)
+    }.distinctBy { it.mediaType to it.tmdbId }
 
 private fun RequestMediaResult.card() = RequestTitle(tmdbId, mediaType, title,
     RequestProgress.of(availability, request)?.label() ?: "Available to request", year, posterPath)
 
 internal fun RequestMediaResult.searchCaption(): String {
-    val type = if (mediaType == RequestMediaType.Movie) "Movie" else "Series"
+    val type = mediaType.replaceFirstChar { it.uppercase() }
     val progress = RequestProgress.of(availability, request)?.label()
     return listOfNotNull(type, progress ?: year?.takeIf { it > 0 }).joinToString(" · ")
 }
@@ -146,13 +157,22 @@ internal fun RequestsScreen(app: SiloAppState, route: AppRoute.Requests) {
         discovery = app.requests.discover().getOrNull()
         loadingRows = false
     }
-    val rows = remember(discovery) {
-        discovery?.let(::discoverCarousels).orEmpty().filter { row -> row.results.any { it.mediaType.isRequestType() } }
+    val showAudio = app.viewing.showAudio
+    val rows = remember(discovery, showAudio) {
+        discovery?.let(::discoverCarousels).orEmpty().mapNotNull { row ->
+            val visible = row.results.visibleRequests(showAudio)
+            if (visible.isEmpty()) null else row.copy(results = visible)
+        }
     }
-    val mineRows = remember(records) { records.requests.filter { it.mediaType.isRequestType() } }
-    val titles = remember(tab, mineRows, results) {
+    val mineRows = remember(records, showAudio) {
+        records.requests.mapNotNull { record ->
+            val type = record.mediaType.requestType(showAudio) ?: return@mapNotNull null
+            if (type == record.mediaType) record else record.copy(mediaType = type)
+        }
+    }
+    val titles = remember(tab, mineRows, results, showAudio) {
         if (discovering) emptyList()
-        else if (searching) results.results.filter { it.mediaType.isRequestType() }.map { it.card() }
+        else if (searching) results.results.visibleRequests(showAudio, results.mediaType).map { it.card() }
         else mineRows.map {
             RequestTitle(it.tmdbId, it.mediaType, it.title, RequestProgress.of(it).label(), it.year, it.posterPath)
         }
@@ -201,7 +221,12 @@ internal fun RequestsScreen(app: SiloAppState, route: AppRoute.Requests) {
         ), { removeId = null }, "Remove ${record.title} from My requests? Nothing in the library will change.")
         return
     }
-    val filters = mapOf(RequestMediaType.All to "All titles", RequestMediaType.Movie to "Movies", RequestMediaType.Series to "Series")
+    val filters = buildMap {
+        put(RequestMediaType.All, "All titles")
+        put(RequestMediaType.Movie, "Movies")
+        put(RequestMediaType.Series, "Series")
+        if (showAudio) put(RequestMediaType.Audiobook, "Audiobooks")
+    }
     if (filtering) {
         TvOptionList("Request search", filters.map { (id, name) ->
             TvOption(name + if (id == results.mediaType) "    ·    Selected" else "") {
@@ -286,8 +311,7 @@ internal fun RequestsScreen(app: SiloAppState, route: AppRoute.Requests) {
                         Column(Modifier.weight(1f)) {
                             Text(label, color = color, style = MaterialTheme.typography.titleLarge,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val caption = title?.subtitle ?: rows[i].results.filter { it.mediaType.isRequestType() }
-                                .take(3).joinToString("   ·   ") { it.title }
+                            val caption = title?.subtitle ?: rows[i].results.take(3).joinToString("   ·   ") { it.title }
                             Text(caption, color = color.copy(alpha = .73f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Text(title?.status ?: "Browse", color = color, style = MaterialTheme.typography.titleMedium)
@@ -311,7 +335,7 @@ private fun RequestDiscovery(app: SiloAppState, row: RequestDiscoverySection, pa
     }
     DisposableEffect(model) { onDispose { model?.viewModelScope?.cancel() } }
     val state = model?.uiState?.collectAsState()?.value
-    val titles = (state?.results ?: row.results).filter { it.mediaType.isRequestType() }.map { it.card() }
+    val titles = (state?.results?.visibleRequests(app.viewing.showAudio) ?: row.results).map { it.card() }
     val focus = remember { mutableIntStateOf(0) }
     var selected by remember { mutableStateOf<RequestTitle?>(null) }
     selected?.let { item ->
@@ -369,7 +393,7 @@ private fun RequestPage(app: SiloAppState, selection: RequestTitle, open: (Reque
     val state by vm.uiState.collectAsState()
     val detail = state.detail
     val action = state.primaryAction
-    val related = state.recommendations.filter { it.mediaType.isRequestType() }
+    val related = state.recommendations.visibleRequests(app.viewing.showAudio)
         .filterNot { it.mediaType == selection.type && it.tmdbId == selection.id }
     var more by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }

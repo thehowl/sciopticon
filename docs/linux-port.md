@@ -225,12 +225,14 @@ Added desktop platform actuals/sources:
     omit the placeholder midnight.
     Returning from detail restores the week and day, then finds the selected
     event by content ID even after the day's releases have moved.
-  - Search loads library titles, people and requestable videos independently.
+  - Search loads library titles, people and Requests independently.
     People require `people_media_scope`. Requests require permission and
-    a submitted query of at least two characters. Results exclude videos
-    that are already available. Selection follows the person's ID or the
-    request's media type and TMDB ID on return. Optional box sets have
-    a bounded wait before the first page of titles appears.
+    a submitted query of at least two characters. The row shows when it's
+    checking or finds no matches. If all matches are in the library, the
+    row disappears. **Retry requests** leaves the library results in place.
+    Selection follows the person's ID or the request's media type and TMDB
+    ID on return. Optional box sets have a bounded wait before the first
+    page of titles appears.
   - Search and credits open a person's filmography on its media filters.
     Move up to read the full biography when available, or down to browse
     titles. Returning from a title keeps the filter and finds the poster
@@ -243,6 +245,9 @@ Added desktop platform actuals/sources:
   - Requests opens from Search and the profile menu after the active profile
     passes the server's status check. Server-defined discovery rows and
     movie/series search lead to credits, recommendations and download progress.
+    Search, My requests and Discover also show audiobook results when the
+    server supplies them and the profile shows Audio. Provider support for
+    creating audiobook requests is unverified.
     Viewers can request, follow or cancel their own pending requests. On
     compatible servers they can remove a failed request that delivered
     nothing. Administration stays on the web.

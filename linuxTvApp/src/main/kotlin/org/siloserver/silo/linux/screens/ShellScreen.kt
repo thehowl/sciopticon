@@ -41,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1484,7 +1485,9 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
     var menu by remember { mutableStateOf<BrowseItem?>(null) }
     val gridState = rememberLazyGridState()
     val people = peopleMatches(appState)
-    val requests = requestMatches(appState, requestsEnabled)
+    var requestRetry by remember { mutableIntStateOf(0) }
+    val (requests, feedback) = requestMatches(appState, requestsEnabled, requestRetry)
+    val checking = feedback == RequestFeedback.Checking
     val area = appState.searchArea
     val loading = appState.searchLoading
     val results = appState.searchItems
@@ -1492,19 +1495,19 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
         add(SearchArea.Field)
         if (results.isNotEmpty()) add(SearchArea.Titles)
         if (!people.isNullOrEmpty()) add(SearchArea.People)
-        if (!requests.isNullOrEmpty()) add(SearchArea.Requests)
+        if (requests.isNotEmpty()) add(SearchArea.Requests)
     }
-    fun matches(row: SearchArea) = if (row == SearchArea.People) people.orEmpty() else requests.orEmpty()
+    fun matches(row: SearchArea) = if (row == SearchArea.People) people.orEmpty() else requests
     fun matchIndex(row: SearchArea) = matches(row).indexOfFirst { it.key == appState.searchMatchKey }.coerceAtLeast(0)
     fun titleIndex() = appState.searchIndex.coerceIn(0, results.lastIndex.coerceAtLeast(0))
     val index = titleIndex()
 
     // Read loading and rows from the same frame. A fast response can finish
     // between composing empty rows and running this effect.
-    LaunchedEffect(area, rows, loading, people == null, requests == null) {
+    LaunchedEffect(area, rows, loading, people == null, checking) {
         if (area in rows || loading || area != appState.searchArea) return@LaunchedEffect
-        if (area == SearchArea.People && people == null || area == SearchArea.Requests && requests == null) return@LaunchedEffect
-        if (rows.size > 1 || people != null && requests != null) {
+        if (area == SearchArea.People && people == null || area == SearchArea.Requests && checking) return@LaunchedEffect
+        if (rows.size > 1 || people != null && !checking) {
             appState.searchArea = rows.getOrNull(1) ?: SearchArea.Field
         }
     }
@@ -1535,8 +1538,9 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
             when {
                 action == TvAction.PlayPause && appState.searchError != null ->
                     appState.runSearch(more = results.isNotEmpty())
+                action == TvAction.PlayPause && feedback == RequestFeedback.Failed -> requestRetry++
                 action == TvAction.PlayPause && requestsEnabled ->
-                    appState.navigate(AppRoute.Requests(appState.searchQuery, appState.searchKind.mediaType?.takeIf { it.isRequestType() }))
+                    appState.navigate(AppRoute.Requests(appState.searchQuery, appState.searchKind.mediaType))
                 action == TvAction.Options && appState.searchQuery.isNotBlank() ->
                     appState.navigate(AppRoute.Links("People", peopleQuery = appState.searchQuery))
                 action == TvAction.Back && area != SearchArea.Field -> appState.searchArea = SearchArea.Field
@@ -1627,13 +1631,22 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                     Text(appState.searchError.orEmpty(), Modifier.widthIn(max = 320.dp), color = TvColors.Error,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     PromptText("{PlayPause} Retry", color = TvColors.Error)
+                } else if (feedback == RequestFeedback.Failed) {
+                    PromptText("{PlayPause} Retry requests")
                 } else if (requestsEnabled) PromptText("{PlayPause} Requests")
             }
             if (query.isBlank()) {
                 EmptyView(MediaGlyph.Search, "Search your libraries", "{Select} Type    ·    {Move} Choose a result")
-            } else if (rows.size == 1 && !appState.searchLoading && people != null && requests != null &&
-                appState.searchError == null) {
-                EmptyView(MediaGlyph.Search, "No matches", "Try a different title or name.    {Select} Edit search")
+                return@Column
+            }
+            if (rows.size == 1 && !loading && people != null && !checking && appState.searchError == null) {
+                if (feedback == RequestFeedback.Failed) {
+                    EmptyView(MediaGlyph.Search, "Couldn't check requests", "{PlayPause} Retry requests    {Select} Edit search")
+                } else {
+                    val hint = if (feedback == RequestFeedback.Empty) "${feedback.message} " else ""
+                    EmptyView(MediaGlyph.Search, "No matches", hint + "Try a different title or name.    {Select} Edit search")
+                }
+                return@Column
             }
             if (appState.searchItems.isNotEmpty()) {
                 LazyVerticalGrid(
@@ -1664,8 +1677,8 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                     }
                 }
             }
-            SearchMatchRow(SearchArea.People, people.orEmpty(), if (area == SearchArea.People) matchIndex(area) else -1, ::openMatch)
-            SearchMatchRow(SearchArea.Requests, requests.orEmpty(), if (area == SearchArea.Requests) matchIndex(area) else -1, ::openMatch)
+            SearchMatchRow(SearchArea.People, people.orEmpty(), if (area == SearchArea.People) matchIndex(area) else -1, open = ::openMatch)
+            SearchMatchRow(SearchArea.Requests, requests, if (area == SearchArea.Requests) matchIndex(area) else -1, feedback, ::openMatch)
         }
     }
 

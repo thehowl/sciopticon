@@ -63,22 +63,39 @@ internal fun peopleMatches(app: SiloAppState): List<SearchMatch>? {
     return matches
 }
 
+internal enum class RequestFeedback(val message: String) {
+    Checking("Checking for titles to request…"),
+    Failed("Couldn't check which titles you can request."),
+    Empty("No titles to request."),
+}
+
+internal data class RequestMatches(
+    val items: List<SearchMatch> = emptyList(),
+    val feedback: RequestFeedback? = null,
+)
+
 @Composable
-internal fun requestMatches(app: SiloAppState, enabled: Boolean): List<SearchMatch>? {
+internal fun requestMatches(app: SiloAppState, enabled: Boolean, retry: Int): RequestMatches {
     val query = app.searchQuery
     val kind = app.searchKind
-    if (!enabled || kind == SearchKind.Audiobooks || query.length < 2) return emptyList()
-    var matches by remember(query, kind) { mutableStateOf<List<SearchMatch>?>(null) }
-    LaunchedEffect(query, kind) {
+    if (!enabled || query.length < 2) return RequestMatches()
+    val showAudio = app.viewing.showAudio
+    var matches by remember(query, kind, showAudio, retry) {
+        mutableStateOf(RequestMatches(feedback = RequestFeedback.Checking))
+    }
+    LaunchedEffect(query, kind, showAudio, retry) {
         val page = app.requests.search(query, kind.mediaType).getOrNull()
-        matches = page?.results.orEmpty().withoutLibraryTitles()
-            .filter { it.mediaType.isRequestType() && (kind == SearchKind.All || it.mediaType == kind.mediaType) }
-            .distinctBy { it.mediaType to it.tmdbId }
-            .map {
+        val results = page?.results.orEmpty().visibleRequests(showAudio, kind.mediaType)
+        matches = when {
+            page == null -> RequestMatches(feedback = RequestFeedback.Failed)
+            results.isEmpty() -> RequestMatches(feedback = RequestFeedback.Empty)
+            // If all matches are in the library, the posters above are enough.
+            else -> RequestMatches(results.withoutLibraryTitles().map {
                 SearchMatch("${it.mediaType}:${it.tmdbId}", it.title, it.searchCaption(),
                     requestPosterUrl(it.posterPath).artworkRef(), AppRoute.Requests(detail = it))
-            }
-        app.trace("search-requests:${matches?.size}:ok=${page != null}")
+            })
+        }
+        app.trace("search-requests:${matches.items.size}:ok=${page != null}")
     }
     return matches
 }
@@ -88,9 +105,10 @@ internal fun SearchMatchRow(
     area: SearchArea,
     matches: List<SearchMatch>,
     selected: Int,
+    feedback: RequestFeedback? = null,
     open: (SearchMatch) -> Unit,
 ) {
-    if (matches.isEmpty()) return
+    if (matches.isEmpty() && feedback == null) return
     val people = area == SearchArea.People
     val state = rememberLazyListState()
     LaunchedEffect(selected) {
@@ -99,12 +117,17 @@ internal fun SearchMatchRow(
     Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(if (people) "People" else "Requests", Modifier.width(115.dp),
             color = TvColors.OnSurface, style = MaterialTheme.typography.titleMedium)
+        if (feedback != null) {
+            Text(feedback.message, Modifier.padding(vertical = 12.dp),
+                color = if (feedback == RequestFeedback.Failed) TvColors.Error else TvColors.SecondaryText)
+            return@Row
+        }
         LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             itemsIndexed(matches, key = { _, match -> match.key }) { index, match ->
                 val focused = LocalContentFocused.current && index == selected
                 val color = if (focused) TvColors.FocusedContent else TvColors.OnSurface
                 Row(
-                    Modifier.width(266.dp).height(68.dp).clip(TvCardShape)
+                    Modifier.width(if (people) 266.dp else 320.dp).height(68.dp).clip(TvCardShape)
                         .background(if (focused) TvColors.FocusedContainer else TvColors.SubtleSurface)
                         .clickable { open(match) }.padding(horizontal = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),

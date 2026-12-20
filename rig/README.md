@@ -75,6 +75,7 @@ python3 rig/test_seek_preview.py # thumbnail placement, title clock and buffered
 python3 rig/test_embedded_subtitles.py # mpv and a server with embedded_subtitles_v1
 python3 rig/test_burned_subtitles.py   # VobSub burn-in and returning to Off (Tesseract with English data)
 python3 rig/test_search.py    # translation, people, filmographies and requests (Tesseract with English data)
+python3 rig/test_request_search.py  # Requests feedback, retry and audiobook results (Tesseract with English data)
 python3 rig/test_titles.py    # versions, automatic subtitles, collections and shuffle (Tesseract with English data)
 python3 rig/test_track_preferences.py  # movie and series defaults, retry and one-play overrides (Tesseract with English data)
 python3 rig/test_detail_actions.py  # description focus, track previews and trailers (Tesseract with English data)
@@ -249,6 +250,12 @@ collection posters with overlapping personal and library IDs, and a named
 collection group sorted after the ungrouped collections. Personal collections
 are reordered between visits to check focus, empty groups and the ungrouped
 list.
+
+The request search suite delays and refuses a lookup, then checks that
+retrying leaves library results in place. It distinguishes an empty response
+from titles already in the library and follows a simulated audiobook through
+Search, detail, My requests and a paged Discover row. Hiding Audio removes
+the audiobook results. The test never contacts a request provider.
 
 The playback control suite blocks the control socket and simulates terminal
 HTTP 410 responses on progress and track changes. It also refuses an intro
