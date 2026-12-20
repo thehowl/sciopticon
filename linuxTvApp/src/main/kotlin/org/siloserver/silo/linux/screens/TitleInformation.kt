@@ -18,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -87,23 +86,46 @@ internal fun TitleInformation(item: ItemDetail, onBack: () -> Unit) {
     InformationPage(if (item.audiobook != null) item.bookTitle() else item.title, description, facts, onBack = onBack)
 }
 
+internal fun EpisodeRange.PartTabs.adjacentPart(action: TvAction): String {
+    val step = if (action == TvAction.Left || action == TvAction.SeekBack) -1 else 1
+    return parts[(selectedIndex + step).coerceIn(parts.indices)].contentId
+}
+
+@Composable
+internal fun EpisodeTabs(tabs: EpisodeRange.PartTabs, onPart: (String) -> Unit, modifier: Modifier = Modifier) {
+    val row = rememberLazyListState()
+    val viewport = remember { derivedStateOf { row.layoutInfo.viewportSize } }
+    val index = tabs.selectedIndex
+    LaunchedEffect(index, viewport.value) {
+        val layout = row.layoutInfo
+        val selected = layout.visibleItemsInfo.firstOrNull { it.index == index }
+        if (selected == null || selected.offset < 0 || selected.offset + selected.size > layout.viewportEndOffset) {
+            row.scrollToItem((index - 1).coerceAtLeast(0))
+        }
+    }
+    LazyRow(modifier, state = row, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        itemsIndexed(tabs.parts) { i, part ->
+            TvPillButton("E${part.episodeNumber}", i == index, { onPart(part.contentId) })
+        }
+    }
+}
+
 @Composable
 internal fun InformationPage(
     title: String,
     description: String?,
     facts: List<Pair<String, String>>,
-    parts: List<EpisodeRange.Part>? = null,
+    tabs: EpisodeRange.PartTabs? = null,
+    onPart: (String) -> Unit = {},
     onBack: () -> Unit,
 ) {
-    val index = remember(parts) { mutableIntStateOf(0) }
-    val part = parts?.getOrNull(index.intValue)
+    val part = tabs?.selected
     val scroll = key(part?.contentId) { rememberScrollState() }
     val scope = rememberCoroutineScope()
     RegisterTvInput { action ->
         when (action) {
-            TvAction.Left, TvAction.Right -> if (parts != null) {
-                val step = if (action == TvAction.Left) -1 else 1
-                index.intValue = (index.intValue + step).coerceIn(parts.indices)
+            TvAction.Left, TvAction.Right, TvAction.SeekBack, TvAction.SeekForward -> if (tabs != null) {
+                onPart(tabs.adjacentPart(action))
             }
             TvAction.Up, TvAction.Down -> {
                 val distance = scroll.viewportSize * 2 / 3
@@ -120,22 +142,7 @@ internal fun InformationPage(
         Text(if (name == null) title else "$title   \u2068$name\u2069",
             color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (parts != null) {
-            val row = rememberLazyListState()
-            val viewport = remember { derivedStateOf { row.layoutInfo.viewportSize } }
-            LaunchedEffect(index.intValue, viewport.value) {
-                val layout = row.layoutInfo
-                val selected = layout.visibleItemsInfo.firstOrNull { it.index == index.intValue }
-                if (selected == null || selected.offset < 0 || selected.offset + selected.size > layout.viewportEndOffset) {
-                    row.scrollToItem((index.intValue - 1).coerceAtLeast(0))
-                }
-            }
-            LazyRow(state = row, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                itemsIndexed(parts) { i, episode ->
-                    TvPillButton("E${episode.episodeNumber}", i == index.intValue, { index.intValue = i })
-                }
-            }
-        }
+        if (tabs != null) EpisodeTabs(tabs, onPart)
         val overview = if (part == null) description else part.overview?.trim()?.takeIf { it.isNotEmpty() }
             ?.markTranslation(part.machineTranslatedFields) ?: "No description available."
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -153,7 +160,7 @@ internal fun InformationPage(
             }
         }
         val hint = if (scroll.maxValue > 0) "{Up}{Down} Scroll     " else ""
-        val switch = if (parts != null) "{Left}{Right} Episode     " else ""
+        val switch = if (tabs != null) "{Left}{Right} Episode     " else ""
         PromptText("$switch$hint{Back} Back", color = TvColors.SecondaryText)
     }
 }

@@ -128,6 +128,13 @@ def shot(name: str, *, folder: Path = SHOTS) -> Path:
     return path
 
 
+def rendered_text(frame: Path) -> str:
+    # Separate light lettering from video bars showing through the Gamescope HUD.
+    ink = subprocess.check_output(["convert", str(frame), "-alpha", "off", "-colorspace", "Gray",
+                                   "-threshold", "62%", "-negate", "png:-"])
+    return subprocess.check_output(["tesseract", "stdin", "stdout", "--psm", "6"], input=ink).decode().lower()
+
+
 def image_mean(path: Path) -> float:
     out = run(["convert", str(path), "-colorspace", "Gray", "-format", "%[fx:mean]", "info:"]).stdout.strip()
     return float(out)

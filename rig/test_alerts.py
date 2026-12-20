@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 import test_linux_tv as rig
 from test_accounts import connect, fill
 from test_device_login import actions
-from test_linux_tv import drive, read_log, wait_log, wait_screen
+from test_linux_tv import drive, read_log, rendered_text, wait_log, wait_screen
 from test_server_features import api, server
 from test_titles import media, setup
 
@@ -115,6 +115,10 @@ class Feed(http.server.BaseHTTPRequestHandler):
             front.image = not any(h.lower().startswith(("authorization", "x-profile-", "x-silo-")) for h in self.headers)
             self.send_response(404)
             reply = b""
+        elif path.endswith("/seasons/1/episodes") and front.combined:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            reply = json.dumps(front.combined).encode()
         elif path == "/api/v2/events/ws-ticket" or path.startswith("/api/v2/notifications") or path == "/api/v2/calendar":
             assert self.headers.get("Authorization")
             if path.endswith("/ws-ticket"):
@@ -143,7 +147,10 @@ class Feed(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(reply)))
         self.end_headers()
         if self.command != "HEAD":
-            self.wfile.write(reply)
+            try:
+                self.wfile.write(reply)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # Leaving a page or closing a media stream cancels reads.
 
     do_GET = do_POST = do_HEAD = do_PATCH = do_PUT = do_DELETE = dispatch
 
@@ -153,6 +160,7 @@ def exercise(root, password, headers, movie, series):
     front.profile, front.series, front.movie = headers["X-Profile-Id"], series, movie
     episodes = api(front.origin, f"catalog/series/{series}/seasons/1/episodes", headers=headers)
     front.episodes = [ep["content_id"] for ep in episodes["items"]]
+    front.combined = None
     front.deliver, front.connected, front.closed = threading.Event(), threading.Event(), threading.Event()
     front.reads, front.weeks = [], []
     front.image = front.paged = front.marked = front.reversed = False
@@ -229,6 +237,89 @@ def exercise(root, password, headers, movie, series):
     assert front.weeks[-1] == front.weeks[-2] == front.weeks[0] + timedelta(days=7), front.weeks
     rig.shot("calendar-return")
     print("PASS calendar opened the exact episode and restored its focus after reordering")
+
+    # One file now contains several episodes. An older calendar entry still
+    # points at episode two even though only episode one has a playable row.
+    first, second = episodes["items"]
+    second.update(title="The Lighthouse", overview="Fog rolls into the harbor.", machine_translated_fields=["overview"])
+    parts = [second] + [dict(content_id=f"extra-{i}", title=f"Chapter {i}", episode_number=i,
+                             overview=f"Another journey in chapter {i}.") for i in range(3, 12)]
+    parts[1].update(overview=" ", machine_translated_fields=["overview"])
+    parts[-1]["overview"] = "The expedition finally returns."
+    first.update(title="The Train", overview="The station opens.", episode_number_end=11, spanned_episodes=parts)
+    finale = dict(first, content_id="other", episode_number=12, title="Finale",
+                  overview="The story ends.", episode_number_end=None, spanned_episodes=[])
+
+    def preview(name, *words):
+        wait_screen(.4)
+        text = rendered_text(rig.shot(name))
+        assert all(w in text for w in words), (name, text)
+        return text
+
+    # Equal descriptions don't warrant tabs, but the linked title still matters.
+    pair = dict(first, episode_number_end=2, spanned_episodes=[dict(second, overview=first["overview"])])
+    front.combined = dict(episodes, items=[pair])
+    mark = len(read_log())
+    actions("Select")
+    wait_log("episodes-loaded:season=1:count=1", after=mark)
+    drive.tap("LB", .32)
+    preview("shared-description", "lighthouse", "station", "translated")
+    drive.tap("Y", .4)
+    actions("Down Down Down Select")
+    preview("shared-details", "lighthouse", "station", "translated")
+    actions("Back Back Back")
+    wait_log("calendar-focus:index=0:episode=2", after=mark)
+
+    front.combined = dict(episodes, items=[first, finale])
+    mark = len(read_log())
+    actions("Select")
+    wait_log("episode-focus:season=1:episode=1:", after=mark)
+    preview("linked-part", "lighthouse", "harbor", "translated")
+    drive.tap("Y", .4)
+    actions("Down Down Down Select")
+    preview("part-details", "lighthouse", "harbor", "translated")
+    actions("Right")
+    assert "translated" not in preview("empty-details", "available")
+    actions("Back Back")
+    assert "translated" not in preview("empty-part", "available")
+    drive.tap("LB")
+    drive.tap("LB", .32)
+    assert "translated" not in preview("first-part", "station")
+    for _ in range(10):
+        drive.tap("RB")
+    preview("last-part", "expedition")
+    actions("Right Left")
+    preview("reset-part", "station")
+    drive.tap("RB", .3)
+    actions("Select")
+    started = wait_log("player-started:", 20, after=mark)
+    assert "episode=S01E01" in started[mark:] and f"open-player:{first['content_id']}" in started[mark:]
+    wait_log("video-state:PLAYING", after=mark)
+    actions("Back")
+    wait_log("acknowledged=true", after=mark)
+    print("PASS linked episode, full description and last tab keep one playable video")
+
+    rig.stop_app()
+    api(front.origin, "settings/values/catalog.hide_unwatched_episode_overviews?scope=profile",
+        dict(value=True), headers, method="PUT")
+    first["user_data"] = None
+    rig.start_app(None)
+    wait_log("home-loaded:")
+    wait_log("overviews=true")
+    wait_screen(.5)
+    drive.tap("RB", .5)
+    drive.tap("RB", .5)
+    wait_log("library-loaded:Shows:")
+    actions("Select")
+    wait_log("episodes-loaded:season=1:count=2")
+    actions("Down Down")
+    wait_log("episode-focus:season=1:episode=1:")
+    drive.tap("RB", .35)
+    text = preview("hidden-parts", "hidden")
+    assert not any(word in text for word in ("station", "lighthouse", "harbor", "translated")), text
+    drive.tap("Y", .45)
+    assert "description" not in preview("hidden-options", "version")
+    print("PASS one spoiler setting hides every part's synopsis and the description picker")
 
 
 if __name__ == "__main__":

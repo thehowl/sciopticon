@@ -341,9 +341,11 @@ Added desktop platform actuals/sources:
     Missing and upcoming episodes load separately through
     `EpisodeGapsController`. Only playable rows reach Play, Watch Party or
     watched-status actions. A video containing multiple episodes shows the
-    range and episode count. When the descriptions differ, open
-    **Episode descriptions** in the episode options to switch between
-    parts. Spoiler settings apply to the whole video.
+    range and episode count. A calendar or inbox link opens the requested
+    episode’s synopsis on the shared video. When descriptions differ, tabs
+    beside the preview and in **Episode descriptions** share the selection.
+    Each synopsis carries its own translation credit. Playback, progress,
+    watched status and spoiler protection apply to the whole video.
   - Resume and Start Over use the same progress rules as the player, including
     partially watched repeats of titles already marked watched. A shaded
     portion of Resume shows how much of the selected episode, movie or

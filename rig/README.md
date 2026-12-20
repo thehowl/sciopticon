@@ -66,7 +66,7 @@ python3 rig/test_party_next.py  # paused countdown and Change title (requires pa
 # These suites each start a new disposable server. Use the same binary,
 # display and muted playback setup as above. Run them one at a time.
 python3 rig/test_accounts.py  # invitations, temporary passwords and profile pictures
-python3 rig/test_alerts.py    # realtime inbox, calendar, exact episode and return focus
+python3 rig/test_alerts.py    # inbox, calendar links and multi-episode previews (Tesseract with English data)
 python3 rig/test_playback_control.py  # live session commands, markers and pause expiry
 python3 rig/test_alternate_version.py # chapters and markers when Silo switches files
 python3 rig/test_version_switch.py # controller file changes, reordered tracks and refused or late starts
@@ -250,6 +250,10 @@ persistence after relaunch. With the socket connected, the suite adds an
 intro during playback and sends pause, message, resume and stop commands
 from a disposable admin account. Both paths check that the app returns to
 the library and Silo acknowledges the final stop.
+
+The alerts suite changes a season while the calendar is open. It checks
+links into a shared video, matching and distinct descriptions, the last of
+eleven tabs, translation credits, spoiler settings and the playback target.
 
 The title suite selects a specific version of a film, plays it with
 French audio and external subtitles, then verifies that a normal start

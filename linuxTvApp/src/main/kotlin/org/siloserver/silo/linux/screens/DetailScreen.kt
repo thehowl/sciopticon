@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -77,6 +78,7 @@ import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.linux.ui.TvPillButton
+import org.siloserver.silo.linux.ui.TvPillShape
 import org.siloserver.silo.linux.ui.artworkRef
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.seriesHeroBackdrop
@@ -94,6 +96,7 @@ import org.siloserver.silo.model.catalog.personInitials
 import org.siloserver.silo.model.catalog.pendingEpisodeTranslationLanguage
 import org.siloserver.silo.model.catalog.withTranslatedDescription
 import org.siloserver.silo.overlays.OverlayDataExtractor
+import org.siloserver.silo.model.settings.EpisodeSpoilerPrefs
 import org.siloserver.silo.model.settings.EpisodeSpoilers
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.repository.port.MembershipPort
@@ -130,6 +133,9 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     var actionKey by remember { mutableStateOf<String?>(null) }
     // Missing episodes load separately. Preserve the focused card when earlier ones arrive.
     var episodeKey by remember { mutableStateOf<String?>(null) }
+    // A linked episode may share another episode's video. Only the synopsis
+    // follows the part; playback and watched status belong to the rail card.
+    var partId by remember { mutableStateOf<String?>(null) }
     var choseEpisode by remember { mutableStateOf(false) }
     val episodeRowState = rememberLazyListState()
     val selectedSeasonNumber = seasons.getOrNull(seasonIndex)?.seasonNumber
@@ -243,6 +249,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         if (episodes.any { it.contentId == rowId }) {
             if (zone != DetailZone.Cast) zone = DetailZone.Episodes
             episodeKey = rowId
+            partId = restore?.contentId
             choseEpisode = true
         }
         restoreEpisode = null
@@ -377,6 +384,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             return
         }
         restoreEpisode = null
+        partId = null
         landAtEnd = false
         seasonIndex = index
         choseEpisode = false
@@ -490,6 +498,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         seasonIndex = index
         choseEpisode = true
         landAtEnd = false
+        if (episodeKey != entry.key) partId = null
         episodeKey = entry.key
     }
     fun moveEpisode(index: Int, direction: Int) {
@@ -501,6 +510,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             // A held direction must wait for this page before going any further.
             seasonIndex += direction
             episodeKey = null
+            partId = null
             landAtEnd = direction < 0
         }
     }
@@ -555,7 +565,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     }
     val selected = options?.let { old -> episodes.find { it.contentId == old.contentId } ?: old }
     if (selected != null) {
-        EpisodeOptions(appState, selected, item?.episodeLabels, libraryId, episodeTranslation, onSaved = {
+        EpisodeOptions(appState, selected, item?.episodeLabels, libraryId, episodeTranslation, partId, { partId = it }, onSaved = {
             options = null
             reload++
         }, onBack = { options = null })
@@ -628,6 +638,9 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                     TvAction.Left -> moveEpisode(index, -1)
                     TvAction.Right -> moveEpisode(index, 1)
                     TvAction.Up -> zone = DetailZone.Seasons
+                    TvAction.SeekBack, TvAction.SeekForward -> episode?.partTabs(partId, spoilers)?.let {
+                        partId = it.adjacentPart(action)
+                    }
                     TvAction.Options -> if (focusedCard is EpisodeRailEntry.Gap) showGap = true else if (episode != null) {
                         options = episode
                         appState.trace("episode-options:season=${episode.seasonNumber}:episode=${episode.episodeNumber}")
@@ -678,6 +691,8 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 onSelectCast = ::selectCast,
                 seasonIndex = seasonIndex,
                 episodeIndex = episodeIndex,
+                partId = partId,
+                onPart = { partId = it },
                 episodeRowState = episodeRowState,
                 onSelectAction = ::selectAction,
                 onSelectSeason = ::selectSeason,
@@ -702,12 +717,21 @@ private fun EpisodeListItem.heading(labels: String?): String =
 internal fun EpisodeListItem.description() =
     overview?.trim()?.takeIf { it.isNotEmpty() }?.markTranslation(machineTranslatedFields)
 
+private fun EpisodeListItem.partTabs(partId: String?, spoilers: EpisodeSpoilerPrefs): EpisodeRange.PartTabs? {
+    val hidden = spoilers.hidesOverview(EpisodeSpoilers.isUnwatched(userData))
+    val index = spannedEpisodes.indexOfFirst { it.contentId == partId } + 1
+    return EpisodeRange.partTabs(this, hidden, index)
+}
+
 @Composable
-private fun EpisodePreview(entry: EpisodeRailEntry, labels: String?) {
+private fun EpisodePreview(
+    entry: EpisodeRailEntry, labels: String?, partId: String?, onPart: (String) -> Unit,
+) {
     val spoilers = LocalSpoilers.current
+    val tabs = (entry as? EpisodeRailEntry.Episode)?.episode?.partTabs(partId, spoilers)
     val (heading, description) = when (entry) {
         is EpisodeRailEntry.Episode -> {
-            val episode = entry.episode
+            val episode = EpisodeRange.foldedRow(entry.episode, partId) ?: entry.episode
             val hidden = spoilers.hidesOverview(EpisodeSpoilers.isUnwatched(episode.userData))
             val text = if (hidden) "Description hidden until you start this episode."
                 else episode.description() ?: "No episode description available."
@@ -722,12 +746,25 @@ private fun EpisodePreview(entry: EpisodeRailEntry, labels: String?) {
         is EpisodeRailEntry.Stack -> entry.run.preview()
         is EpisodeRailEntry.Fold -> entry.run.preview()
     }
-    Text(heading, color = TvColors.OnSurface, style = MaterialTheme.typography.titleMedium,
-        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(840.dp))
-    Spacer(Modifier.height(6.dp))
-    // Reserve both lines so a longer description doesn't move the episode row.
-    Text(description.replace('\n', ' '), color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium,
-        minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(800.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(heading, color = TvColors.OnSurface, style = MaterialTheme.typography.titleMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(840.dp))
+            Spacer(Modifier.height(6.dp))
+            // Reserve both lines so a longer description doesn't move the episode row.
+            Text(description.replace('\n', ' '), color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium,
+                minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(800.dp))
+        }
+        if (tabs != null) Row(
+            Modifier.background(TvColors.Scrim, TvPillShape).padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PromptText("{SeekBack}")
+            EpisodeTabs(tabs, onPart, Modifier.widthIn(max = 254.dp))
+            PromptText("{SeekForward}")
+        }
+    }
 }
 
 @Composable
@@ -737,6 +774,8 @@ private fun EpisodeOptions(
     labels: String?,
     libraryId: Int?,
     translation: TvOption?,
+    partId: String?,
+    onPart: (String) -> Unit,
     onSaved: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -795,15 +834,18 @@ private fun EpisodeOptions(
 
     val title = episode.heading(labels)
     val focus = remember { mutableIntStateOf(0) }
-    val hide = LocalSpoilers.current.hidesOverview(EpisodeSpoilers.isUnwatched(episode.userData))
-    val description = if (hide) null else episode.description()
-    val parts = EpisodeRange.partTabs(episode, hide, 0)?.parts
+    val spoilers = LocalSpoilers.current
+    val hide = spoilers.hidesOverview(EpisodeSpoilers.isUnwatched(episode.userData))
+    val shown = EpisodeRange.foldedRow(episode, partId) ?: episode
+    val description = if (hide) null else shown.description()
+    val tabs = episode.partTabs(partId, spoilers)
     var information by remember { mutableStateOf(false) }
     if (information) {
-        InformationPage(if (parts == null) title else episode.label(labels), description, buildList {
-            episode.airDate?.let { add((if (parts == null) "Aired" else "E${episode.episodeNumber} aired") to it) }
+        InformationPage(if (tabs == null) shown.heading(labels) else episode.label(labels), description, buildList {
+            if (tabs == null) shown.airDate?.let { add("Aired" to it) }
+            else episode.airDate?.let { add("E${episode.episodeNumber} aired" to it) }
             if (episode.runtime > 0) add("Duration" to formatRuntime(episode.runtime))
-        }, parts) { information = false }
+        }, tabs, onPart) { information = false }
         return
     }
     var versions by remember { mutableStateOf(false) }
@@ -822,7 +864,7 @@ private fun EpisodeOptions(
                 null -> if (error == null) "Checking Favorites…" else "Retry Favorites"
             }, ::toggleFavorite),
             TvOption("Play a version") { versions = true },
-            if (parts != null) TvOption("Episode descriptions") { information = true }
+            if (tabs != null) TvOption("Episode descriptions") { information = true }
             else if (description != null) TvOption("Episode description") { information = true } else null,
             translation?.takeIf { !hide && !episode.pendingTranslationLanguage.isNullOrBlank() },
             TvOption("Back", onBack),
@@ -877,6 +919,8 @@ private fun DetailHero(
     onSelectCast: (Int) -> Unit,
     seasonIndex: Int,
     episodeIndex: Int,
+    partId: String?,
+    onPart: (String) -> Unit,
     episodeRowState: androidx.compose.foundation.lazy.LazyListState,
     onSelectAction: (Int) -> Unit,
     onSelectSeason: (Int) -> Unit,
@@ -988,7 +1032,7 @@ private fun DetailHero(
                     }
                     Spacer(Modifier.height(10.dp))
                     if (previewEntry != null) {
-                        EpisodePreview(previewEntry, item.episodeLabels)
+                        EpisodePreview(previewEntry, item.episodeLabels, partId, onPart)
                     } else {
                         val meta = metaLine(item, LocalShowAdvisoryAge.current)
                         if (meta.isNotBlank()) {

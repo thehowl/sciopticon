@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import test_linux_tv as rig
 from test_buffering import SlowLink
 from test_device_login import actions
-from test_linux_tv import drive, read_log, wait_log, wait_screen
+from test_linux_tv import drive, read_log, rendered_text, wait_log, wait_screen
 from test_playback_control import login, start
 from test_server_features import api, server
 from test_titles import media, setup
@@ -58,13 +58,6 @@ class EpisodePreview(SlowLink):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
-
-
-def rendered_text(frame):
-    # Separate light lettering from video bars showing through the Gamescope HUD.
-    ink = subprocess.check_output(["convert", str(frame), "-alpha", "off", "-colorspace", "Gray",
-                                   "-threshold", "62%", "-negate", "png:-"])
-    return subprocess.check_output(["tesseract", "stdin", "stdout", "--psm", "6"], input=ink).decode().lower()
 
 
 def exercise(root, link):
