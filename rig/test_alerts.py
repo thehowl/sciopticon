@@ -156,6 +156,10 @@ class Feed(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             reply = json.dumps(dict(items=[], window_cursor="start", page=dict(has_more=False),
                                     total=0, total_exact=True)).encode()
+        elif path.endswith("/watch-together/capabilities"):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            reply = json.dumps(front.party).encode()
         elif path.endswith("/requests/status"):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -232,6 +236,7 @@ def exercise(root, password, headers, movie, series):
     front.catalog_socket, front.detail_gate, front.detail_status, front.detail_reads = None, None, 200, 0
     front.library_pages, front.library_reads = [], 0
     front.collections, front.hide_shows, front.allow_requests = None, False, False
+    front.party = api(front.origin, "watch-together/capabilities", headers=headers)
     front.show = api(front.origin, "catalog/items/" + series, headers=headers)
     front.show.update(first_air_date="2022-01-15", release_date="2022-01-15", last_air_date="2025-11-18", season_count=4,
                       cast=[dict(name="Test Lead")], overview="Travels along the coast. " * 14,
@@ -693,6 +698,15 @@ def exercise(root, password, headers, movie, series):
     wait_log("back:Shell", after=mark)
     assert "search-cleared" not in read_log()[mark:]
     print("PASS the saved search refreshes offscreen, newly allowed Requests opens and losing permission closes it")
+
+    drive.tap("START", .5)
+    preview("party-allowed", "watch party", threshold="48%")
+    front.party["allowed"] = False
+    reads = front.library_reads
+    signal_change()
+    eventually(lambda: front.library_reads > reads, 6)
+    assert "watch party" not in preview("party-denied", "play from phone", threshold="48%")
+    print("PASS a permission change removes Watch Party from the open menu without a window switch")
 
 
 if __name__ == "__main__":

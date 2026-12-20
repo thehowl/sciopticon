@@ -124,6 +124,7 @@ internal fun PartyScreen(app: SiloAppState, item: WatchPartyItem?, window: Windo
         state.ended?.reason == WatchPartyEndReason.Replaced -> "This profile joined the party on another device."
         state.ended?.reason == WatchPartyEndReason.ConnectionLost -> "Lost the connection to the previous party."
         state.ended != null -> "The previous party ended."
+        !access.features.stagedSelection -> "Join a party with a code or invitation link."
         else -> "Join with a code, or start a party and choose what to watch together."
     }
     TvOptionList("Watch Party", options, { app.back() }, hint, state.error?.toDisplayString(), busy = state.busy != null)

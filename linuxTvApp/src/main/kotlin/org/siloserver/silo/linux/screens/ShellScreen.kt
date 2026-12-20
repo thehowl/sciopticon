@@ -100,7 +100,6 @@ import org.siloserver.silo.linux.ui.TvTextEntry
 import org.siloserver.silo.linux.ui.TvCardShape
 import org.siloserver.silo.linux.ui.TvPanelShape
 import org.siloserver.silo.linux.ui.TvPillButton
-import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.artworkRef
 import org.siloserver.silo.model.catalog.ArtworkRef
 import org.siloserver.silo.model.catalog.BrowseItem
@@ -146,6 +145,8 @@ private sealed interface TopItem {
     data class Tab(val tab: ShellTab, val label: String) : TopItem
     data object Profile : TopItem
 }
+
+private class ProfileShortcut(val label: String, val key: String = label, val select: () -> Unit)
 
 internal val LocalContentFocused = compositionLocalOf { true }
 internal const val NAVIGATION_HINT = "{Left}{Right} Choose tab      {Select} Open      {Down} Browse"
@@ -209,9 +210,10 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
     val unread by appState.notifications.unreadCount.collectAsState()
     val account by appState.serverRegistry.activeAccount.collectAsState()
     val profileRow = profileMenuRow(appState.profiles.size, account?.maxProfiles)
-    var menuIndex by remember(requestsEnabled, partyEnabled, profileRow) { mutableStateOf(0) }
+    // A server check can add or remove a shortcut while the menu is open.
+    var menuKey by remember { mutableStateOf<String?>(null) }
     val updates = appState.updates
-    fun shortcut(label: String, open: () -> Unit) = TvOption(label) {
+    fun shortcut(label: String, key: String = label, open: () -> Unit) = ProfileShortcut(label, key) {
         appState.profileMenuOpen = false
         open()
     }
@@ -224,9 +226,8 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
             ProfileMenuRow.AddProfile -> add(shortcut("Add profile") { appState.navigate(AppRoute.AddProfile(fromPicker = false)) })
             ProfileMenuRow.None -> Unit
         }
-        add(shortcut(if (unread > 0) "Settings   ·   $unread unread" else "Settings") { appState.navigate(AppRoute.Settings) })
+        add(shortcut(if (unread > 0) "Settings   ·   $unread unread" else "Settings", "Settings") { appState.navigate(AppRoute.Settings) })
         if (requestsEnabled) add(shortcut("Requests") { appState.navigate(AppRoute.Requests()) })
-        if (partyEnabled) add(shortcut("Watch Party") { appState.navigate(AppRoute.Party()) })
         add(shortcut("History") {
             val tab = ShellTab.ForYou
             appState.switchSection(tab, personalSections.indexOf("History"))
@@ -236,10 +237,12 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
         })
         add(shortcut("Accounts and servers") { appState.navigate(AppRoute.Accounts) })
         add(shortcut("Play from phone") { appState.navigate(AppRoute.ReceiveVideo) })
-        if (updates.enabled) add(TvOption(updates.label) { updates.activate() })
-        add(shortcut("Sign out…", appState::signOut))
-        add(shortcut("Exit Sciopticon", onExit))
+        if (partyEnabled) add(shortcut("Watch Party") { appState.navigate(AppRoute.Party()) })
+        if (updates.enabled) add(ProfileShortcut(updates.label, "Updates") { updates.activate() })
+        add(shortcut("Sign out…", open = appState::signOut))
+        add(shortcut("Exit Sciopticon", open = onExit))
     }
+    fun menuIndex() = menuItems.indexOfFirst { it.key == menuKey }.coerceAtLeast(0)
     val activeProfile = appState.activeProfile
     val test = appState.viewing.autoTest && LocalWindowInfo.current.isWindowFocused && !updates.installing
     LaunchedEffect(activeProfile?.id, test) {
@@ -252,7 +255,7 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
     var topIndex by remember(topItems) { mutableStateOf(topIndexForTab(appState.selectedTab)) }
 
     fun openMenu() {
-        menuIndex = 0
+        menuKey = null
         appState.profileMenuOpen = true
     }
 
@@ -282,10 +285,11 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
         }
         shellInput.release(cancelled = true)
         if (appState.profileMenuOpen) {
+            val index = menuIndex()
             when (action) {
-                TvAction.Up -> menuIndex = (menuIndex - 1).coerceAtLeast(0)
-                TvAction.Down -> menuIndex = (menuIndex + 1).coerceAtMost(menuItems.lastIndex)
-                TvAction.Select -> menuItems[menuIndex].select()
+                TvAction.Up -> menuKey = menuItems[(index - 1).coerceAtLeast(0)].key
+                TvAction.Down -> menuKey = menuItems[(index + 1).coerceAtMost(menuItems.lastIndex)].key
+                TvAction.Select -> menuItems[index].select()
                 TvAction.Back, TvAction.Menu -> appState.profileMenuOpen = false
                 else -> Unit
             }
@@ -429,7 +433,7 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
             ProfileMenuOverlay(
                 appState = appState,
                 menuItems = menuItems,
-                menuIndex = menuIndex,
+                menuIndex = menuIndex(),
                 onDismiss = { appState.profileMenuOpen = false },
             )
         }
@@ -439,7 +443,7 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
 @Composable
 private fun ProfileMenuOverlay(
     appState: SiloAppState,
-    menuItems: List<TvOption>,
+    menuItems: List<ProfileShortcut>,
     menuIndex: Int,
     onDismiss: () -> Unit,
 ) {

@@ -109,7 +109,7 @@ def exercise(root, link):
     login(root / "app", f"http://127.0.0.1:{link.server_port}", password)
     actions("Select")
     wait_log("detail-actions:")
-    actions("Right " * 4 + "Select")
+    actions("Right " * 9 + "Left Left Left Select")
     text = picture("retry")
     assert "retry" in text and "couldn't load versions" in text and not link.starts, text
     link.offline = False

@@ -114,7 +114,8 @@ def exercise(root, link):
     login(root / "app", f"http://127.0.0.1:{link.server_port}", password)
     actions("Select")
     wait_log("detail-actions:play=1:")
-    menu("Right " * 4 + "Select", "Edition")
+    # Work back from More so the optional Watch Party action can come and go.
+    menu("Right " * 10 + "Left Left Left Select", "Edition")
     actions("Down Back")
     session, at = play(original, "standard")
     assert at == 0
@@ -123,7 +124,7 @@ def exercise(root, link):
     assert progress["position_seconds"] >= 40 and str(progress["last_file_id"]) == str(original["file_id"])
     print("PASS cancelling an edition choice keeps the original cut and saves its own resume point")
 
-    menu("Right " * 5 + "Select", "Edition")
+    menu("Right " * 10 + "Left Left Left Select", "Edition")
     actions("Select")
     text = rendered_text(rig.shot("resume"), threshold="48%")
     assert "resume" in text and "start over" in text, text
@@ -165,15 +166,15 @@ def exercise(root, link):
     assert str(saved["last_file_id"]) == str(large["file_id"]) and saved["position_seconds"] >= 40
     print("PASS Automatic retries with the display-sized original in the selected edition without pinning a file")
 
-    menu("Right " * 6 + "Select", "Version")
+    menu("Right " * 10 + "Left Left Left Select", "Version")
     actions("Down " * (1 + versions.index(small)) + "Select")
     session, at = play(small, "resume-other-encode", pinned=True)
     expected = round(saved["position_seconds"] * 1000) - 7000
     assert abs(at - expected) < 150, (at, expected)
     stop(session)
-    menu("Right " * 6 + "Select", "Version")
+    menu("Right " * 10 + "Left Left Left Select", "Version")
     actions("Down " * (1 + versions.index(small)) + "Select")
-    actions("Left " * 5)
+    actions("Left " * 10 + "Right")
     session, at = play(small, "restart", pinned=True, select=True)
     assert at == 0
     link.standard_only = True

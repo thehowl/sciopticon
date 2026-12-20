@@ -40,7 +40,7 @@ Sciopticon on `main` and [Silo for Android](https://github.com/Silo-Server/silo-
 | Match display refresh rate to video | Optional | Automatic when supported | No |
 | Audio passthrough | Yes, including HD audio | On supported devices | No |
 | Choose a file version | Before or during playback | Before or during playback | Before playback; **Playback → Version** switches files for the same cut and part during solo video |
-| Watch Party | On by default | On by default | Turn on in **Settings → Experimental** |
+| Watch Party | On by default | On by default | On by default; turn off in **Settings → Experimental** |
 | Search | Text and voice | Text and voice | Text; optional local voice search with PipeWire and whisper.cpp |
 | Interface language | Selectable | Selectable | English only |
 | Main controls | Remote or gamepad | Touch, double-tap to skip, hold for 2× | Gamepad or keyboard, hold for 2× during solo video |

@@ -89,7 +89,7 @@ fun SettingsScreen(appState: SiloAppState, useMpv: Boolean) {
         SettingsRow("Connection speed", "Test the connection to this server or review the last playback measurement.") {
             appState.navigate(AppRoute.Connection)
         },
-        SettingsRow("Experimental", "Turn on Watch Party to watch together with others on this server.") {
+        SettingsRow("Experimental", "Check Watch Party availability or turn it on or off for this device.") {
             appState.navigate(AppRoute.Experimental)
         },
         SettingsRow("Accounts and servers", "Add a server, switch accounts or manage saved logins on this device.") {

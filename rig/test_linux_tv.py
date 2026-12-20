@@ -1101,7 +1101,7 @@ def main() -> int:
     history = wait_log("library-loaded:History:count=", after=offset)
     check("library-loaded:History:count=0" not in history[offset:], "Profile menu opens viewing history directly")
     drive.tap("START", .25)
-    for _ in range(6):
+    for _ in range(10):  # Exit stays last with optional Watch Party and update entries.
         drive.action("Down")
     drive.tap("A")
     check_exited("Exit Sciopticon closes the app from the controller")

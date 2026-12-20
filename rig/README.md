@@ -61,6 +61,7 @@ python3 rig/test_discovery.py
 # Optional: two accounts, Watch Party, subtitles and audiobooks on a separate
 # disposable Silo server with Redis. Requires Docker and FFmpeg.
 python3 rig/test_server_features.py
+python3 rig/test_party_access.py  # Watch Party availability, foreground refresh and opt-out (Xvfb, Tesseract)
 python3 rig/test_party_next.py  # paused countdown and Change title (requires party_upgrades)
 
 # These suites each start a new disposable server. Use the same binary,
@@ -244,7 +245,7 @@ available `ghcr.io/silo-server/silo-server:latest` image (`SCIOPTICON_RIG_IMAGE`
 overrides it). It runs first-admin and profile setup by controller, then
 scans a generated movie and a two-part MP3 audiobook. It checks switching
 between two accounts, automatic entry for the only unlocked viewer, a change to the other
-household’s profile count without switching accounts, Watch Party opt-in,
+household’s profile count without switching accounts, Watch Party defaults and opt-out,
 room creation, joining a second profile’s room, changing guest playback
 permissions, staging, scheduled transport, return to the lobby, room
 closure and external subtitles. It decodes the host’s QR code in memory,

@@ -341,8 +341,14 @@ Added desktop platform actuals/sources:
     Viewers can request, follow or cancel their own pending requests. On
     compatible servers they can remove a failed request that delivered
     nothing. Administration stays on the web.
-  - Experimental Watch Party requires a compatible room socket and playback
-    coordinator. It uses the shared hub, lobby, room session and player
+  - Watch Party appears by default when the account can use a compatible
+    room socket and playback coordinator. The profile menu offers joining;
+    movie and episode pages also offer hosting if the server supports
+    staging. Opening Watch Party never joins or creates a room on its own.
+    Sciopticon rechecks access on permission changes, foreground return
+    and reconnection while outside a room.
+    Turning it off in **Settings → Experimental** stops availability checks
+    on this device. It uses the shared hub, lobby, room session and player
     binding. The lobby picker searches the catalog and shows personal
     progress, shared progress and watchlists when available. It checks room
     membership before staging or suggesting picks. Hosts can show a QR

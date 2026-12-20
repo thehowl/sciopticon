@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import org.koin.core.Koin
 import org.siloserver.silo.network.ApiResult
@@ -23,6 +24,7 @@ import org.siloserver.silo.watchtogether.RoomSession
 import org.siloserver.silo.watchtogether.WatchPartyAvailability
 import org.siloserver.silo.watchtogether.WatchPartyAvailabilityRepository
 import org.siloserver.silo.watchtogether.WatchPartyRecentsRecorder
+import org.siloserver.silo.watchtogether.watchPartyHostingOffered
 
 internal class DesktopParties(koin: Koin, private val scope: CoroutineScope) {
     private val preferences: DesktopPreferences = koin.get()
@@ -49,19 +51,30 @@ internal class DesktopParties(koin: Koin, private val scope: CoroutineScope) {
         WatchPartyRecentsRecorder(recents, rooms.roomSnapshot, rooms.ended, scope, koin.get(), rooms.closedByThisDevice)
     }
 
-    var enabled by mutableStateOf(preferences.getBoolean("watch_party", java.lang.Boolean.getBoolean("silo.debug")))
+    var enabled by mutableStateOf(preferences.getBoolean("watch_party", true))
         private set
     var access by mutableStateOf<WatchPartyAvailability?>(null)
         private set
     private var probe: Job? = null
     val available get() = enabled && access is WatchPartyAvailability.Available
+    val canHost get() = available && watchPartyHostingOffered(access)
 
     fun refresh() {
-        if (!enabled) return
+        if (!enabled || session.room.value != null) return
         probe?.cancel()
         probe = scope.launch {
-            access = availability.refresh(force = true)
-            if (!available) session.depart()
+            val checked = availability.refresh(force = true)
+            ensureActive()
+            if (checked is WatchPartyAvailability.ProbeFailed) {
+                access = checked
+                return@launch
+            }
+            // The hub can also refresh this viewer's capabilities. Keep its
+            // answer when returning to the profile menu or the title page.
+            availability.availability.collect { result ->
+                access = result
+                if (!available && session.room.value != null) session.depart()
+            }
         }
     }
 

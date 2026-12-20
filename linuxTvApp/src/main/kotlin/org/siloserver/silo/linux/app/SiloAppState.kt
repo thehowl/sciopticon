@@ -1044,6 +1044,9 @@ class SiloAppState(
         }
         if (activeProfile == null || route is AppRoute.Player || route == AppRoute.Returning) return
         scope.launch { requestsFeature.refreshAfterReturnToForeground() }
+        if (browsing || route == AppRoute.Experimental || route is AppRoute.Party) {
+            parties.refresh()
+        }
         if (!browsing) return
         loadProfiles(ProfileLoad.Background)
         loadLibraries(onReturn = true)
@@ -1075,6 +1078,7 @@ class SiloAppState(
                     homeViewModel?.refreshFromRealtime()
                     if (profilesJob?.isActive != true) loadProfiles(ProfileLoad.Background)
                     viewing.refreshOnReturn()
+                    parties.refresh()
                     scope.launch { requestsFeature.refresh() }
                 }
                 if (reachable && (reconnected || librariesError != null) && librariesJob?.isActive != true) {
@@ -1089,6 +1093,7 @@ class SiloAppState(
         accessRevision = accessChanges.revision.value
         if (accessRevision != foregroundRevision) {
             loadLibraries()
+            parties.refresh()
             scope.launch { requestsFeature.refresh() }
         }
         if (searchQuery.isNotBlank()) runSearch()

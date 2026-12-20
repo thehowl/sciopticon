@@ -541,7 +541,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         val link = setRow?.boxSet?.let { ShelfLink(Shelf.BoxSet(it.id, it.title, it.libraryId), it.posterUrl, "Box set", it.posterThumbhash) }
         groups + listOfNotNull(link) + crew.distinctBy { (it.page as Shelf.Person).id }
     }
-    val partyItem = if (appState.parties.available && item != null) {
+    val partyItem = if (appState.parties.canHost && item != null) {
         when {
             hasEpisodeRail && target != null -> WatchPartyItem(target.contentId, "episode",
                 "${item.title}  ${target.label(item.episodeLabels)}", libraryId = libraryId)
