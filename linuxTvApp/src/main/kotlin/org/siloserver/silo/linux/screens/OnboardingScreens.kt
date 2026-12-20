@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.sp
 import java.net.URI
 import kotlinx.coroutines.launch
 import org.siloserver.silo.linux.app.AppRoute
-import org.siloserver.silo.linux.app.ShellTab
+import org.siloserver.silo.linux.app.ProfileLaunch
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.input.RegisterTvInput
@@ -795,7 +795,59 @@ private fun ProfileTile(
 }
 
 @Composable
+private fun RememberProfile(app: SiloAppState, profile: Profile) {
+    val scope = rememberCoroutineScope()
+    var rememberSelected by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    fun answer(automatic: Boolean) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            val current = app.profileRepository.getActiveProfileId()
+            if (current != profile.id || app.activeProfile != profile || app.route != AppRoute.Profiles) return@launch
+            val mode = if (automatic) ProfileLaunch.Automatic else ProfileLaunch.EveryTime
+            if (app.startup.choose(mode)) {
+                app.trace("profile-launch:$mode")
+                app.enterShell()
+            } else {
+                error = true
+                busy = false
+            }
+        }
+    }
+    RegisterTvInput { action ->
+        when (action) {
+            TvAction.Left -> rememberSelected = false
+            TvAction.Right -> rememberSelected = true
+            TvAction.Back -> answer(false)
+            TvAction.Select -> answer(rememberSelected)
+            else -> Unit
+        }
+    }
+    OnboardingScaffold("Remember this profile?", app.serverRegistry.activeEntry.value?.displayName) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ProfilePicture(app, profile.name, profile.avatar, profile.avatarUrl, 42.sp,
+                Modifier.size(112.dp).background(TvColors.SurfaceElevated, CircleShape))
+            Text(profile.name, color = TvColors.OnSurface, style = MaterialTheme.typography.headlineSmall,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            Text("Remember opens the last profile on this device without asking for its PIN.\n" +
+                "You can change this in Settings → Display and startup.",
+                color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+            if (error) Text("Couldn't save the startup preference. Try again.", color = TvColors.Error)
+        }
+        ButtonRow(listOf("Ask every launch", "Remember"), if (rememberSelected) 1 else 0, primaryIndex = 1) { answer(it == 1) }
+    }
+}
+
+@Composable
 fun ProfilesScreen(appState: SiloAppState) {
+    val chosen = appState.activeProfile
+    if (chosen != null && appState.startup.offerPending) {
+        RememberProfile(appState, chosen)
+        return
+    }
     val profiles = appState.profiles
     val loading = appState.profilesLoading
     val error = appState.profilesError
@@ -857,11 +909,6 @@ fun ProfilesScreen(appState: SiloAppState) {
         appState.selectProfile(
             profile = profile,
             onError = { message -> selecting = false; actionError = message },
-            onSuccess = {
-                selecting = false
-                appState.trace("profile-selected:" + profile.name)
-                appState.enterShell(ShellTab.Home)
-            },
         )
     }
 
@@ -997,7 +1044,7 @@ fun ProfilesScreen(appState: SiloAppState) {
                     if (result !is ApiResult.Success) actionError = result.displayError("Couldn't create profile.")
                     else appState.trace("first-profile-created")
                     // A timed-out create may still have reached the server.
-                    appState.loadProfiles()
+                    appState.loadProfiles(openSingle = true)
                 }
             }
         }, onCancel = { creating = false })
@@ -1015,11 +1062,6 @@ fun ProfilesScreen(appState: SiloAppState) {
                     profile = pinProfile,
                     pin = pin,
                     onError = { message -> selecting = false; actionError = message },
-                    onSuccess = {
-                        selecting = false
-                        appState.trace("profile-selected:" + pinProfile.name)
-                        appState.enterShell(ShellTab.Home)
-                    },
                 )
             },
             onCancel = { appState.pendingPinProfile = null },

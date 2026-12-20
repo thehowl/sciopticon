@@ -15,13 +15,26 @@ internal enum class ProfileLaunch(val label: String, val hours: Int? = null) {
 /** Steam overlays and the on-screen keyboard take focus without ending a viewing session. */
 internal class ProfileStartup(private val preferences: DesktopPreferences) {
     private val setting = "profile-launch"
+    private val offer = "profile-launch-offer"
     private val lastExit = "profile-last-exit"
+    var offerPending = preferences.getBoolean(offer)
+        private set
     var mode by mutableStateOf(ProfileLaunch.entries.firstOrNull { it.name == preferences.getString(setting) }
         ?: ProfileLaunch.Automatic)
         private set
 
+    fun settleFirstLaunch(hasRememberedProfile: Boolean) {
+        if (preferences.contains(setting)) return
+        // Upgrades keep opening the saved viewer. A new installation asks
+        // until someone answers, even if the app closes during the offer.
+        offerPending = !hasRememberedProfile
+        if (offerPending) mode = ProfileLaunch.EveryTime
+        preferences.edit().putString(setting, mode.name).putBoolean(offer, offerPending).apply()
+    }
+
     fun choose(next: ProfileLaunch): Boolean {
-        if (!preferences.edit().putString(setting, next.name).remove(lastExit).commit()) return false
+        if (!preferences.edit().putString(setting, next.name).remove(offer).remove(lastExit).commit()) return false
+        offerPending = false
         mode = next
         return true
     }

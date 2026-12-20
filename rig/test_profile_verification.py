@@ -26,12 +26,17 @@ def exercise(root, base):
             pin = str(1000 + secrets.randbelow(9000))
         api(base, "profiles/" + viewer["id"], dict(pin=pin), headers, method="PATCH")
 
-    def choose():
+    def choose(first=False):
         mark = len(read_log())
         wait_screen(.65)
         actions("Right Select")
         rig.enter_text(pin)
         wait_log("profile-selected:Viewer", after=mark)
+        if first:
+            wait_log("profile-offer", after=mark)
+            wait_screen(.4)
+            actions("Select")
+            wait_log("profile-launch:Automatic", after=mark)
         wait_log("home-loaded:", after=mark)
         wait_screen(.5)
 
@@ -46,7 +51,7 @@ def exercise(root, base):
     fill("owner", password)
     actions("Select")
     wait_log("authenticated")
-    choose()
+    choose(first=True)
     mark = len(read_log())
     change_pin()
     drive.tap("RB", .5)

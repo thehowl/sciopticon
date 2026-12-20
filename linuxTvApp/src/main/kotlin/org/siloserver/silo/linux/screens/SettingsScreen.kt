@@ -359,7 +359,7 @@ internal fun AccountsScreen(app: SiloAppState, onExit: () -> Unit, adding: Boole
         if (app.canGoBack) add(TvOption("Back") { app.back() })
     }
     TvOptionList("Accounts and servers", actions, { app.back() },
-        "Choose a saved account to open its profile picker.", error, changing, focus = focus, heading = headings::get)
+        "Choose a saved account or add another login.", error, changing, focus = focus, heading = headings::get)
 }
 
 @Composable

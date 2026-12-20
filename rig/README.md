@@ -67,6 +67,7 @@ python3 rig/test_party_next.py  # paused countdown and Change title (requires pa
 # display and muted playback setup as above. Run them one at a time.
 python3 rig/test_accounts.py  # invitations, temporary passwords and profile pictures
 python3 rig/test_profile_verification.py  # profile PIN changes while browsing, playing and away
+python3 rig/test_profile_launch.py  # remember prompt, one viewer, PIN and multiple accounts
 python3 rig/test_alerts.py    # inbox, calendar, multi-episode previews and access changes (Tesseract with English data)
 python3 rig/test_series_links.py  # season and episode links, Specials, library scope, fallback and playback
 python3 rig/test_playback_control.py  # live session commands, markers and pause expiry
@@ -225,7 +226,7 @@ The server features suite creates a loopback-only container from a locally
 available `ghcr.io/silo-server/silo-server:latest` image (`SCIOPTICON_RIG_IMAGE`
 overrides it). It runs first-admin and profile setup by controller, then
 scans a generated movie and a two-part MP3 audiobook. It checks switching
-between two accounts, distinct profile pickers, a change to the other
+between two accounts, automatic entry for the only unlocked viewer, a change to the other
 household’s profile count without switching accounts, Watch Party opt-in,
 room creation, joining a second profile’s room, changing guest playback
 permissions, staging, scheduled transport, return to the lobby, room
@@ -299,6 +300,11 @@ the library and Silo acknowledges the final stop.
 The profile verification suite changes a PIN while browsing, during playback
 and while the app is closed. It checks that a pending stop survives relaunch
 and settles on the verified viewer’s next playback.
+
+The profile launch suite exits during the first startup choice, declines to
+remember a viewer and restarts with a lone viewer, a new PIN, a second
+profile and a second account. The main suite accepts **Remember** and
+checks that the saved viewer opens automatically.
 
 The session expiry suite simulates a temporary failure and an expired
 login. It checks the saved username, navigation history, account count

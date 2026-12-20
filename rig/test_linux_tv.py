@@ -494,12 +494,14 @@ def main() -> int:
         shot("failure-login")
         return 1
     wait_log("[rig] authenticated", 10)
-    wait_screen(1.2)
-    shot("02-profiles")
+    wait_log("[rig] profile-offer")
+    wait_screen(.45)
+    shot("02-remember-profile")
 
-    drive.tap("A")  # first profile (rig)
+    drive.tap("A")
+    wait_log("[rig] profile-launch:Automatic")
     wait_log("[rig] shell:entered:Home", 15)
-    check(True, "profile selection enters Home")
+    check(True, "remembering the only profile enters Home")
     wait_log("requests-enabled:false")
     check(True, "Requests stay hidden when disabled on the rig")
     try:

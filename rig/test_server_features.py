@@ -103,6 +103,7 @@ def setup(base):
     actions("Select")
     rig.enter_text("rig")
     wait_log("first-profile-created")
+    wait_log("profile-offer")
     login = api(base, "auth/login", {"username": "rig", "password": password})
     headers = {"Authorization": "Bearer " + login["access_token"]}
     profile, = api(base, "profiles", headers=headers)["items"]
@@ -143,9 +144,9 @@ def accounts(base, headers):
         rig.enter_text(value)
     actions("Select")
     wait_log("authenticated", after=mark)
-    wait_screen(.65)
-    actions("Select")
     wait_log("profile-selected:Sam", after=mark)
+    wait_log("shell:entered:Home", after=mark)
+    assert "profile-offer" not in read_log()[mark:]
     assert password not in read_log()
     print("PASS second login selects a separate household")
     wait_screen(.65)
@@ -196,11 +197,9 @@ def accounts(base, headers):
     wait_log("accounts:servers=1:logins=2:profiles=1,2", after=mark)
     actions("Select")
     wait_log("account-picker:profiles", after=mark)
-    wait_screen(.65)
-    actions("Select")
     wait_log("profile-selected:rig", after=mark)
     wait_log("home-loaded:", after=mark)
-    print("PASS restored the first login through its own profile picker")
+    print("PASS switching back to the first login opens its only unlocked profile")
     primary = next(p for p in household if p["is_primary"])
     api(base, "profiles", dict(name="Another viewer"), {**viewer, "X-Profile-Id": primary["id"]})
     mark = len(read_log())

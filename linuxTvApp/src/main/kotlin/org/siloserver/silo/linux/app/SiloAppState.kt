@@ -625,6 +625,10 @@ class SiloAppState(
             }
         }
         scope.launch {
+            if (!serverRegistry.stateLoadFailed) {
+                startup.settleFirstLaunch(serverRegistry.accounts.value.any { !it.profileId.isNullOrBlank() } ||
+                    !tokenManager.getProfileId().isNullOrBlank())
+            }
             val entry = serverRegistry.activeEntry.value
             if (entry == null || cleartextConsent.requiresApproval(entry.url)) {
                 route = AppRoute.ServerSetup
@@ -662,13 +666,17 @@ class SiloAppState(
             profileRepository.clearProfile()
             trace("profile-prompt:${startup.mode.name}")
             if (serverRegistry.accounts.value.size > 1) {
-                onAuthenticated()
-                navigate(AppRoute.Accounts)
+                route = AppRoute.Accounts
                 return
             }
         }
         val storedProfileId = if (ask) null else {
             runCatching { tokenManager.getProfileId() }.getOrNull() ?: serverRegistry.activeAccount.value?.profileId
+        }
+        if (storedProfileId == null) {
+            route = AppRoute.Profiles
+            loadProfiles(openSingle = true)
+            return
         }
         profilesLoading = true
         profilesError = null
@@ -755,6 +763,7 @@ class SiloAppState(
             navigate(login)
             return null
         }
+        val noViewer = activeProfile == null
         // Never allow Back to reveal the previous household after switching.
         clearBrowseState()
         activeProfile = null
@@ -764,7 +773,8 @@ class SiloAppState(
 
         fun selected() = serverRegistry.activeServerId.value == server.id &&
             serverRegistry.activeAccountId.value == account?.localAccountId
-        if (!selected()) {
+        val switching = !selected()
+        if (switching) {
             authRepository.switchToAccount(server.id, account?.localAccountId)
             if (!selected()) {
                 return "Couldn't open that account. Choose another account or sign in again."
@@ -775,14 +785,14 @@ class SiloAppState(
             replace(login)
         } else {
             profileRepository.clearProfile()
-            onAuthenticated()
+            onAuthenticated(openSingle = switching || noViewer)
             trace("account-picker:profiles")
         }
         return null
     }
 
     /** Called after a successful login/setup/signup auth response. */
-    fun onAuthenticated(passwordChangeRequired: Boolean = false) {
+    fun onAuthenticated(passwordChangeRequired: Boolean = false, openSingle: Boolean = true) {
         clearBrowseState()
         activeProfile = null
         profiles = emptyList()
@@ -793,13 +803,13 @@ class SiloAppState(
         }
         route = AppRoute.Profiles
         trace("authenticated")
-        loadProfiles()
+        loadProfiles(openSingle = openSingle)
     }
 
     fun requireProfileSelection() {
         scope.launch {
             profileRepository.clearProfile()
-            onAuthenticated()
+            onAuthenticated(openSingle = false)
         }
     }
 
@@ -826,7 +836,7 @@ class SiloAppState(
             profileRecovery.consume(prompt)
             // A refusal from the picker itself must leave a PIN being typed intact.
             val entering = pendingPinProfile.takeIf { screen == AppRoute.Profiles }
-            onAuthenticated()
+            onAuthenticated(openSingle = false)
             pendingPinProfile = entering
             verifyingAgain = true
             trace("profile-verification:picker")
@@ -842,7 +852,7 @@ class SiloAppState(
         scope.launch { accountProfiles.recordActive(accountId, household.profiles) }
     }
 
-    fun loadProfiles(background: Boolean = false) {
+    fun loadProfiles(background: Boolean = false, openSingle: Boolean = false) {
         if (background && profilesLoading) return
         profilesJob?.cancel()
         if (!background) {
@@ -858,6 +868,17 @@ class SiloAppState(
             if (background && result !is ApiResult.Success) return@launch
             when (result) {
                 is ApiResult.Success -> {
+                    // A fresh household read decides whether there is anything
+                    // to choose. Never auto-select from the saved profile count.
+                    val only = result.data.profiles.singleOrNull()
+                    if (openSingle && only != null && !only.hasPin && expected != null && route == AppRoute.Profiles) {
+                        val selected = profileRepository.selectProfile(only.id, expectedScope = expected)
+                        ensureActive()
+                        if (selected == ProfileCommitResult.ScopeChanged) return@launch
+                        onProfilesLoaded(result.data, expected.accountId)
+                        if (route == AppRoute.Profiles) profileSelected(only)
+                        return@launch
+                    }
                     onProfilesLoaded(result.data, expected?.accountId)
                     if (background) profiles.find { it.id == activeProfile?.id }?.let { activeProfile = it }
                 }
@@ -878,7 +899,6 @@ class SiloAppState(
         profile: Profile,
         pin: String? = null,
         onError: (String) -> Unit,
-        onSuccess: () -> Unit,
     ) {
         scope.launch {
             val expected = profileRepository.captureIdentityScope()
@@ -907,14 +927,17 @@ class SiloAppState(
                 }
             }
             when (profileRepository.selectProfile(profile.id, profileToken, expected)) {
-                ProfileCommitResult.Committed -> {
-                    if (activeProfile != null && activeProfile?.id != profile.id) clearBrowseState()
-                    activeProfile = profile
-                    onSuccess()
-                }
+                ProfileCommitResult.Committed -> profileSelected(profile)
                 ProfileCommitResult.ScopeChanged -> onError("The session changed. Try again.")
             }
         }
+    }
+
+    private fun profileSelected(profile: Profile) {
+        if (activeProfile != null && activeProfile?.id != profile.id) clearBrowseState()
+        activeProfile = profile
+        trace("profile-selected:" + profile.name)
+        if (startup.offerPending) trace("profile-offer") else enterShell()
     }
 
     fun enterShell(tab: ShellTab = ShellTab.Home) {

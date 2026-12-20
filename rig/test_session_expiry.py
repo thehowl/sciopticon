@@ -36,14 +36,18 @@ def exercise(root, link):
     api(link.origin, "admin/users", dict(username="sam", email="sam@example.test", password=other, role="user",
                                          create_default_profile=True, default_profile_name="Sam"), headers)
 
-    def sign_in(name, *fields):
+    def sign_in(name, *fields, first=False):
         mark = len(read_log())
         fill(*fields)
         actions("Select")
         wait_log("authenticated", after=mark)
-        wait_screen(.65)
-        actions("Select")
         wait_log("profile-selected:" + name, after=mark)
+        if first:
+            wait_log("profile-offer", after=mark)
+            wait_screen(.4)
+            actions("Select")
+        else:
+            assert "profile-offer" not in read_log()[mark:]
         wait_log("requests-enabled:", after=mark)
         assert password not in read_log() and other not in read_log()
 
@@ -58,7 +62,7 @@ def exercise(root, link):
         return mark
 
     connect(f"http://127.0.0.1:{link.server_port}", root / "app")
-    sign_in("Test", "owner", password)
+    sign_in("Test", "owner", password, first=True)
     wait_log("home-loaded:")
     mark = refresh(503)
     drive.tap("RB", .5)
@@ -107,8 +111,6 @@ def exercise(root, link):
     assert "sign-in-options:" not in read_log() and "home-loaded:" not in read_log()
     actions("Select")
     wait_log("account-picker:profiles")
-    wait_screen(.6)
-    actions("Select")
     wait_log("profile-selected:Test")
     wait_log("home-loaded:")
     print("PASS relaunch offers both accounts and the other household opens without signing in again")

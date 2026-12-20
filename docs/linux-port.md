@@ -123,13 +123,20 @@ Added desktop platform actuals/sources:
     shows the requesting device before offering Approve or Decline.
   - Saved sessions restore Home across restarts. **Accounts and servers**
     groups logins by server and shows each household’s last known profile
-    count while it refreshes. Switching accounts opens the profile picker.
+    count while it refreshes.
     You can give a server a local nickname, sign out one account or confirm
     removal of all the saved logins for a server.
   - When Silo expires the active login, Sciopticon closes that viewer’s
     pages and shows **Accounts and servers** if another login is available.
     Otherwise **Sign in again** opens with the saved username. A temporary
     failure to renew the login leaves the viewer signed in.
+  - The first viewer on a new installation chooses **Remember** or **Ask
+    every launch**. Remember opens the last profile, even a PIN-protected
+    one. Existing installations keep their startup choice. With Ask, several
+    saved accounts open **Accounts and servers** first. After sign-in or a
+    switch to another account, a single profile without a PIN opens directly.
+    **Settings → Switch profile** always opens the picker. Change the launch
+    preference under **Settings → Display and startup**.
   - If Silo requires profile verification again, Sciopticon keeps the login
     and reloads **Who's watching?**. The previous viewer's pages leave the
     navigation history. During playback the prompt waits until you leave
