@@ -83,6 +83,7 @@ python3 rig/test_titles.py    # versions, automatic subtitles, collections and s
 python3 rig/test_track_preferences.py  # movie and series defaults, retry and one-play overrides (Tesseract with English data)
 python3 rig/test_detail_actions.py  # description focus, track previews and trailers (Tesseract with English data)
 python3 rig/test_detail_playback.py  # title-row versions, profile tracks and episode selection (Tesseract with English data)
+python3 rig/test_detail_editions.py  # movie cuts, resume points and Auto within a cut (Tesseract with English data)
 python3 rig/test_remux.py     # start a growing HLS playlist with alternate audio
 python3 rig/test_remote_episode.py  # approved phone and reordered episode tracks (Python 3.13+)
 python3 rig/test_remote_launch.py   # launch from a phone during standby or solo video (Python 3.13+)

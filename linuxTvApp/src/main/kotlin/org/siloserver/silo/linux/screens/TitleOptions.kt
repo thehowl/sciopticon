@@ -20,6 +20,7 @@ import org.siloserver.silo.linux.playback.VersionTracks
 import org.siloserver.silo.linux.playback.audioCodecLabel
 import org.siloserver.silo.linux.playback.audioOption
 import org.siloserver.silo.linux.playback.inSubtitleMenuOrder
+import org.siloserver.silo.linux.playback.resumeEdition
 import org.siloserver.silo.linux.playback.resumeSeconds
 import org.siloserver.silo.linux.playback.subtitleContext
 import org.siloserver.silo.linux.playback.subtitleOptions
@@ -31,10 +32,10 @@ import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.FileVersion
 import org.siloserver.silo.model.catalog.ItemDetail
+import org.siloserver.silo.model.catalog.PlaybackEdition
 import org.siloserver.silo.model.catalog.Season
 import org.siloserver.silo.model.catalog.WatchDetail
 import org.siloserver.silo.model.catalog.canResume
-import org.siloserver.silo.model.catalog.normalizedEditionKey
 import org.siloserver.silo.model.catalog.playbackEditions
 import org.siloserver.silo.model.playback.AutoSubtitleContext
 import org.siloserver.silo.model.playback.buildPlaybackSubtitleChoices
@@ -49,6 +50,7 @@ import org.siloserver.silo.network.AuthScopeSnapshot
 import org.siloserver.silo.network.getOrNull
 import org.siloserver.silo.network.map
 import org.siloserver.silo.playback.VideoTimeline
+import org.siloserver.silo.playback.firstPartVersions
 import org.siloserver.silo.playback.videoTimeline
 import org.siloserver.silo.player.DolbyVisionDetection
 import java.util.Locale
@@ -204,7 +206,7 @@ internal fun FileVersion.videoLabel(): String = buildList {
 }.joinToString(" · ")
 
 internal class VersionOption(
-    val label: String, val file: FileVersion, val resume: Double, timeline: VideoTimeline?,
+    val label: String, val edition: PlaybackEdition, val file: FileVersion, val resume: Double, timeline: VideoTimeline?,
     val detail: WatchDetail, val owner: AuthScopeSnapshot, private val context: AutoSubtitleContext,
 ) {
     val start = if (resume > 0) "Resume ${formatPlayerTime((resume * 1000).toLong())}" else "Play"
@@ -256,21 +258,16 @@ internal suspend fun SiloAppState.versionOptions(
         val progress = detail.userData
         val editions = playbackEditions(detail.versions, detail.playbackVariants)
         val lastFile = detail.versions.firstOrNull { it.fileId == progress?.lastFileId }
-        val lastEdition = editions.firstOrNull { progress?.lastFileId in it.fileIds }?.id
-            ?: normalizedEditionKey(progress?.lastEditionKey)
+        val lastEdition = editions.resumeEdition(progress)
         editions.flatMap { edition ->
-            val choices = edition.versions.mapNotNull { file ->
+            val choices = edition.firstPartVersions
+            choices.mapIndexed { index, file ->
                 val timeline = videoTimeline(detail.versions, file)
-                if (timeline != null && timeline.current != timeline.parts.first()) null else file to timeline
-            }
-            choices.mapIndexed { index, (file, timeline) ->
                 val canResume = timeline?.canResume(lastFile) ?: edition.canResume(file, lastFile)
-                val resume = if (lastEdition == edition.id && canResume) {
-                    progress.resumeSeconds()
-                } else 0.0
+                val resume = if (lastEdition == edition && canResume) progress.resumeSeconds() else 0.0
                 val name = edition.label + if (choices.size > 1) " ${index + 1}" else ""
                 val label = listOf(name, file.videoLabel()).filter(String::isNotBlank).joinToString(" · ")
-                VersionOption(label, file, resume, timeline, detail, owner, context)
+                VersionOption(label, edition, file, resume, timeline, detail, owner, context)
             }
         }
     }

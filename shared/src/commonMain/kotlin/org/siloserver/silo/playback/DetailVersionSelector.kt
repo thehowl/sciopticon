@@ -37,9 +37,8 @@ fun selectDetailPlaybackVersion(
 ): FileVersion? {
     if (versions.isEmpty()) return null
     versions.firstOrNull { it.fileId == pinnedFileId }?.let { return it }
-    val cap = qualityCap(preferredQuality)
     val editions = playbackEditions(versions, variants)
-    if (editions.isEmpty()) return autoFile(versions.firstParts(versions), cap)
+    if (editions.isEmpty()) return autoFile(versions.firstParts(versions), qualityCap(preferredQuality))
     val edition = editionId?.let { id -> editions.firstOrNull { it.id == id } }
         ?: lastPlayedEdition(editions, lastFileId, lastEditionKey)
         ?: editions.first()
@@ -49,7 +48,7 @@ fun selectDetailPlaybackVersion(
     ) {
         return lastFile
     }
-    return edition.autoFile(cap)
+    return edition.autoVersion(preferredQuality)
 }
 
 /**
@@ -60,10 +59,23 @@ fun selectDetailPlaybackVersion(
 val LeafItemUserData?.hasResumePoint: Boolean
     get() = (this?.positionSeconds ?: 0.0) > 0.0
 
-/** The file Version Auto picks in this edition, which picking the edition keeps. */
-fun PlaybackEdition.autoVersion(preferredQuality: String?): FileVersion = autoFile(qualityCap(preferredQuality))
+/** Resume on the same presentation's clock. A later disc is reached through the title timeline. */
+fun PlaybackEdition.autoVersion(
+    preferredQuality: String?,
+    auto: AutoVideoQuality? = null,
+    resumeFile: FileVersion? = null,
+): FileVersion {
+    val first = firstPartVersions
+    val candidates = if (resumeFile == null || resumeFile.fileId !in fileIds) first
+        else first.filter { it.isSamePresentationAs(resumeFile) }.ifEmpty { first }
+    val cap = qualityCap(preferredQuality)
+    if (cap == null) auto?.choose(candidates)?.let { return it }
+    return autoFile(candidates, cap)
+}
 
-private fun PlaybackEdition.autoFile(cap: Int?): FileVersion = autoFile(versions.firstParts(versions), cap)
+/** Older servers may include later parts alongside the available encodes. */
+val PlaybackEdition.firstPartVersions: List<FileVersion>
+    get() = versions.firstParts(versions)
 
 /** Auto starts a multi-part item at its first part; later parts are reached by playing on. */
 private fun List<FileVersion>.firstParts(all: List<FileVersion>): List<FileVersion> =
@@ -84,7 +96,7 @@ fun detailPlaybackFileId(
 ): Int? = displayed?.fileId?.takeIf { pinned || tracksPicked || it != lastFileId }
 
 /** The last-played edition: [lastEditionKey] when it names one, else the edition of [lastFileId]. */
-private fun lastPlayedEdition(
+fun lastPlayedEdition(
     editions: List<PlaybackEdition>,
     lastFileId: Int?,
     lastEditionKey: String?,

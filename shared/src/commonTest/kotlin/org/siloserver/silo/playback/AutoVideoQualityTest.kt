@@ -3,6 +3,7 @@ package org.siloserver.silo.playback
 import org.siloserver.silo.model.catalog.AudioTrack
 import org.siloserver.silo.model.catalog.FileVersion
 import org.siloserver.silo.model.catalog.VideoTrack
+import org.siloserver.silo.model.catalog.playbackEditions
 import org.siloserver.silo.model.playback.ClientCodecCapabilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,6 +22,21 @@ class AutoVideoQualityTest {
 
     private fun AutoVideoQuality.pick(versions: List<FileVersion> = files) =
         selectPlaybackVersion(versions, null, "auto", auto = this)
+
+    @Test
+    fun editionAutoFollowsTheDisplayWithoutChangingCutsOrStartingOnALaterDisc() {
+        val cut = full.copy(fileId = 4, editionKey = "extended", presentationKind = "multipart_movie", presentationPartIndex = 1)
+        val second = cut.copy(fileId = 5, resolution = "720p", presentationPartIndex = 2)
+        val big = uhd.copy(fileId = 6, editionKey = "extended")
+        val edition = playbackEditions(listOf(hd, big, second, cut)).last()
+        assertEquals(cut, edition.autoVersion("auto", deck))
+        assertEquals(big, edition.autoVersion("auto", tv))
+        assertEquals(cut, edition.autoVersion("1080p", tv))
+        assertEquals(cut, edition.autoVersion("auto", AutoVideoQuality(3840, 2160, caps, estimateKbps = 10_000)))
+        assertEquals(cut, edition.autoVersion("auto", tv, resumeFile = second))
+        assertEquals(big, edition.autoVersion("auto", deck, resumeFile = big))
+        assertEquals(big, edition.autoVersion("auto", tv, resumeFile = hd))
+    }
 
     @Test
     fun usesTheFittedPictureAndKeepsServerOrderForTies() {

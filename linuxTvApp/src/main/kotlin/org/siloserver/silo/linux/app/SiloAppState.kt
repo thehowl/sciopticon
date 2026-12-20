@@ -195,6 +195,7 @@ sealed interface AppRoute {
         val selections: VideoSelections? = null,
         val fileChange: VideoFileChange? = null,
         val phoneLaunch: PhoneLaunch? = null,
+        val editionId: String? = null,
     ) : AppRoute
     data object ReceiveVideo : AppRoute
     data class Party(val item: WatchPartyItem? = null) : AppRoute
@@ -980,9 +981,11 @@ class SiloAppState(
         titleHint: String? = null,
         series: Boolean = false,
         versionTracks: VersionTracks? = null,
+        editionId: String? = null,
     ) {
         trace("open-player:" + contentId)
-        navigate(AppRoute.Player(contentId, libraryId, fileId, startPosition, titleHint, series, versionTracks = versionTracks))
+        navigate(AppRoute.Player(contentId, libraryId, fileId, startPosition, titleHint, series,
+            versionTracks = versionTracks, editionId = editionId))
     }
 
     fun rememberPlayingEpisode(episode: EpisodeLocation) {

@@ -31,13 +31,15 @@ class Titles(VersionLink):
             if not link.ready.is_set():
                 link.waiting.set()
                 assert link.ready.wait(8)
-            if link.reordered or link.only_large:
+            if link.reordered or link.only_resolution or link.unsupported:
                 data = api(link.origin, self.path.removeprefix("/api/v2/"), headers=link.headers)
-                if link.reordered:
-                    for file in data["versions"]:
+                for file in data["versions"]:
+                    if link.reordered:
                         file["audio_tracks"].reverse()
-                else:
-                    data["versions"] = [f for f in data["versions"] if f["resolution"] == "720p"]
+                    if link.unsupported:
+                        file["subtitle_tracks"].append(dict(language="eng", title="Legacy"))
+                if link.only_resolution:
+                    data["versions"] = [f for f in data["versions"] if f["resolution"] == link.only_resolution]
                     data.pop("playback_variants", None)
                 reply = json.dumps(data).encode()
                 self.send_response(200)
@@ -63,7 +65,7 @@ class Titles(VersionLink):
 
 def exercise(root, link):
     password, headers, movie, series = setup(link.origin)
-    link.headers, link.reordered, link.only_large = headers, False, False
+    link.headers, link.reordered, link.only_resolution, link.unsupported = headers, False, None, False
     link.profile, link.reads, link.writes = headers["X-Profile-Id"], [], []
     link.deny = True
     libraries = {lib["type"]: lib["id"] for lib in api(link.origin, "user/libraries", headers=headers)["items"]}
@@ -137,12 +139,18 @@ def exercise(root, link):
     save("Subtitles", "Up Select")
     assert "off" in picture("off") and not link.starts
     mark = len(read_log())
-    link.reordered = True
+    link.only_resolution = "720p"
     drive.tap("X", .5)
+    wait_log("player-failed:This version is no longer available.", after=mark)
+    assert not link.starts
+    link.only_resolution = None
+    link.reordered = True
+    mark = len(read_log())
+    actions("Select")
     wait_log("player-failed:The tracks for this version changed.", after=mark)
     assert not link.starts
     link.reordered = False
-    print("PASS a reordered audio inventory stops the stale choice before any playback request")
+    print("PASS a removed file and a reordered audio inventory stop stale choices before any playback request")
     request, log = play("Film", retry=True)
     assert str(request["file_id"]) == str(small["file_id"]) and request["allow_alternate_versions"] is False
     assert request["audio_track_index"] == 1 and request.get("subtitle_track_index") is None
@@ -154,16 +162,41 @@ def exercise(root, link):
     save("Audio", "Select", clear=True)
     text = picture("cleared")
     assert "automatic" in text and "french" not in text, text
+    link.unsupported = True
     menu("Right Select", "Subtitles")
+    text = rendered_text(rig.shot("auto-preview"), threshold="40%")
+    assert "720p" in text and "unsupported format" in text, text
     save("Subtitles", "Down Down Down Select")
+    link.unsupported = False
     # Auto must be able to pick another encode if the one we previewed goes away.
-    link.only_large = True
+    link.only_resolution = small["resolution"]
     request, log = play("Film")
-    link.only_large = False
-    assert str(request["file_id"]) != str(small["file_id"])
+    link.only_resolution = None
+    assert str(request["file_id"]) == str(small["file_id"])
     assert request.get("allow_alternate_versions") is not False and request["audio_track_index"] == 0
     assert request["subtitle_track_index"] == 1 and "selected-tracks:audio=0:subtitle=1" in log
-    print("PASS clearing movie audio restores the library default and choosing Italian keeps Auto video and the combined index")
+    print("PASS clearing audio restores the library default, skips an unsupported subtitle and keeps Italian on a different Auto file")
+
+    menu("Right " * 9 + "Left Left Left Select", "Version")
+    actions("Down " * (1 + files.index(small)) + "Select")
+    menu("Right Select", "Audio")
+    save("Audio", "Down Down Select")
+    mark = len(read_log())
+    drive.tap("Y", .4)
+    actions("Down Select")
+    wait_log("versions-loaded:count=2", after=mark)
+    drive.tap("Y", .4)
+    actions("Down " * 5 + "Up Select")
+    wait_log("track-preferences:movie:menu", after=mark)
+    save("Audio", "Select Down Select")
+    mark = len(read_log())
+    actions("Back")
+    wait_log("versions-loaded:", after=mark)
+    actions("Back Back Back")
+    request, log = play("Film")
+    assert str(request["file_id"]) == str(small["file_id"]) and request["allow_alternate_versions"] is False
+    assert request["audio_track_index"] == 0 and "selected-tracks:audio=0:subtitle=1" in log
+    print("PASS a later preference in More supersedes the direct audio choice and preserves the pinned file")
 
     actions("Back")
     drive.tap("RB", .6)

@@ -71,6 +71,7 @@ import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.playback.playTarget
+import org.siloserver.silo.linux.playback.resumeEdition
 import org.siloserver.silo.linux.playback.resumeSeconds
 import org.siloserver.silo.playback.theme.ThemeMusicCoordinator
 import org.siloserver.silo.linux.ui.BackdropCard
@@ -100,15 +101,19 @@ import org.siloserver.silo.model.catalog.titleRatings
 import org.siloserver.silo.model.catalog.LeafItemUserData
 import org.siloserver.silo.model.catalog.Season
 import org.siloserver.silo.model.catalog.TrailerRailEntry
+import org.siloserver.silo.model.catalog.hasEditionChoices
 import org.siloserver.silo.model.catalog.initialSeasonDisplayPlan
 import org.siloserver.silo.model.catalog.isAudiobookItemType
 import org.siloserver.silo.model.catalog.personInitials
 import org.siloserver.silo.model.catalog.pendingEpisodeTranslationLanguage
+import org.siloserver.silo.model.catalog.playbackEditions
 import org.siloserver.silo.model.catalog.withTranslatedDescription
 import org.siloserver.silo.overlays.OverlayDataExtractor
 import org.siloserver.silo.model.settings.EpisodeSpoilerPrefs
 import org.siloserver.silo.model.settings.EpisodeSpoilers
 import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.playback.firstPartVersions
+import org.siloserver.silo.playback.lastPlayedEdition
 import org.siloserver.silo.repository.port.MembershipPort
 import org.siloserver.silo.viewmodel.WatchPartyItem
 
@@ -331,7 +336,14 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     var picker by remember(playbackId, reload) { mutableStateOf<TitlePicker?>(null) }
     var selection by remember(playbackId, reload) { mutableStateOf<TitleSelection?>(null) }
     val playData = if (isSeries) target?.userData else item?.userData
-    val resume = selection?.takeIf { it.pinned }?.option?.resume ?: playData.resumeSeconds()
+    val editions = remember(item) {
+        if (item?.type == "movie") playbackEditions(item.versions, item.playbackVariants) else emptyList()
+    }
+    val lastEdition = lastPlayedEdition(editions, playData?.lastFileId, playData?.lastEditionKey)
+    val edition = selection?.option?.edition ?: lastEdition ?: editions.firstOrNull()
+    val multipleCuts = editions.hasEditionChoices()
+    val resume = selection?.option?.resume
+        ?: if (edition == null || edition == editions.resumeEdition(playData)) playData.resumeSeconds() else 0.0
     val bookProgress = remember(item) { item?.takeIf { isAudiobookItemType(it.type) }?.let(::BookProgress) }
     val isBook = bookProgress != null
     var chaptersOpen by remember { mutableStateOf(false) }
@@ -437,21 +449,23 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             startPosition = start,
             titleHint = item.title,
             versionTracks = choice?.tracks,
+            editionId = edition?.id?.takeIf { id == playbackId },
         )
     }
 
     val retry = seasonsError != null || episodesError != null
     val episodeLabel = target?.let { " ${it.label(item?.episodeLabels)}" }.orEmpty()
     if (playbackId != null && !retry) picker?.let { menu ->
-        DetailPlaybackPicker(appState, playbackId, libraryId, episodeLabel.trim(), useMpv, menu, selection, { picker = null }) {
+        DetailPlaybackPicker(appState, playbackId, libraryId, episodeLabel.trim(), useMpv, menu,
+            edition?.id, selection, { picker = null }) {
             selection = it
             picker = null
         }
         return
     }
     fun preferencesChanged() {
-        // A newer save in More supersedes the title row's track picks but not its file.
-        selection = selection?.takeIf { it.pinned }?.let { TitleSelection(it.option, true) }
+        // A newer save in More supersedes the title row's track picks. Keep its edition and file.
+        selection = selection?.let { TitleSelection(it.option, it.pinned) }
     }
     val playLabel = when {
         retry -> "Try again"
@@ -508,9 +522,11 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         }
         if (partyItem != null) add(DetailAction("Watch Party") { appState.navigate(AppRoute.Party(partyItem)) })
         if (playbackId != null && !retry) {
+            val versionCount = target?.files?.size ?: edition?.firstPartVersions?.size ?: item?.versions.orEmpty().size
             for (menu in TitlePicker.entries) {
-                if (menu == TitlePicker.Version && (target?.files?.size ?: item?.versions.orEmpty().size) < 2) continue
-                val value = selection?.label(menu) ?: "Automatic"
+                if (menu == TitlePicker.Edition && !multipleCuts) continue
+                if (menu == TitlePicker.Version && versionCount < 2) continue
+                val value = selection?.label(menu) ?: edition?.label?.takeIf { menu == TitlePicker.Edition } ?: "Automatic"
                 add(DetailAction("", menu.icon, filled = false, tooltip = "${menu.name} · $value") { picker = menu })
             }
         }
@@ -782,7 +798,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 onRead = { information = true },
                 actionIndex = focusedIndex(),
                 actions = if (item == null) emptyList() else actions,
-                versionLabel = selection?.takeIf { it.pinned }?.option?.label,
+                versionLabel = selection?.takeIf { it.pinned }?.option?.label ?: edition?.label?.takeIf { multipleCuts },
                 cast = cast,
                 castIndex = castIndex,
                 onSelectCast = ::selectCast,

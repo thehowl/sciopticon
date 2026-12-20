@@ -15,6 +15,7 @@ import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.FileVersion
 import org.siloserver.silo.model.catalog.LeafItemUserData
+import org.siloserver.silo.model.catalog.PlaybackEdition
 import org.siloserver.silo.model.catalog.PlaybackVariant
 import org.siloserver.silo.model.catalog.WatchDetail
 import org.siloserver.silo.model.catalog.initialSeasonForDisplay
@@ -84,11 +85,13 @@ import org.siloserver.silo.playback.AutoVideoQuality
 import org.siloserver.silo.playback.EpisodeAudioIntent
 import org.siloserver.silo.playback.EpisodeSubtitleIntent
 import org.siloserver.silo.playback.EpisodeSubtitleMode
+import org.siloserver.silo.playback.autoVersion
 import org.siloserver.silo.playback.canToneMapToSdr
 import org.siloserver.silo.playback.captureEpisodeSourceIntent
 import org.siloserver.silo.playback.captureEpisodeSubtitleIntent
 import org.siloserver.silo.playback.episodeAudioIntent
 import org.siloserver.silo.playback.firstPlaybackPart
+import org.siloserver.silo.playback.lastPlayedEdition
 import org.siloserver.silo.playback.nextEpisodeAfter
 import org.siloserver.silo.playback.nextPlaybackPartFileId
 import org.siloserver.silo.playback.resolveEpisodeSourceIntent
@@ -247,13 +250,9 @@ private fun SiloAppState.autoVideo(quality: String, cap: Int?, estimate: Int?, t
     return AutoVideoQuality(viewport.width, viewport.height, desktopCodecs, cap, estimate, toneMapHdr)
 }
 
-// Show the first part offered by the version picker, even when Resume crosses discs.
-internal suspend fun SiloAppState.previewVersion(detail: WatchDetail, owner: AuthScopeSnapshot, useMpv: Boolean): Int {
+internal suspend fun SiloAppState.previewQuality(owner: AuthScopeSnapshot, useMpv: Boolean): AutoVideoQuality? {
     val estimate = connectionTests.currentEstimate(owner)
-    val quality = viewing.resolution
-    val auto = autoVideo(quality, viewing.bitrate, estimate, useMpv && mpvCanToneMap)
-    val file = selectPlaybackVersion(detail.versions, detail.userData?.lastFileId, quality, detail.playbackVariants, auto)
-    return firstPlaybackPart(detail.versions, file).fileId
+    return autoVideo(viewing.resolution, viewing.bitrate, estimate, useMpv && mpvCanToneMap)
 }
 
 private fun desktopPlaybackContext(
@@ -353,6 +352,15 @@ fun LeafItemUserData?.resumeSeconds(): Double {
     if (isInProgress == false || (played && isInProgress != true)) return 0.0
     val duration = durationSeconds ?: 0.0
     return if (position >= 1.0 && (duration <= 0 || position < duration - 0.5)) position else 0.0
+}
+
+// Older bookmarks have no file or cut. Never transfer a missing or
+// contradictory file's position to a different cut.
+internal fun List<PlaybackEdition>.resumeEdition(progress: LeafItemUserData?): PlaybackEdition? {
+    val file = progress?.lastFileId
+    val key = progress?.lastEditionKey
+    if (file == null && key == null) return firstOrNull()
+    return lastPlayedEdition(this, file, key)?.takeIf { file == null || file in it.fileIds }
 }
 
 fun List<EpisodeListItem>.playTarget(): EpisodeListItem? =
@@ -464,7 +472,13 @@ suspend fun startDesktopPlayback(
         return DesktopPlaybackResult.Failed("No playable file is available for this title.")
     }
     val preferred = route.fileId ?: watchDetail.userData?.lastFileId
-    val position = route.startPosition ?: watchDetail.userData.resumeSeconds()
+    // Home, the library and box sets can start a movie without visiting its title page.
+    val shortcut = watchDetail.type == "movie" && route.editionId == null && route.fileId == null && launch == null
+    val editions = if (shortcut || route.editionId != null) {
+        playbackEditions(watchDetail.versions, watchDetail.playbackVariants)
+    } else emptyList()
+    val bookmark = if (shortcut) editions.resumeEdition(watchDetail.userData) else null
+    val position = if (shortcut && bookmark == null) 0.0 else route.startPosition ?: watchDetail.userData.resumeSeconds()
     val audioOnly = isAudiobookItemType(watchDetail.type) || tvMediaModeForLibraryType(watchDetail.type) == MediaMode.Audio ||
         watchDetail.type in setOf("track", "song")
     val audio = if (audioOnly) {
@@ -493,12 +507,21 @@ suspend fun startDesktopPlayback(
     val toneMapHdr = native && mpvCanToneMap
     val auto = appState.autoVideo(quality, cap, estimate, toneMapHdr)
     val selected = audio?.track?.fileId ?: route.fileId
-    val versions = watchDetail.versions
-    val choice = if (selected == null) {
-        val file = selectPlaybackVersion(versions, preferredSource ?: preferred, quality, watchDetail.playbackVariants, auto)
-        if (position == 0.0) firstPlaybackPart(versions, file) else file
-    } else versions.firstOrNull { it.fileId == selected }
-        ?: return DesktopPlaybackResult.Failed("This version is no longer available. Choose another version.")
+    // An edition constrains Auto without pinning a specific encode. The empty ID is the unnamed cut.
+    val edition = route.editionId?.let { id ->
+        editions.firstOrNull { it.id == id }
+            ?: return DesktopPlaybackResult.Failed("This edition is no longer available. Choose another edition.")
+    } ?: bookmark?.takeIf { preferred == null && watchDetail.userData?.lastEditionKey != null }
+    val versions = if (edition == null) watchDetail.versions else watchDetail.versions.filter { it.fileId in edition.fileIds }
+    val choice = when {
+        selected != null -> versions.firstOrNull { it.fileId == selected }
+            ?: return DesktopPlaybackResult.Failed("This version is no longer available. Choose another version.")
+        edition != null -> edition.autoVersion(quality, auto, versions.firstOrNull { position > 0 && it.fileId == preferred })
+        else -> {
+            val file = selectPlaybackVersion(versions, preferredSource ?: preferred, quality, watchDetail.playbackVariants, auto)
+            if (position == 0.0) firstPlaybackPart(versions, file) else file
+        }
+    }
     if (route.party != null && (choice.fileId != route.party.fileId || audio != null)) {
         return DesktopPlaybackResult.Failed("The party's video file is unavailable.")
     }
@@ -631,7 +654,7 @@ suspend fun startDesktopPlayback(
                 "$label  ·  $title"
             },
             preferredSubtitleLanguage = subtitleContext.preferredLanguage,
-            versions = watchDetail.versions,
+            versions = versions,
             variants = watchDetail.playbackVariants,
             markersByFile = mapOf(version.fileId to markers),
             plan = plan,
@@ -745,7 +768,8 @@ private suspend fun DesktopPlaybackSession.resolvePlan(
     validation: PlaybackV3Validation,
     position: Double,
 ): DesktopPlaybackResult {
-    if (request.allowAlternateVersions == false && sourceFileId != request.fileId) {
+    if (sourceFileId != request.fileId && (request.allowAlternateVersions == false ||
+            selections != null && versionChoices.none { it.fileId == request.fileId })) {
         return DesktopPlaybackResult.Failed("The server couldn't play the selected version.")
     }
     if (validation is PlaybackV3Validation.ReplanRequired) {

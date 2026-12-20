@@ -10,14 +10,17 @@ import androidx.compose.runtime.setValue
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.playback.VersionTracks
-import org.siloserver.silo.linux.playback.previewVersion
+import org.siloserver.silo.linux.playback.previewQuality
+import org.siloserver.silo.linux.playback.resumeSeconds
 import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.playback.autoVersion
+import org.siloserver.silo.playback.lastPlayedEdition
 
 internal enum class TitlePicker(val icon: MediaGlyph) {
-    Version(MediaGlyph.Stack), Audio(MediaGlyph.Volume), Subtitles(MediaGlyph.Captions),
+    Edition(MediaGlyph.Film), Version(MediaGlyph.Stack), Audio(MediaGlyph.Volume), Subtitles(MediaGlyph.Captions),
 }
 
 internal class TitleSelection(
@@ -28,6 +31,7 @@ internal class TitleSelection(
     // The watch response predates the save. After clearing a preference the old
     // automatic language is no longer reliable until we open the picker again.
     fun label(picker: TitlePicker) = when (picker) {
+        TitlePicker.Edition -> option.edition.label
         TitlePicker.Version -> option.label.takeIf { pinned }
         TitlePicker.Audio -> option.audio.firstOrNull { it.id == tracks.audioIndex }?.label
         TitlePicker.Subtitles -> option.subtitles.firstOrNull { it.id == tracks.subtitleIndex }?.label
@@ -38,11 +42,11 @@ internal class TitleSelection(
 @Composable
 internal fun DetailPlaybackPicker(
     app: SiloAppState, id: String, libraryId: Int?, episodeLabel: String, useMpv: Boolean,
-    picker: TitlePicker, previous: TitleSelection?, back: () -> Unit, select: (TitleSelection) -> Unit,
+    picker: TitlePicker, editionId: String?, previous: TitleSelection?, back: () -> Unit, select: (TitleSelection) -> Unit,
 ) {
     val title = picker.name + if (episodeLabel.isEmpty()) "" else "\n$episodeLabel"
     var versions by remember { mutableStateOf(emptyList<VersionOption>()) }
-    var automatic by remember { mutableStateOf<VersionOption?>(null) }
+    var automatic by remember { mutableStateOf(emptyList<VersionOption>()) }
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(attempt) {
@@ -64,15 +68,42 @@ internal fun DetailPlaybackPicker(
             error = "Couldn't identify the playback target."
             return@LaunchedEffect
         }
-        val autoId = app.previewVersion(detail, first.owner, useMpv)
-        automatic = options.firstOrNull { it.file.fileId == autoId } ?: first
-        versions = options
-        app.trace("title-picker:$picker:versions=${options.size}")
+        val available = options.filter { picker == TitlePicker.Edition || editionId == null || it.edition.id == editionId }
+        if (available.isEmpty()) {
+            error = "This edition is no longer available. Choose another edition."
+            return@LaunchedEffect
+        }
+        if (picker in listOf(TitlePicker.Audio, TitlePicker.Subtitles) && previous?.fileId != null &&
+            available.none { it.file.fileId == previous.fileId }) {
+            error = "This version is no longer available. Choose another version."
+            return@LaunchedEffect
+        }
+        val progress = detail.userData
+        val last = detail.versions.firstOrNull { progress.resumeSeconds() > 0 && it.fileId == progress?.lastFileId }
+        val quality = app.previewQuality(first.owner, useMpv)
+        automatic = available.groupBy { it.edition }.map { (edition, files) ->
+            val auto = edition.autoVersion(app.viewing.resolution, quality, last)
+            files.firstOrNull { it.file.fileId == auto.fileId } ?: files.first()
+        }
+        versions = available
+        app.trace("title-picker:$picker:versions=${available.size}")
     }
-    val auto = automatic
-    if (auto == null) {
+    if (automatic.isEmpty()) {
         val retry = if (error == null) emptyList() else listOf(TvOption("Try again") { attempt++ })
         TvOptionList(title, retry, back, if (error == null) "Loading…\n{Back} Cancel" else "{Select} Retry     {Back} Cancel", error)
+        return
+    }
+    val progress = automatic.first().detail.userData
+    val active = editionId ?: lastPlayedEdition(automatic.map { it.edition }, progress?.lastFileId, progress?.lastEditionKey)?.id
+    val auto = automatic.firstOrNull { it.edition.id == active } ?: automatic.first()
+    if (picker == TitlePicker.Edition) {
+        val focus = remember { mutableIntStateOf(automatic.indexOf(auto)) }
+        val rows = automatic.map { option ->
+            TvOption(option.edition.label) { select(TitleSelection(option, false)) }
+        }
+        val current = automatic[focus.intValue]
+        TvOptionList(title, rows, back, "Automatic    ·    ${current.label}\n${current.description}\n\n" +
+            "${current.start} with this edition.\n{Select} Choose     {Back} Cancel", focus = focus)
         return
     }
     val pinned = versions.firstOrNull { it.file.fileId == previous?.fileId }

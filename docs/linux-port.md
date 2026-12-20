@@ -405,7 +405,10 @@ Added desktop platform actuals/sources:
     collections can be created, renamed or deleted in For You. Renames
     and deletes use the server's edit token.
   - The action row on a movie or series page lets you choose a version
-    before starting playback. **Audio** and **Subtitles** show the
+    before starting playback. For movies with several cuts, **Edition**
+    switches cuts and resets **Version** to **Automatic**. Auto chooses
+    a file within that cut for your display and connection. A different
+    cut starts at the beginning. **Audio** and **Subtitles** show the
     current file and save choices for the movie or series on this profile.
     **Automatic** clears the saved track preference. A failed save keeps
     the picker open for retry. For one play, use **More → Play a version**
