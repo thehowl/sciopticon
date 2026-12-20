@@ -149,7 +149,7 @@ def exercise(root, base, password, headers):
     mark = len(read_log())
     actions("Up Down Select")
     wait_log("playback-menu:Subtitles:items=7", after=mark)
-    actions("Down " * 6 + "Select")
+    actions("Down " * 5 + "Select")
     wait_screen(.45)
     rig.shot("player-appearance")
     change("Down " * 11 + "Select")

@@ -500,7 +500,7 @@ def subtitles():
     actions("Up Down Select")
     wait_log("playback-menu:Subtitles:items=7", after=changed)
     assert "subtitle-mount-failed" not in read_log()[mark:]
-    actions("Down Down Select")
+    actions("Down Select")
     wait_log("subtitle-delay:ms=-100", after=mark)
     actions("Down Select")
     wait_log("subtitle-delay:ms=0", after=mark)

@@ -77,11 +77,19 @@ def exercise(root, link):
     assert len(link.starts) == 1 and "player-stop:" not in read_log()[mark:]
     print("PASS selecting the playing file leaves its session alone")
 
-    # Italian is the first track in the larger file, the second in the smaller one.
-    actions("Up Select Down Select")
+    # Both menus should open on English (second), one row below Italian.
+    assert "selected-tracks:audio=1:subtitle=1" in read_log()[mark:]
     changed = len(read_log())
-    actions("Up Down Select Down Select")
+    actions("Up Select Up Select")
+    audio = wait_log("player-audio:id=", after=changed)[changed:]
+    assert "player-audio:id=-1" not in audio
+    changed = len(read_log())
+    actions("Up")
+    drive.tap("LB", .35)  # Switch tabs instead of opening the row in Playback.
+    wait_log("playback-menu:Subtitles:", after=changed)
+    actions("Up Select")
     wait_log("selected-tracks:audio=0:subtitle=0", after=changed)
+    print("PASS Audio and Subtitles open on the active tracks; moving up once selects Italian")
     wait_screen(.65)
     changed = versions()
     actions(to_second + " Select")
@@ -96,7 +104,7 @@ def exercise(root, link):
     print(f"PASS paused switch at {at} ms pins the other file, keeps the cap and maps Italian tracks 0 → 1")
 
     changed = len(read_log())
-    actions("Up Down Select Select")
+    actions("Up Down Select Up Up Select")
     wait_log("selected-tracks:audio=1:subtitle=null", after=changed)
     wait_screen(.65)
     drive.tap("X", .5)

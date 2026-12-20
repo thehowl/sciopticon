@@ -310,6 +310,7 @@ def exercise(root, base, password, headers, movie, series):
     print("PASS decoder confirms the alternate Matroska audio track on Direct Play")
     actions("Up Select")
     wait_log("playback-menu:Audio:", after=mark)
+    actions("Up Up")  # Read both track labels without the inverted selection highlight.
     labels = " ".join(rig.rendered_text(rig.shot("audio-labels"), threshold="50%").split())
     assert labels.count("italian") == labels.count("english") == 1, labels
     assert "isaac commentary" in labels and "aac" in labels and "mono" in labels, labels

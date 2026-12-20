@@ -189,12 +189,18 @@ internal fun PlaybackOptions(
         sortedSetOf(0.25, 0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, remote?.speed ?: 1.0).toList()
     }
     val timers = sleepMinutes(app.viewing.timerMinutes)
+    // Off precedes the tracks. A missing or disabled selection lands there too.
+    fun initialRow(name: String) = when (name) {
+        "Audio" -> media.audio.indexOfFirst { it.id == audioId } + 1
+        "Subtitles" -> media.subtitles.indexOfFirst { it.id == subtitleId } + 1
+        else -> 0
+    }
     fun switchPanel(next: PlaybackPanel) {
         root = next
         page = next.name
-        index = 0
+        index = initialRow(page)
     }
-    fun open(name: String, initial: Int = 0) {
+    fun open(name: String, initial: Int = initialRow(name)) {
         parentIndex = index
         index = initial.coerceAtLeast(0)
         page = name

@@ -489,7 +489,8 @@ Added desktop platform actuals/sources:
     The finish time uses the selected playback speed and the local clock.
     It follows a seek preview and keeps updating during a pause.
     With video options open, the same shoulder controls switch between
-    Audio, Subtitles and Playback above the timeline. **Media info** shows
+    Audio, Subtitles and Playback above the timeline. The audio and
+    subtitle menus open on the current track or **Off**. **Media info** shows
     decoder statistics, subtitle delivery and the source Silo actually
     selected. Catalog sizes and audio tracks appear only when that file
     matches the playback plan. When mpv maps HDR to SDR, **Player output**

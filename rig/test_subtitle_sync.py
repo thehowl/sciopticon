@@ -93,7 +93,7 @@ def exercise(root, link):
         before = len(read_log())
         actions("Up Down Select")
         if not off:
-            actions("Down Down Down")
+            actions("Down Down")
             if not link.writes:
                 actions("Select")
                 wait_log("subtitle-delay:ms=100", after=before)
@@ -171,7 +171,7 @@ def exercise(root, link):
     link.reject_cues = False
     request()
     changed = len(read_log())
-    actions("Up Down Select Select")
+    actions("Up Down Select Up Select")
     wait_log("selected-tracks:audio=0:subtitle=null", after=changed)
     wait_log("video-state:PAUSED", after=changed)
     off = len(read_log())
@@ -229,7 +229,7 @@ def exercise(root, link):
     reset = len(read_log())
     retime(link.origin, path, link.headers, 60000)
     wait_log("subtitle-reload:revision=2:ok=true", 8, after=reset)
-    actions("Up Down Select Down Down Down Down Down Select")
+    actions("Up Down Select Down Down Down Down Select")
     wait_log("subtitle-tools:search=false:translate=false:transcribe=false:sync=true", after=reset)
     actions("Select")
     wait_log("subtitle-sync:tracks=1", after=reset)

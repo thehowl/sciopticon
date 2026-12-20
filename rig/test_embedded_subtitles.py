@@ -64,15 +64,20 @@ def exercise(base):
     actions("Back")
     dismissed = len(read_log())
 
+    active = 0
+
     def choose(row, decoder):
+        nonlocal active
         mark = len(read_log())
         actions("Up Down Select")
         wait_log("playback-menu:Subtitles:", after=mark)
-        actions("Down " * row + "Select")
+        direction = "Down " if row > active else "Up "
+        actions(direction * abs(row - active) + "Select")
         index = row - 1 if row else "null"
         switched = f"player-subtitle-switched:index={index}:decoder={decoder}:position_ms="
         log = wait_log(switched, after=mark)[mark:]
         assert "player-replan:" in log
+        active = row
         return int(re.search(switched + r"(\d+)", log).group(1))
 
     choose(1, 1)
