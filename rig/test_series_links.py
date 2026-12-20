@@ -43,6 +43,8 @@ class SeriesLinks(SlowLink):
                 link.watched.append((path.split("/")[-1], query.get("library_id")))
             if "/catalog/series/" in path or path.endswith("/episodes"):
                 assert query.get("library_id") == [link.library], self.path
+                if path.endswith("/seasons/2/episodes") and link.next_gate:
+                    assert link.next_gate.wait(15)
                 if path.endswith(f"/items/{link.season}/episodes"):
                     link.season_reads += 1
                     if link.deny_episodes:
@@ -84,7 +86,7 @@ def exercise(root, link):
                   dict(content_id=second, type="episode", title="Episode 1", series_title="Series",
                        series_id=link.series, season_number=2, episode_number=1)]
     link.parents, link.watched = [], []
-    link.refuse, link.gate = False, None
+    link.refuse, link.gate, link.next_gate = False, None, None
     link.season_reads, link.deny_episodes = 0, False
 
     def home():
@@ -215,8 +217,61 @@ def exercise(root, link):
         link.gate.set()
     wait_screen(.55)
     assert "seasons-loaded:" not in read_log()[mark:] and "replace:Detail" not in read_log()[mark:]
-    assert all(ok for ok, _, _ in rig.TESTS)
     print("PASS leaving during the series lookup prevents a late redirect")
+
+    link.gate = None
+    for row in catalog(seasons + "/1/episodes")["items"]:
+        file, = catalog("items/" + row["content_id"])["versions"]
+        api(link.origin, f"markers/files/{file['file_id']}",
+            dict(credits=dict(start_seconds=28, end_seconds=44)), headers, method="PUT")
+    mark = len(read_log())
+    actions("Select")
+    wait_log("episode-focus:season=1:episode=2:", after=mark)
+    actions("Left")
+    session, _ = rig.select_player("Series", "S01E01")
+    wait_log("next-ready:season=1:episode=2", after=mark)
+    for _ in range(3):
+        drive.tap("RB", .38)
+    wait_log("skip-prompt:credits:Asking", 5, after=mark)
+    actions("Back")  # Dismiss the prompt without seeking.
+    mark = rig.back_to_detail(session)
+    wait_log("episode-focus:season=1:episode=1:", after=mark)
+    print("PASS seeking across credits keeps focus on the current episode")
+
+    actions("Right")
+    mark = len(read_log())
+    link.next_gate = threading.Event()
+    session, at = rig.select_player("Series", "S01E02")
+    assert at < 3000, at
+    for _ in range(2):
+        drive.tap("RB", .38)
+    wait_log("skip-prompt:credits:Asking", 11, after=mark)
+    assert "next-ready:" not in read_log()[mark:]
+    link.next_gate.set()
+    wait_log("next-ready:season=2:episode=1", after=mark)
+    actions("Back")
+    mark = rig.back_to_detail(session)
+    wait_log("episode-focus:season=2:episode=1:", 6, after=mark)
+    rig.shot("return-after-credits")
+    assert "player-started:" not in read_log()[mark:]
+    print("PASS playing into closing credits selects the next season even when its episode arrives late")
+
+    actions("Left")
+    wait_log("episode-focus:season=1:episode=2:", after=mark)
+    session, _ = rig.select_player("Series", "S01E02")
+    wait_log("next-ready:season=2:episode=1", after=mark)
+    drive.tap("right", .5, hold=7.6)
+    wait_log(f"player-ended:session={session}", 12, after=mark)
+    rig.check_stopped(session)
+    mark = len(read_log())
+    actions("Right Select")
+    replay, at = rig.wait_player(mark, "Series", "S01E02")
+    assert replay != session and at == 0
+    wait_log("next-ready:season=2:episode=1", after=mark)
+    mark = rig.back_to_detail(replay)
+    wait_log("episode-focus:season=1:episode=2:", 6, after=mark)
+    assert all(ok for ok, _, _ in rig.TESTS)
+    print("PASS leaving a replay early selects the replayed episode again")
 
 
 if __name__ == "__main__":

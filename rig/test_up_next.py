@@ -164,9 +164,10 @@ def exercise(root, link):
     wait_log("episodes-loaded:season=1:count=2")
     drive.tap("Y", .45)
     mark = len(read_log())
-    actions("Down Down Select")
+    actions("Down Down Down Select")
     wait_log("shuffle-ready:next=true", after=mark)
     wait_log("video-state:PLAYING", after=mark)
+    episode = wait_log("player-started:", after=mark)[mark:].split("episode=S01E")[1].split(":")[0]
     check_preview(mark, "shuffle", False, True)
     mark = len(read_log())
     finish(mark)
@@ -178,7 +179,8 @@ def exercise(root, link):
     assert "shuffle-advanced" not in read_log()[mark:]
     actions("Left Select")
     wait_log("back:Detail", after=mark)
-    print("PASS autoplay persists, navigation cancels the shuffle countdown and Stop shuffling still works")
+    wait_log(f"episode-focus:season=1:episode={int(episode)}:", after=mark)
+    print("PASS autoplay persists, navigation cancels the countdown and stopping shuffle restores the played episode")
 
 
 if __name__ == "__main__":

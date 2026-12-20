@@ -358,11 +358,13 @@ The viewing suite covers a profile switch, saved and temporary library
 filters, clearing a device override, saved rewind time, cycling intro
 preferences after an undo, early Up Next and resetting playback without
 clearing profile spoiler settings.
+The series links suite checks where focus lands after seeking over credits,
+playing into them while the next season loads and leaving a replay early.
 The Up Next suite checks both the artwork requests and the displayed
 pixels. It reads the episode title, runtime and translated description
 from screenshots, retries a refused autoplay change and checks focus after
-visiting On deck. It also checks spoiler settings during shuffle and
-verifies that changing autoplay leaves a cancelled countdown stopped.
+visiting On deck. It also checks spoiler settings and return focus during
+shuffle and verifies that changing autoplay leaves a cancelled countdown stopped.
 The subtitle style suite checks that previewing a custom opacity preserves
 it, that confirmed profile edits reach a second display and that device
 overrides leave that display alone. It samples rendered text after a restart.

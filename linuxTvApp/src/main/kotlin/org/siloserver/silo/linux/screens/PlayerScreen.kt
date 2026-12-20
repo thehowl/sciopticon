@@ -90,6 +90,7 @@ import org.siloserver.silo.linux.playback.DesktopBuffering
 import org.siloserver.silo.linux.playback.DesktopPlaybackResult
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
 import org.siloserver.silo.linux.playback.DesktopVideoEngine
+import org.siloserver.silo.linux.playback.EpisodeLocation
 import org.siloserver.silo.linux.playback.MpvVideoEngine
 import org.siloserver.silo.linux.playback.PartyPlayer
 import org.siloserver.silo.watchtogether.RoomPlaybackNotice
@@ -198,6 +199,7 @@ internal fun PlayerScreen(
     var replacement by remember { mutableStateOf(route.phoneLaunch?.prepared) }
     var paused by remember { mutableStateOf(false) }
     val starts = remember { mutableIntStateOf(route.automaticStarts) }
+    val finishedEpisode = remember { mutableStateOf(false) }
     val canRenew = remember(request) { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
     val buffering = remember { DesktopBuffering(appState, scope) }
@@ -212,7 +214,7 @@ internal fun PlayerScreen(
     key(attempt) {
         PlayerAttempt(
             appState, request, replacement, paused, playerWindow.takeIf { useNative }, listening, starts, canRenew, frame, remote,
-            buffering, sizing, subtitleDelay, sync,
+            buffering, sizing, subtitleDelay, sync, finishedEpisode,
             fallback = { session ->
                 useNative = false
                 replacement = session
@@ -225,6 +227,7 @@ internal fun PlayerScreen(
                 attempt++
             },
             restart = { next, hold ->
+                finishedEpisode.value = false
                 starts.intValue = next.automaticStarts
                 request = next
                 replacement = null
@@ -244,6 +247,7 @@ private data class Upcoming(
     val image: ArtworkRef?,
     val unwatched: Boolean,
     val episodeStill: Boolean?,
+    val episode: EpisodeLocation? = null,
 )
 
 private fun ShufflePlayback.upcoming(contentId: String) = nextPickAfter(contentId)?.let {
@@ -273,6 +277,7 @@ private fun PlayerAttempt(
     sizing: MutableState<VideoSizing>,
     subtitleDelay: MutableState<Long?>,
     sync: PlayerSubtitleSync,
+    finishedEpisode: MutableState<Boolean>,
     fallback: (DesktopPlaybackSession) -> Unit,
     remount: (DesktopPlaybackSession, Boolean, AppRoute.Player) -> Unit,
     restart: (AppRoute.Player, Boolean) -> Unit,
@@ -423,6 +428,16 @@ private fun PlayerAttempt(
     }
 
     val playerRoute = remember { appState.route }
+    // The series selection survives decoder changes. Only sequential Up Next
+    // supplies a successor; a shuffle pick never changes where we return.
+    fun rememberEpisode(finished: Boolean = false) {
+        val current = activeSession ?: return
+        val episode = current.episode ?: return
+        if (party != null || appState.route !== playerRoute) return
+        if (finished && current.nextPartId == null) finishedEpisode.value = true
+        appState.rememberPlayingEpisode(episode, next?.episode?.takeIf { finishedEpisode.value })
+    }
+
     fun leavePlayback(message: String?) {
         // A sample may finish after Back, a remount or an automatic episode change.
         if (stopped || appState.route !== playerRoute) return
@@ -906,6 +921,7 @@ private fun PlayerAttempt(
                     return@LaunchedEffect
                 }
                 remote?.available = false
+                rememberEpisode(finished = true)
                 appState.trace("player-ended:session=${session.sessionId}:position_ms=$positionMs")
                 if (party == null && session.episode != null && !automaticNextUp()) appState.back()
                 return@LaunchedEffect
@@ -998,7 +1014,7 @@ private fun PlayerAttempt(
                     appState.trace("player-plan:quality=${session.request.qualityPreference}:audio=${video.audioTracks().size}" +
                         ":subtitles=${subtitle.inventory.size}:qualities=${session.plan.availableQualities.size}" +
                         ":cap_kbps=${session.request.bandwidthCapKbps}")
-                    if (party == null) session.episode?.let { appState.rememberPlayingEpisode(it) }
+                    rememberEpisode()
                     appState.trace("player-started:session=${session.sessionId}:title=${session.title}" +
                         ":start_ms=$positionMs:episode=${session.episode?.code}:hls=${session.hls}:delivery=${session.delivery.name}")
                 }
@@ -1023,8 +1039,14 @@ private fun PlayerAttempt(
                         from..minOf(end, from + (seconds * 1000).toLong())
                     }
                 } else null
-                if (next != null && automaticNextUp() && isPlaying && !options && gesture == null && !showNext &&
-                    positionMs - before in 1L..1_500L && NextUpPrompt.crossesPromptPoint(
+                val advanced = isPlaying && !loading && gesture == null && positionMs - before in 1L..1_500L
+                val credits = activeSession?.finalEpisodeCreditsMs
+                if (advanced && credits != null && before < credits && positionMs >= credits &&
+                    shuffle == null && !finishedEpisode.value) {
+                    rememberEpisode(finished = true)
+                }
+                if (next != null && automaticNextUp() && advanced && !options && !showNext &&
+                    NextUpPrompt.crossesPromptPoint(
                         before / 1000.0, positionMs / 1000.0, durationMs / 1000.0, viewing.nextPrompt,
                     )
                 ) {
@@ -1059,8 +1081,10 @@ private fun PlayerAttempt(
                 val code = it.label(current.episodeLabels)
                 Upcoming(it.contentId, "$code   ${it.title.orEmpty()}", it.title ?: code, it.runtime,
                     it.description(), it.stillUrl.artworkRef(it.stillThumbhash),
-                    EpisodeSpoilers.isUnwatched(it.userData), it.stillIsEpisodeStill)
+                    EpisodeSpoilers.isUnwatched(it.userData), it.stillIsEpisodeStill,
+                    EpisodeLocation(current.episode.seriesId, it.seasonNumber, it.episodeNumber, it.contentId))
             }
+            if (finishedEpisode.value && !loading) rememberEpisode()
         }
     }
 

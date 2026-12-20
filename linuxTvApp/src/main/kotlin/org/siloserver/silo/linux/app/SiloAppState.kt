@@ -1005,11 +1005,14 @@ class SiloAppState(
             versionTracks = versionTracks, editionId = editionId))
     }
 
-    fun rememberPlayingEpisode(episode: EpisodeLocation) {
+    fun rememberPlayingEpisode(episode: EpisodeLocation, successor: EpisodeLocation?) {
         val detail = backStack.lastOrNull() as? AppRoute.Detail ?: return
-        if (detail.contentId == episode.seriesId || detail.typeHint.equals("season", ignoreCase = true)) {
-            backStack[backStack.lastIndex] = detail.copy(returnSeason = episode.season, returnEpisodeId = episode.contentId)
+        val target = when {
+            detail.contentId == episode.seriesId -> successor ?: episode
+            detail.typeHint.equals("season", ignoreCase = true) -> successor?.takeIf { it.season == episode.season } ?: episode
+            else -> return
         }
+        backStack[backStack.lastIndex] = detail.copy(returnSeason = target.season, returnEpisodeId = target.contentId)
     }
 
     var playbackNotice by mutableStateOf<String?>(null)

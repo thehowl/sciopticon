@@ -146,6 +146,7 @@ data class DesktopPlaybackSession(
     val markers = markersByFile[sourceFileId] ?: sourceVersion?.run {
         MarkerTimeline.resolve(markerSegments, intro, credits, recap, preview)
     } ?: MarkerTimeline.EMPTY
+    val finalEpisodeCreditsMs = if (episode != null && nextPartId == null) markers.finalCreditsStart()?.times(1000) else null
     val timeline get() = plan.timeline
     val durationSeconds get() = plan.source.durationSeconds ?: sourceVersion?.duration?.takeIf { it > 0.0 }
     val delivery get() = plan.delivery

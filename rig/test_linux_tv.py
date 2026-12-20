@@ -731,8 +731,8 @@ def main() -> int:
     shot("09c-episode-ended")
     after = len(read_log())
     drive.tap("B")
-    wait_log("episode-focus:season=1:episode=5", after=after)
-    check(True, "Back restores the episode that just finished")
+    wait_log("episode-focus:season=1:episode=6:", after=after)
+    check(True, "Closing a finished episode selects its successor without starting playback")
     wait_screen(.4)
     shot("09d-restored-episode")
 

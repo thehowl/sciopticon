@@ -375,8 +375,11 @@ Added desktop platform actuals/sources:
     queues the search. The client checks for results under the original
     profile for up to two minutes or until the viewer leaves. When new
     videos arrive, the first playable addition receives focus.
-  - Scrollable season and episode shelves with progress bars, text fallbacks
-    for missing artwork and focus restored to the last episode played.
+  - Scrollable season and episode shelves with progress bars and text
+    fallbacks for missing artwork. Leaving playback selects the current
+    episode. After playing into the closing credits or reaching the end,
+    the series page selects the next available episode, even across seasons.
+    Shuffle keeps the episode you watched selected.
     Season links open the series on that season, including Specials. Episode
     links can select the right video by content ID even without an episode
     number. If the parent series is missing or doesn't match, the original
