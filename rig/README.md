@@ -272,7 +272,9 @@ intro during playback and sends pause, message, resume and stop commands
 from a disposable admin account. Both paths check that the app returns to
 the library and Silo acknowledges the final stop.
 
-The alerts suite changes a season while the calendar is open. It checks
+The alerts suite checks week jumps, filter shortcuts, retry and navigation
+past empty days. It moves a release to another day and delays a reorder to
+check focus after detail and after further input. It also checks
 links into a shared video, matching and distinct descriptions, the last of
 eleven tabs, translation credits, spoiler settings and the playback target.
 It reads episode and series facts from screenshots, including a timestamp

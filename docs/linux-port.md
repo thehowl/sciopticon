@@ -218,13 +218,18 @@ Added desktop platform actuals/sources:
     focuses the description only when the text overflows. Selecting it
     opens the same information. Audiobooks have a direct **About**
     action. Episode descriptions follow the profile's spoiler preferences.
-  - Calendar follows the system time zone. Browse days, move between weeks,
-    return to today, and filter releases by Following, Trending or All.
+  - Calendar follows the system time zone. **Jump by week** moves the date
+    range a week at a time. Choose a day or use **Today** to return to the
+    current date. The agenda shows all seven days. Moving vertically between
+    release rows skips empty days. An empty week links directly to the other
+    two filters among Following, Trending and All.
     Posters show all known release badges and local broadcast times. A
     legacy time without an offset stays as supplied; date-only entries
     omit the placeholder midnight.
-    Returning from detail restores the week and day, then finds the selected
-    event by content ID even after the day's releases have moved.
+    Returning from detail or bringing the window back into focus refreshes
+    the week. Selection follows the same episode if its air date moves
+    within the week. If a release disappears, focus moves to the nearest
+    remaining slot. You can keep browsing while the update arrives.
   - Search loads library titles, people and Requests independently.
     People require `people_media_scope`. Requests require permission and
     a submitted query of at least two characters. The row shows when it's

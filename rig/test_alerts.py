@@ -88,10 +88,16 @@ class Feed(http.server.BaseHTTPRequestHandler):
 
     def calendar(self):
         assert self.headers.get("X-Profile-Id") == front.profile
-        start = date.fromisoformat(parse_qs(urlsplit(self.path).query)["start"][0])
+        query = parse_qs(urlsplit(self.path).query)
+        start = date.fromisoformat(query["start"][0])
         front.weeks.append(start)
+        sparse = start < front.weeks[0]
+        if sparse and query["filter"] != ["all"]:
+            return dict(events=[])
         events = []
         for offset in range(7):
+            if sparse and offset not in (0, 2, 4):
+                continue
             day = (start + timedelta(days=offset)).isoformat()
             items = [dict(content_id=ep, type="episode", title="Series", episode_title=f"Part {i}",
                           series_id=front.series, season_number=1, episode_number=i, air_date=day,
@@ -99,6 +105,8 @@ class Feed(http.server.BaseHTTPRequestHandler):
                      for i, ep in enumerate(front.episodes, 1)]
             items[0].update(air_at=f"{day}T20:05:00Z", air_time="01:23")
             items[1].update(air_time="19:45")
+            if front.moved_to and day != front.moved_to:
+                items.pop(1)
             if front.reversed:
                 items.reverse()
             items.append(dict(content_id=front.movie, type="movie", title="Film", air_date=day, local_air_date=day,
@@ -143,7 +151,11 @@ class Feed(http.server.BaseHTTPRequestHandler):
             if path.endswith("/ws-ticket"):
                 data = dict(ticket="rig", expires_in=20, max_connection_seconds=125, protocol="silo.events.v2")
             elif path.endswith("/calendar"):
+                if front.refuse_calendar:
+                    return self.send_error(503)
                 data = self.calendar()
+                if front.calendar_gate:
+                    assert front.calendar_gate.wait(8)
             else:
                 data = self.notifications(path, body)
             self.send_response(204 if data is None else 200)
@@ -189,6 +201,9 @@ def exercise(root, password, headers, movie, series):
     front.unavailable = []
     front.deliver, front.connected, front.closed = threading.Event(), threading.Event(), threading.Event()
     front.reads, front.weeks = [], []
+    front.refuse_calendar = False
+    front.calendar_gate = None
+    front.moved_to = None
     front.image = front.paged = front.marked = front.reversed = False
     front.enabled = True
     front.rows = [dict(id=str(n), type="request.fulfilled", profile_id=front.profile, series_id=series,
@@ -246,12 +261,51 @@ def exercise(root, password, headers, movie, series):
     drive.tap("LB", .35)
     wait_log("tab:Calendar")
     wait_log(":following:ok=true", after=mark)
+    previous = front.weeks[0] - timedelta(days=7)
+    drive.tap("Y", .3)
+    actions("Left")
+    wait_log(f"calendar:{previous}:following:ok=true")
+    text = rendered_text(rig.shot("calendar-empty"), threshold="48%")
+    assert "this week" in text and "changeweek" in text.replace(" ", ""), text
+    front.refuse_calendar = True
+    actions("Select Down Select")
+    wait_log(f"calendar:{previous}:trending:ok=false")
+    front.refuse_calendar = False
+    actions("Select")
+    wait_log(f"calendar:{previous}:trending:ok=true")
+    actions("Down Right Select")
+    wait_log(f"calendar:{previous}:all:ok=true")
+    print("PASS empty weeks link to the other filters and a refused week can be retried")
+    loaded = len(front.weeks)
+    actions("Down Right")
+    wait_log(f"calendar-focus:index=1:episode=2:day={previous}")
+    actions("Down")
+    wednesday = previous + timedelta(days=2)
+    wait_log(f"calendar-focus:index=0:episode=1:day={wednesday}")
+    rig.shot("calendar-wednesday")
+    actions("Up Up Right")
+    text = rendered_text(rig.shot("calendar-tuesday"), threshold="48%")
+    assert "nothing scheduled" in text and "wednesday" in text, text
+    mark = len(read_log())
+    actions("Down")
+    wait_log(f"calendar-focus:index=0:episode=1:day={wednesday}", after=mark)
+    assert len(front.weeks) == loaded
+    print("PASS vertical browsing skips empty days while the agenda still shows them, without another fetch")
+    actions("Back Up Left Left Down")
+    wait_log(f"calendar:{previous}:following:ok=true", after=mark)
+    drive.tap("Y", .3)
+    actions("Right Right")
+    wait_log(f"calendar:{front.weeks[0] + timedelta(days=7)}:following:ok=true", after=mark)
+    mark = len(read_log())
+    drive.tap("X", .5)
+    wait_log(f"calendar:{front.weeks[0]}:following:ok=true", after=mark)
+    print("PASS week navigation jumps in both directions and Today restores day navigation")
     mark = len(read_log())
     actions("Right " * 7)
     wait_log(":following:ok=true", after=mark)
     wait_screen(.5)
     actions("Down Right")
-    wait_log("calendar-focus:index=1:episode=2")
+    wait_log("calendar-focus:index=1:episode=2", after=mark)
     rig.shot("calendar")
     mark = len(read_log())
     actions("Select")
@@ -263,6 +317,24 @@ def exercise(root, password, headers, movie, series):
     assert front.weeks[-1] == front.weeks[-2] == front.weeks[0] + timedelta(days=7), front.weeks
     rig.shot("calendar-return")
     print("PASS calendar opened the exact episode and restored its focus after reordering")
+
+    # Navigate in the cached week before Silo returns another ordering.
+    mark = len(read_log())
+    actions("Select")
+    wait_log("episode-focus:season=1:episode=2:", after=mark)
+    front.reversed = False
+    front.calendar_gate = threading.Event()
+    try:
+        actions("Back")
+        wait_log("calendar-focus:index=0:episode=2", after=mark)
+        actions("Right")
+        wait_log("calendar-focus:index=1:episode=1", after=mark)
+    finally:
+        front.calendar_gate.set()
+    wait_log("calendar-focus:index=0:episode=1", after=mark)
+    actions("Right")
+    wait_log("calendar-focus:index=1:episode=2", after=mark)
+    print("PASS a late calendar response respects a newer selection")
 
     # One file now contains several episodes. An older calendar entry still
     # points at episode two even though only episode one has a playable row.
@@ -294,8 +366,15 @@ def exercise(root, password, headers, movie, series):
     drive.tap("Y", .4)
     actions("Down Down Down Select")
     preview("shared-details", "lighthouse", "station", "translated")
+    # Silo corrects the broadcast date while the viewer is in detail. Episode
+    # one still occupies the old slot, with the same series ID.
+    front.reversed = True
+    weekday = datetime.now(timezone.utc).weekday()
+    front.moved_to = (front.weeks[-1] + timedelta(days=(weekday + 1) % 7)).isoformat()
     actions("Back Back Back")
-    wait_log("calendar-focus:index=0:episode=2", after=mark)
+    wait_log(f"calendar-focus:index=0:episode=2:day={front.moved_to}", after=mark)
+    rig.shot("calendar-rescheduled")
+    print("PASS calendar follows a corrected air date within the week by episode ID")
 
     front.combined = dict(episodes, items=[first, finale])
     mark = len(read_log())
