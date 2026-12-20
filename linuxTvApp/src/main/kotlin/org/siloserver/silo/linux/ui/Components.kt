@@ -377,6 +377,7 @@ fun BackdropCard(
     width: Dp = 276.dp * LocalCards.current.posterSize.posterScale,
     fallbackLabel: String = title,
     showPlayIcon: Boolean = false,
+    previewUrl: String? = null,
     onClick: () -> Unit = {},
 ) {
     val scale by animateFloatAsState(if (focused) 1.055f else 1f, label = "backdropScale")
@@ -402,7 +403,7 @@ fun BackdropCard(
                     shape = TvCardShape,
                 ),
         ) {
-            RemoteImage(image?.url, Modifier.fillMaxSize(), thumbhash = image?.thumbhash) {
+            RemoteImage(image?.url, Modifier.fillMaxSize(), thumbhash = image?.thumbhash, previewUrl = previewUrl) {
                 MissingArtwork(fallbackLabel)
             }
             if (showPlayIcon) {

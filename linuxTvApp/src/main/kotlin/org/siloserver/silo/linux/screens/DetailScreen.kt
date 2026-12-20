@@ -1053,13 +1053,14 @@ private fun DetailHero(
             .artworkRef(item.backdropThumbhash)
         ?: item.posterUrl?.takeUnless { spoilers.hidesImage(unwatched, item.posterIsEpisodeStill) }
             .artworkRef(item.posterThumbhash)
+    val previewUrl = preview?.backdropUrl ?: preview?.posterUrl
     val artwork = titleLogo(item.logoUrl.takeIf { showTitleArt })
     Box(Modifier.fillMaxSize()) {
         if (book) Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(TvColors.Background, Color(0xFF264448)))))
         else RemoteImage(
             url = hero?.url,
             thumbhash = hero?.thumbhash,
-            previewUrl = preview?.backdropUrl ?: preview?.posterUrl,
+            previewUrl = previewUrl,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
         )
@@ -1361,7 +1362,7 @@ private fun DetailHero(
                 }
                 if (previewEntry == null) for (row in rows) key(row.kind) {
                     val selected = posterFocus?.takeIf { it.row == row.kind }?.let { row.index(it.key, item.contentId) }
-                    DetailPosters(row, item.contentId, hero, selected, Modifier.onSizeChanged { heights[row.kind] = it.height }) {
+                    DetailPosters(row, item.contentId, hero, previewUrl, selected, Modifier.onSizeChanged { heights[row.kind] = it.height }) {
                         onSelectPoster(row, it)
                     }
                 }

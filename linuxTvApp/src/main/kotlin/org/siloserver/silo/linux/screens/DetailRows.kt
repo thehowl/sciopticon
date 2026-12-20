@@ -156,7 +156,8 @@ internal fun rememberDetailRows(
 
 @Composable
 internal fun DetailPosters(
-    row: DetailPosterRow, current: String, artwork: ArtworkRef?, selected: Int?, modifier: Modifier, open: (Int) -> Unit,
+    row: DetailPosterRow, current: String, artwork: ArtworkRef?, previewUrl: String?,
+    selected: Int?, modifier: Modifier, open: (Int) -> Unit,
 ) {
     val offset = ((selected ?: 0) - 1).coerceAtLeast(0)
     val state = rememberLazyListState(offset)
@@ -187,6 +188,7 @@ internal fun DetailPosters(
                     is TrailerRailEntry.Remote -> artwork
                 }
                 BackdropCard(entry.title.toDisplayString(), still, selected == i, caption = entry.sourceLabel(),
+                    previewUrl = previewUrl.takeIf { entry is TrailerRailEntry.Remote },
                     fallbackLabel = "", showPlayIcon = true, onClick = { open(i) })
             }
         }

@@ -39,6 +39,9 @@ class Actions(VersionLink):
             data = api(link.origin, self.path.split("/api/v2/", 1)[1], headers=link.headers)
             for card in data["items"]:
                 card["overview"] = link.overview
+                if card["content_id"] == link.movie:
+                    card["poster_url"] = f"http://127.0.0.1:{link.server_port}/movie-poster"
+                    card.pop("backdrop_url", None)
             return self.reply(data)
         if path.endswith("/watch/" + link.movie) and link.hold_versions:
             link.loading.set()
@@ -64,13 +67,18 @@ class Actions(VersionLink):
             return self.reply(detail)
         if path.endswith("/capabilities/trailers"):
             return self.reply(dict(state="available", allowed=link.allowed, supported_types=["movie"]))
-        if path == "/extra-still":
-            link.still_read = not any(h.lower().startswith(("authorization", "x-profile-", "x-silo-")) for h in self.headers)
+        if path == "/no-backdrop":
+            return self.send_error(404)
+        if path in ("/extra-still", "/movie-poster"):
+            assert not any(h.lower().startswith(("authorization", "x-profile-", "x-silo-")) for h in self.headers)
+            if path == "/extra-still":
+                link.still_read = True
+            image = link.still if path == "/extra-still" else link.poster
             self.send_response(200)
             self.send_header("Content-Type", "image/png")
-            self.send_header("Content-Length", str(len(link.still)))
+            self.send_header("Content-Length", str(len(image)))
             self.end_headers()
-            return self.wfile.write(link.still)
+            return self.wfile.write(image)
         if path.endswith("/catalog/items/" + link.series):
             return self.reply(link.show)
         if path.endswith("/watch/" + link.extra["content_id"]):
@@ -132,6 +140,8 @@ test -f "$SCIOPTICON_DATA_DIR/accept"
     libraries = {lib["type"]: lib["id"] for lib in api(link.origin, "user/libraries", headers=headers)["items"]}
     library = libraries["movies"]
     link.item = api(link.origin, "catalog/items/" + link.movie, headers=headers)
+    link.item["backdrop_url"] = f"http://127.0.0.1:{link.server_port}/no-backdrop"
+    link.poster = subprocess.check_output(["convert", "-size", "200x300", "xc:#1848a0", "png:-"])
     # Present a real file from the series library as a bookmarked local extra.
     link.show = api(link.origin, "catalog/items/" + link.series, headers=headers)
     first, episode = api(link.origin, f"catalog/series/{link.series}/seasons/1/episodes", headers=headers)["items"]
@@ -313,8 +323,15 @@ test -f "$SCIOPTICON_DATA_DIR/accept"
     actions("Back Back")
     wait_log("detail-actions:", after=mark)
     actions("Down Right")
-    text = rig.rendered_text(rig.shot("trailers-row"), threshold="48%")
+    frame = rig.shot("trailers-row")
+    text = rig.rendered_text(frame, threshold="48%")
     assert "trailers and extras" in text and "original trailer" in text and "new trailer" in text, text
+    width, height = map(int, rig.run(["identify", "-format", "%w %h", str(frame)]).stdout.split())
+    # Both trailer cards should use the same cached library poster as the title when its backdrop fails.
+    for x in (.10, .33):
+        rgb = rig.pixel(frame, round(width * x), round(height / 2 + width * .135))
+        assert all(abs(a - b) <= 3 for a, b in zip(rgb, (24, 72, 160))), rgb
+    print("PASS both YouTube cards reuse the cached title artwork when its backdrop fails")
     actions("Select")
     assert decode_qr(jar).strip() == "https://youtu.be/abcdef12345"
     actions("Back Select")
