@@ -54,7 +54,11 @@ class Actions(SlowLink):
                 file["subtitle_tracks"] = [dict(language="eng", codec="srt", default=True),
                                            dict(language="eng", codec="srt", forced=True, external=True)]
                 if i == 0:
-                    file["subtitle_tracks"].append(dict(language="ita", codec="mov_text"))
+                    file["subtitle_tracks"].extend([
+                        dict(language="ita", codec="mov_text"),
+                        dict(language="eng", codec="hdmv_pgs_subtitle"),
+                        dict(language="en", codec="application/x-subrip", hearing_impaired=True),
+                    ])
             return self.reply(detail)
         if path.endswith("/capabilities/trailers"):
             return self.reply(dict(state="available", allowed=link.allowed, supported_types=["movie"]))
@@ -189,7 +193,12 @@ test -f "$SCIOPTICON_DATA_DIR/accept"
     actions("Down Select Down Select")
     text = rig.rendered_text(rig.shot("saved-subtitle"), threshold="50%")
     assert "automatic: italian" in text and "mp4 text" in text, text
-    actions("Down Select Down Select Up Select Down Select")
+    actions("Down Select Down")
+    text = rig.rendered_text(rig.shot("ordered-subtitles"), threshold="50%")
+    assert text.count("srt") == 3 and text.index("srt") < text.index("forced") < text.index("sdh") < text.index("pgs"), text
+    assert text.index("pgs") < text.rindex("italian"), text
+    print("PASS preferred language groups dialogue, forced and SDH text before bitmap captions")
+    actions("Select Up Select Down Select")
     text = rig.rendered_text(rig.shot("explicit-off"), threshold="50%")
     assert "off" in text and "automatic:" not in text, text
     actions("Back Down")

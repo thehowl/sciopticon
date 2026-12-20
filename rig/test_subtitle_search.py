@@ -71,7 +71,7 @@ class SearchLink(SlowLink):
             data = dict(state="available", enabled=not link.transcribe, allowed=True, providers=["subdl", "opensubtitles"])
         elif path.endswith("/subtitles/search"):
             link.searches.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-            hit = dict(id="47", language="en", release_name="Festival cut", format="srt",
+            hit = dict(id="47", language="it", release_name="Festival cut", format="srt",
                        provider="subdl", score=97.5, hearing_impaired=True, downloads=264)
             data = dict(results=[dict(hit, release_name="", provider="opensubtitles", score=72,
                                       hearing_impaired=False, downloads=1), hit],
@@ -119,7 +119,8 @@ class SearchLink(SlowLink):
 def exercise(root, link):
     password, headers, _, _ = setup(link.origin)
     lib = next(i for i in api(link.origin, "user/libraries", headers=headers)["items"] if i["type"] == "movies")
-    api(link.origin, f"library-playback-prefs/{lib['id']}", dict(subtitle_mode="off"), headers, method="PATCH")
+    api(link.origin, f"library-playback-prefs/{lib['id']}", dict(subtitle_language="ita", subtitle_mode="off"),
+        headers, method="PATCH")
     login(root / "app", f"http://127.0.0.1:{link.server_port}", password)
 
     def open_tools(transcribe=False):
@@ -139,18 +140,19 @@ def exercise(root, link):
     session, paused = open_tools()
     actions("Select Select Down Select")  # Language opens on the active choice.
     wait_log("subtitle-results:count=2", after=paused)
-    assert link.searches == [dict(media_file_id=link.file, languages=["en"])]
+    assert link.searches == [dict(media_file_id=link.file, languages=["it"])], link.searches
+    print("PASS search opens on the library’s preferred Italian language with automatic captions off")
     actions("Down Down")
     shown = " ".join(rig.rendered_text(rig.shot("matches"), threshold="48%").split())
     assert "unnamed release" in shown and "festival cut" in shown and "97%" in shown, shown
-    assert "sdh" in shown and "264 downloads" in shown and "1 download" in shown and "english" in shown, shown
+    assert "sdh" in shown and "264 downloads" in shown and "1 download" in shown and "italian" in shown, shown
     assert "timed out" in shown and "busy" in shown, shown
     print("PASS search shows release, match score, language, SDH, downloads and both provider warnings")
     actions("Up Select Select")
     assert not link.downloads
     actions("Select Down Select")
     eventually(lambda: len(link.downloads) == 1, 5)
-    assert link.downloads == [dict(media_file_id=link.file, provider="subdl", subtitle_id="47", language="en",
+    assert link.downloads == [dict(media_file_id=link.file, provider="subdl", subtitle_id="47", language="it",
                                    release_name="Festival cut", score=97.5, hearing_impaired=True)]
     print("PASS Cancel keeps search focus; confirmation downloads exactly the chosen provider’s match")
 
@@ -351,7 +353,7 @@ if __name__ == "__main__":
         root = Path(folder).resolve()
         media(root / "media")
         for path in (root / "media/movies").rglob("*.mp4"):
-            path.with_suffix(".en.srt").write_text("1\n00:00:00,000 --> 00:01:28,000\nFestival cut\n\n")
+            path.with_suffix(".it.srt").write_text("1\n00:00:00,000 --> 00:01:28,000\nFestival cut\n\n")
         with server(root / "media") as base, http.server.ThreadingHTTPServer(("127.0.0.1", 0), SearchLink) as link:
             link.origin, link.media, link.changes = base, None, []
             link.searches, link.downloads = [], []

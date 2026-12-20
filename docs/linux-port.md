@@ -378,9 +378,11 @@ Added desktop platform actuals/sources:
     language, codec and channel layout. Saved choices use the original
     track information.
     A viewer can choose audio and subtitles for one play. The client
-    checks the file's track list again before starting. Subtitle selection
-    uses the server's combined index, with external tracks first. Explicit
-    Off omits the track from the start request and bypasses auto-selection.
+    checks the file's track list again before starting. The version and
+    track preference menus put the preferred subtitle language first,
+    then group the others alphabetically. Within a language, text formats
+    come before bitmap subtitles. Each choice keeps its original server
+    index. Explicit Off bypasses auto-selection.
     **Movie track preferences** and **Series track preferences** save
     defaults for the current profile, either here or during solo playback.
     Choosing **Automatic** in preferences clears that saved choice. The
@@ -665,7 +667,9 @@ Added desktop platform actuals/sources:
     the timeline usable, including after a change of playback file.
   - Both backends can shift subtitle timing locally. The solo player uses
     the shared subtitle repository for provider search, downloads to the
-    server, synchronization, AI jobs and cancellation. The language picker
+    server, synchronization, AI jobs and cancellation. Search and translation
+    start with the title's preferred subtitle language, including library
+    overrides, even when automatic subtitles are off. The language picker
     opens on the current language and uses the same ISO codes as Android.
     Search results show provider warnings, match scores, language, SDH
     and download counts. After confirmation, the player selects the

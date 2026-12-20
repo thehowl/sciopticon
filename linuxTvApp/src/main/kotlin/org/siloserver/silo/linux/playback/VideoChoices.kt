@@ -14,19 +14,28 @@ import org.siloserver.silo.model.playback.isUnplayableSubtitle
 import org.siloserver.silo.model.playback.playbackQualityMenu
 import org.siloserver.silo.model.playback.reportedQuality
 import org.siloserver.silo.model.playback.resolvedSelectedSubtitleIndex
+import org.siloserver.silo.playback.canonicalSubtitleCodecFamily
 import org.siloserver.silo.playback.canonicalSubtitleLanguage
 import org.siloserver.silo.playback.captureEpisodeSubtitleIntent
 import org.siloserver.silo.playback.episodeAudioIntent
 import org.siloserver.silo.playback.storedSubtitleId
+import org.siloserver.silo.playback.subtitleLabelIndicatesHearingImpaired
 
-private fun subtitleCodecLabel(codec: String?): String? = when (codec?.lowercase()) {
-    "subrip" -> "SRT"
-    "webvtt" -> "VTT"
-    "mov_text", "tx3g" -> "MP4 text"
-    "hdmv_pgs_subtitle", "pgssub", "sup" -> "PGS"
-    "dvd_subtitle", "dvdsub", "vobsub" -> "VobSub"
-    "dvb_subtitle", "dvbsub" -> "DVB"
-    else -> codec?.uppercase()
+private fun subtitleCodecLabel(codec: String?): String? {
+    val name = codec?.trim()?.lowercase()?.substringAfterLast('/')?.removePrefix("x-") ?: return null
+    return when (canonicalSubtitleCodecFamily(name)) {
+        null -> null
+        "subrip" -> "SRT"
+        "ssa" -> if (name == "ass") "ASS" else "SSA"
+        "webvtt" -> "VTT"
+        "tx3g" -> "MP4 text"
+        "pgs", "sup" -> "PGS"
+        "dvdsub", "vobsub", "sub" -> "VobSub"
+        "dvbsub" -> "DVB"
+        "dvbteletext" -> "Teletext"
+        "cea608", "cea708" -> "CC"
+        else -> name.uppercase()
+    }
 }
 
 internal data class TrackOption(
@@ -106,7 +115,7 @@ private val genericAudioTitle = Regex("""(?i)(?:(?:audio\s+)?track\s*)?\d+""")
 private val languageToken = Regex("""(?i)(?<![\p{L}\p{N}])[a-z]{2,3}(?![\p{L}\p{N}])""")
 private val audioExtensions = setOf("aac", "ac3", "eac3", "dts", "dtshd", "flac", "m4a", "mp3", "opus", "wav")
 
-private fun AudioTrack.audioOption(index: Int): TrackOption {
+internal fun AudioTrack.audioOption(index: Int): TrackOption {
     val language = trackLanguage(language)
     val format = audioCodecLabel(codec)
     val layout = layoutLabel()
@@ -120,6 +129,36 @@ internal fun AudioTrack.optionLabel(index: Int) = audioOption(index).label
 // Silo appends a provider or generation marker to the release name. Keep the
 // original label for track matching and only shorten it for the picker.
 private val generatedSuffix = Regex("""(?i)(?:\s*\(\s*(?:AI|AI transcribed|translated|transcribed)\s*\))+$""")
+
+// Order the picker only after assigning Silo's combined selection indexes.
+internal fun List<PlayerSubtitleInfo>.inSubtitleMenuOrder(preferredLanguage: String?): List<PlayerSubtitleInfo> {
+    val preferred = canonicalSubtitleLanguage(preferredLanguage)
+    return sortedWith(compareBy<PlayerSubtitleInfo> {
+        when (canonicalSubtitleLanguage(it.language)) {
+            null -> 2
+            preferred -> 0
+            else -> 1
+        }
+    }.thenBy { LanguageNames.displayName(canonicalSubtitleLanguage(it.language)).lowercase() }
+        .thenBy {
+            when (subtitleCodecLabel(it.codec)) {
+                "SRT" -> 0
+                "ASS" -> 1
+                "SSA" -> 2
+                "VTT" -> 3
+                "MP4 text" -> 4
+                "PGS" -> 5
+                "VobSub", "DVB" -> 6
+                else -> 7
+            }
+        }.thenBy {
+            when {
+                it.hearingImpaired == true || subtitleLabelIndicatesHearingImpaired(it.catalogLabel ?: it.label) -> 2
+                it.forced == true -> 1
+                else -> 0
+            }
+        }.thenByDescending { it.isDefault == true })
+}
 
 internal fun List<PlayerSubtitleInfo>.subtitleOptions(): List<TrackOption> {
     val externals = filter { it.source == "external" }.groupingBy { it.language }.eachCount()
@@ -158,7 +197,7 @@ internal fun DesktopPlaybackSession.lowerPartyQuality(): PlaybackQualityOption? 
 
 internal fun PlaybackSubtitleInventoryItemV3.subtitleInfo() = PlayerSubtitleInfo(
     index = combinedIndex, language = language, codec = codec, label = label,
-    source = source, forced = forced, hearingImpaired = hearingImpaired,
+    source = source, forced = forced, hearingImpaired = hearingImpaired, isDefault = isDefault,
     url = url.orEmpty(), serverTrackId = trackId, syncKey = syncKey, downloadId = downloadId,
 )
 

@@ -31,6 +31,7 @@ import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.playback.PendingSubtitleJob
 import org.siloserver.silo.linux.playback.TrackOption
 import org.siloserver.silo.linux.playback.VideoChoices
+import org.siloserver.silo.linux.playback.audioOption
 import org.siloserver.silo.linux.playback.downloadedSubtitle
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
@@ -97,11 +98,12 @@ internal fun SubtitleTools(
     val file = session.sourceFileId
     val sources = remember(media) { media.inventory.zip(media.subtitles).filter { (track, _) -> track.canTranslate() } }
     val audio = remember(media) {
-        session.sourceVersion?.audioTracks.orEmpty().map { it.language }.ifEmpty { media.decodedAudio.map { null } }
+        session.sourceVersion?.audioTracks.orEmpty().mapIndexed { index, track -> track.language to track.audioOption(index) }
+            .ifEmpty { media.decodedAudio.mapIndexed { index, _ -> null to TrackOption(index, "Track ${index + 1}") } }
     }
     var page by remember { mutableStateOf(SubtitlePage.Tools) }
     var canTranscribe by remember(page) { mutableStateOf(false) }
-    var language by remember { mutableStateOf(LanguageNames.searchCode(app.activeProfile?.subtitleLanguage)) }
+    var language by remember { mutableStateOf(LanguageNames.searchCode(canonicalSubtitleLanguage(session.preferredSubtitleLanguage))) }
     val name = LanguageNames.displayName(language)
     var checked by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf(false) }
@@ -341,14 +343,13 @@ internal fun SubtitleTools(
                 })
             }
             SubtitlePage.Audio -> if (canTranscribe) {
-                audio.forEachIndexed { index, source ->
-                    val label = "Track ${index + 1}" + source?.takeUnless { it.isBlank() || it == "und" }
-                        ?.let { "    ·    ${LanguageNames.displayName(it)}" }.orEmpty()
+                audio.forEach { (source, option) ->
+                    val label = listOfNotNull(option.title, option.detail).joinToString("\n")
                     add(TvOption("Transcribe    ·    $label") {
-                        start(SubtitleAiJobKind.Transcribe, index, source, "Transcribe $label")
+                        start(SubtitleAiJobKind.Transcribe, option.id, source, "Transcribe ${option.label}")
                     })
                     if (ai.enabled && canonicalSubtitleLanguage(source) != language) add(TvOption("Transcribe and translate to $name    ·    $label") {
-                        start(SubtitleAiJobKind.TranscribeTranslate, index, source, "Transcribe $label and translate to $name")
+                        start(SubtitleAiJobKind.TranscribeTranslate, option.id, source, "Transcribe ${option.label} and translate to $name")
                     })
                 }
             }

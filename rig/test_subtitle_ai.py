@@ -140,6 +140,7 @@ def exercise(root, link):
     shown = text("unlimited")
     assert "limit" not in shown and "transcribe and translate" in shown and link.checks == 3, shown
     assert "english" in shown and shown.count("transcribe and translate") == 1, shown
+    assert "isaac commentary" in shown and "aac mono" in shown and "5.1" in shown, shown
     actions("Down Select Down Select")
     eventually(lambda: len(link.requests) == 3, 4)
     third = link.requests[-1]

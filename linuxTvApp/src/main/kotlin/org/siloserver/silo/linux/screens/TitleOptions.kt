@@ -17,6 +17,7 @@ import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.playback.VersionTracks
 import org.siloserver.silo.linux.playback.audioCodecLabel
+import org.siloserver.silo.linux.playback.inSubtitleMenuOrder
 import org.siloserver.silo.linux.playback.optionLabel
 import org.siloserver.silo.linux.playback.resumeSeconds
 import org.siloserver.silo.linux.playback.subtitleContext
@@ -205,7 +206,8 @@ private class VersionOption(
     // On a later disc the track list may be different from the one shown here.
     private val laterPart = timeline != null && resume * 1000 >= timeline.current.endMs
     val automaticAudio = index?.takeUnless { laterPart }?.let { tracks[it].optionLabel(it) }
-    val inventory = buildPlaybackSubtitleChoices(file.subtitleTracks.orEmpty(), emptyList()).filterNot { it.unplayable }
+    val inventory = buildPlaybackSubtitleChoices(file.subtitleTracks.orEmpty(), emptyList())
+        .filterNot { it.unplayable }.inSubtitleMenuOrder(context.preferredLanguage)
     val subtitles = inventory.subtitleOptions()
 
     fun automaticSubtitle(audioIndex: Int? = null): String? {
@@ -214,7 +216,7 @@ private class VersionOption(
         if (laterPart) return null
         val selected = resolveAutoSubtitle(catalogAutoSubtitleCandidates(catalog),
             context.copy(audioLanguage = tracks[audio].language)).selectedCandidate() ?: return "Off"
-        // Both the resolver and the picker address external tracks first.
+        // The resolver returns Silo's combined index, independent of display order.
         return subtitles.firstOrNull { it.id == selected.selectionIndex }?.label
     }
 

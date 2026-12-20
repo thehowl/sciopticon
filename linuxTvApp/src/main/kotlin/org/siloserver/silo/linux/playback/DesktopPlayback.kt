@@ -117,6 +117,7 @@ data class DesktopPlaybackSession(
     val serverUrl: String,
     val title: String,
     val subtitle: String?,
+    val preferredSubtitleLanguage: String?,
     val versions: List<FileVersion>,
     val variants: List<PlaybackVariant>,
     val markersByFile: Map<Int, MarkerTimeline>,
@@ -407,14 +408,13 @@ private fun FileVersion.episodeSubtitles() = buildPlaybackSubtitleChoices(subtit
 
 // The version picker previews catalog tracks. Playback resolves again against
 // the server's final inventory and the audio track that actually started.
-internal fun WatchDetail.subtitleContext(settings: ViewingSettings, profile: Profile?, audioLanguage: String? = null) =
+internal fun WatchDetail.subtitleContext(settings: ViewingSettings, profile: Profile?) =
     AutoSubtitleContext(
         preferredLanguage = (effectiveSubtitleLanguage ?: settings.value(SettingKeys.PLAYBACK_SUBTITLE_LANGUAGE)
             ?: profile?.subtitleLanguage)?.takeIf { it.isNotBlank() },
         mode = effectiveSubtitleMode ?: settings.value(SettingKeys.PLAYBACK_SUBTITLE_MODE) ?: profile?.subtitleMode,
         showForced = effectiveShowForcedSubtitles ?: settings.value(SettingKeys.PLAYBACK_SHOW_FORCED_SUBTITLES)
             ?.toBooleanStrictOrNull() ?: profile?.showForcedSubtitles ?: true,
-        audioLanguage = audioLanguage,
         trackSignature = effectiveSubtitleTrackSignature,
     )
 
@@ -588,6 +588,7 @@ suspend fun startDesktopPlayback(
     val initial = if (estimate == null) request else request.copy(
         bandwidthEstimateKbps = estimate, bandwidthEstimateSource = BANDWIDTH_ESTIMATE_SOURCE_PROBE,
     )
+    val subtitleContext = watchDetail.subtitleContext(settings, profile)
     val started = startSession(appState, owner, initial, resolutionStart) { id, plan, reanchor ->
         val title = watchDetail.title.ifBlank { route.titleHint ?: "Playback" }
         // Top-level markers may describe the first part even on a later-part resume.
@@ -613,6 +614,7 @@ suspend fun startDesktopPlayback(
                 val label = EpisodeLabel.englishText(it.season, it.episode, watchDetail.episodeLabels, watchDetail.airDate)
                 "$label  ·  $title"
             },
+            preferredSubtitleLanguage = subtitleContext.preferredLanguage,
             versions = watchDetail.versions,
             variants = watchDetail.playbackVariants,
             markersByFile = mapOf(version.fileId to markers),
@@ -643,7 +645,7 @@ suspend fun startDesktopPlayback(
         )
     }
     val audioLanguage = audioTracks.getOrNull(tracks.audio?.index ?: audioIndex ?: 0)?.language
-    val automatic = resolveAutoSubtitle(candidates, watchDetail.subtitleContext(settings, profile, audioLanguage))
+    val automatic = resolveAutoSubtitle(candidates, subtitleContext.copy(audioLanguage = audioLanguage))
     val subtitle = when (automatic) {
         AutoSubtitleResolution.NoChange -> return started
         AutoSubtitleResolution.Disable -> null

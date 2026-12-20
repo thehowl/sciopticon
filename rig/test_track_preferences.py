@@ -37,8 +37,9 @@ def exercise(root, link):
     link.profile, link.writes, link.refuse = headers["X-Profile-Id"], [], True
     episodes = api(link.origin, f"catalog/series/{series}/seasons/1/episodes", headers=headers)["items"]
     for lib in api(link.origin, "user/libraries", headers=headers)["items"]:
+        language = "ita" if lib["type"] == "series" else "eng"
         api(link.origin, f"library-playback-prefs/{lib['id']}",
-            dict(audio_language="eng", subtitle_language="eng", subtitle_mode="auto"), headers, method="PATCH")
+            dict(audio_language="eng", subtitle_language=language, subtitle_mode="auto"), headers, method="PATCH")
 
     def watch(content=movie):
         return api(link.origin, "watch/" + content, headers=headers)
@@ -99,7 +100,9 @@ def exercise(root, link):
     actions("Up Up Up Select")
     wait_log("player-started:", 20)
     assert "selected-tracks:audio=1:subtitle=null" in read_log()
-    assert len(link.writes) == 4 and watch()["effective_subtitle_track_signature"]["source"] == "embedded"
+    detail = watch()
+    assert len(link.writes) == 4 and detail["effective_subtitle_track_signature"]["source"] == "embedded"
+    assert detail["effective_subtitle_language"] in ("it", "ita")
     print("PASS one-play Off survives a preference change and leaves the saved subtitle intact")
 
     wait_log("video-state:PLAYING")
@@ -109,7 +112,8 @@ def exercise(root, link):
     count = int(re.search(r"playback-menu:Playback:items=(\d+)", menu[mark:])[1])
     actions("Down " * (count - 4) + "Select")
     wait_log("track-preferences:movie:menu", after=mark)
-    save("movie", "Subtitles", "Down Select Down Down Select")
+    # The movie preference now puts Italian first, even with one-play Off.
+    save("movie", "Subtitles", "Down Select Down Down Down Select")
     actions("Back")
     assert watch()["effective_subtitle_track_signature"]["source"] == "external"
     assert not any(key in read_log()[mark:] for key in ("player-started:", "player-replan:", "player-subtitle:",
@@ -136,7 +140,12 @@ def exercise(root, link):
     tracks("series", "Down Down")
     preferences("series")
     save("series", "Audio", "Select Down Down Select")
-    save("series", "Subtitles", "Down Select Down Select")
+    # Italian is embedded (combined index 1). The English sidecar is index 0.
+    save("series", "Subtitles", "Down Select Down Down Select")
+    signature = watch(episodes[1]["content_id"])["effective_subtitle_track_signature"]
+    assert signature["source"] == "embedded" and signature["language"] in ("it", "ita"), signature
+    print("PASS the library's preferred language comes first when saving a series track")
+    save("series", "Subtitles", "Select Down Select")
     text = refresh("series-defaults")
     assert "automatic: french" in text and "automatic: off" in text, text
     assert link.writes[-2:] == [("PUT", series)] * 2
@@ -154,6 +163,14 @@ def exercise(root, link):
     assert other["versions"][0]["effective_audio_track_index"] == 0 and other["effective_subtitle_mode"] == "auto"
     assert watch()["versions"][0]["effective_audio_track_index"] == 1
     print("PASS clearing series choices restores library defaults and keeps the movie settings")
+
+    mark = len(read_log())
+    actions("Up Select Down Down Select Up Up Select")
+    log = wait_log("player-started:", 20, after=mark)[mark:]
+    assert "selected-tracks:audio=0:subtitle=1" in log and "auto-subtitle:" not in log
+    actions("Back")
+    wait_log("acknowledged=true", after=mark)
+    print("PASS the first manual subtitle choice plays Italian using its original combined index")
 
 
 if __name__ == "__main__":

@@ -47,6 +47,7 @@ import org.siloserver.silo.linux.playback.DesktopPlaybackSession
 import org.siloserver.silo.linux.playback.MpvVideoEngine
 import org.siloserver.silo.linux.playback.atBrightness
 import org.siloserver.silo.linux.playback.audioCodecLabel
+import org.siloserver.silo.linux.playback.inSubtitleMenuOrder
 import org.siloserver.silo.linux.playback.optionLabel
 import org.siloserver.silo.linux.playback.toneMapsOriginal
 import org.siloserver.silo.linux.playback.videoCodecLabel
@@ -239,7 +240,8 @@ internal fun PlaybackOptions(
     }
     var savingTracks by remember { mutableStateOf(false) }
     if (savingTracks) {
-        TrackPreferences(app, session.owner, session.seriesId, session.contentId, session.sourceVersion, media.inventory) {
+        val inventory = remember(media) { media.inventory.inSubtitleMenuOrder(session.preferredSubtitleLanguage) }
+        TrackPreferences(app, session.owner, session.seriesId, session.contentId, session.sourceVersion, inventory) {
             savingTracks = false
         }
         return

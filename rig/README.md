@@ -279,7 +279,9 @@ early exits and fails if a native callback is lost.
 The track preferences suite checks a refused save and retry, then compares
 previews with the server's choices for both movie versions and another
 episode of the series. It saves a new default while paused, checks the next
-play, and clears both series choices to restore the library defaults.
+play, and clears both series choices to restore the library defaults. The
+series prefers Italian. Its embedded track must appear before the English
+sidecar and keep its original index when selected for one play.
 
 The detail actions suite moves focus and immediately selects Favorites
 to check that Watchlist stays untouched. It also navigates while versions
@@ -342,8 +344,9 @@ sent after confirmation. After a quota refusal, only the most recent
 accepted job should still be polled. It requires no AI provider or quota.
 
 The subtitle search suite withholds a real Silo track until a simulated
-provider or AI job supplies it over the playback socket. It checks search
-details, confirmation, both orders of delivery, conflicting IDs, timeout,
+provider or AI job supplies it over the playback socket. It checks the
+library language with automatic subtitles off, result details, confirmation,
+both orders of delivery, conflicting IDs, timeout,
 refusal and manual recovery. It also checks job progress, completion
 after closing the menu, cancellation, failure and choosing Off while a
 job runs. The disposable server handles track changes and serves the
