@@ -95,6 +95,15 @@ def exercise(root, link):
     drive.tap("LB", .5)
     wait_log("tab:Home", after=mark)
     assert "tab:Movies" not in read_log()[mark:]
+    drive.tap("START", .4)
+    actions("Down Down Down Select")
+    wait_log("accounts:servers=1:logins=1:profiles=2", 5, after=mark)
+    wait_screen(.5)
+    rig.shot("cached-profile-count")
+    actions("Back")
+    wait_log("back:Shell", after=mark)
+    print("PASS Accounts and servers keeps the saved household size while Silo cannot list profiles")
+
     link.unavailable = False
     mark = len(read_log())
     drive.tap("START", .4)

@@ -223,7 +223,8 @@ The server features suite creates a loopback-only container from a locally
 available `ghcr.io/silo-server/silo-server:latest` image (`SCIOPTICON_RIG_IMAGE`
 overrides it). It runs first-admin and profile setup by controller, then
 scans a generated movie and a two-part MP3 audiobook. It checks switching
-between two accounts, distinct profile pickers, Watch Party opt-in,
+between two accounts, distinct profile pickers, a change to the other
+household’s profile count without switching accounts, Watch Party opt-in,
 room creation, joining a second profile’s room, changing guest playback
 permissions, staging, scheduled transport, return to the lobby, room
 closure and external subtitles. It decodes the host’s QR code in memory,
@@ -367,8 +368,9 @@ preferences after an undo, early Up Next and resetting playback without
 clearing profile spoiler settings.
 The foreground suite changes library visibility, spoilers and the household
 list on a disposable server while the window is inactive. It checks which
-library stays selected and delays a settings response until after a new
-edit to verify that the viewer's choice survives.
+library stays selected and the saved profile count during an outage. It
+delays a settings response until after a new edit to verify that the
+viewer’s choice survives.
 The series links suite checks where focus lands after seeking over credits,
 playing into them while the next season loads and leaving a replay early.
 The Up Next suite checks both the artwork requests and the displayed

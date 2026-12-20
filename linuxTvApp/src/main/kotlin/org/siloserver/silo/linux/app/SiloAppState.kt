@@ -58,6 +58,7 @@ import org.siloserver.silo.repository.ServerIdentityRepository
 import org.siloserver.silo.network.TokenManager
 import org.siloserver.silo.network.requiresApproval
 import org.siloserver.silo.network.apiv2.CatalogContinuationV2
+import org.siloserver.silo.repository.AccountProfilesRefresher
 import org.siloserver.silo.repository.AuthRepository
 import org.siloserver.silo.repository.ExternalSignInRepository
 import org.siloserver.silo.viewmodel.WatchPartyItem
@@ -418,6 +419,7 @@ class SiloAppState(
     val deviceLogin: DeviceLoginRepository = koin.get()
     val collectionRepository: CollectionRepository = koin.get()
     val profileRepository: ProfileRepository = koin.get()
+    internal val accountProfiles: AccountProfilesRefresher = koin.get()
     private val profileRecovery: ProfileVerificationRecovery = koin.get()
     internal val profileApi: ProfileApi = koin.get()
     val catalogRepository: CatalogRepository = koin.get()
@@ -634,7 +636,7 @@ class SiloAppState(
         profilesError = null
         when (val result = profileRepository.householdProfiles()) {
             is ApiResult.Success -> {
-                onProfilesLoaded(result.data)
+                onProfilesLoaded(result.data, entry.accountId)
                 val selected = result.data.profiles.firstOrNull { it.id == storedProfileId }
                 if (selected != null) {
                     activeProfile = selected
@@ -793,10 +795,11 @@ class SiloAppState(
 
     private var profilesJob: Job? = null
 
-    fun onProfilesLoaded(household: ProfilesResponse) {
+    fun onProfilesLoaded(household: ProfilesResponse, accountId: String?) {
         profiles = household.profiles
         profilesLoading = false
         profilesError = null
+        scope.launch { accountProfiles.recordActive(accountId, household.profiles) }
     }
 
     fun loadProfiles(background: Boolean = false) {
@@ -815,7 +818,7 @@ class SiloAppState(
             if (background && result !is ApiResult.Success) return@launch
             when (result) {
                 is ApiResult.Success -> {
-                    onProfilesLoaded(result.data)
+                    onProfilesLoaded(result.data, expected?.accountId)
                     if (background) profiles.find { it.id == activeProfile?.id }?.let { activeProfile = it }
                 }
                 is ApiResult.Error -> {

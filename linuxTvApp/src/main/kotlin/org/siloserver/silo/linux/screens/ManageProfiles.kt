@@ -86,7 +86,7 @@ internal fun ManageProfiles(app: SiloAppState, add: AppRoute.AddProfile? = null)
                     current.maxProfiles?.let { current.profiles.size >= it } != true
             } else profileMenuRow(current.profiles.size, current.maxProfiles) == ProfileMenuRow.AddProfile
             if (!canAdd) {
-                app.onProfilesLoaded(current)
+                app.onProfilesLoaded(current, scope?.accountId)
                 if (add.fromPicker) app.back() else app.replace(AppRoute.Profiles)
                 return@LaunchedEffect
             }

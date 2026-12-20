@@ -266,6 +266,8 @@ internal fun AccountsScreen(app: SiloAppState, onExit: () -> Unit, adding: Boole
     val activeServer by registry.activeServerId.collectAsState()
     val activeAccount by registry.activeAccountId.collectAsState()
     val groups = buildAccountGroups(entries, accounts, activeServer, activeAccount)
+    // Show the saved counts immediately. Each household refreshes under its own login.
+    LaunchedEffect(app) { app.accountProfiles.refreshAll() }
     // The active server comes first, with Add account just after its saved logins.
     val focus = remember { mutableIntStateOf(if (adding) groups.firstOrNull()?.accounts.orEmpty().size else 0) }
     var managing by remember { mutableStateOf<String?>(null) }
@@ -324,27 +326,40 @@ internal fun AccountsScreen(app: SiloAppState, onExit: () -> Unit, adding: Boole
         }
         return
     }
-    LaunchedEffect(groups) { app.trace("accounts:servers=${groups.size}:logins=${accounts.size}") }
+    LaunchedEffect(groups) {
+        val counts = groups.flatMap { it.accounts }.joinToString(",") { it.profileCount.toString() }
+        app.trace("accounts:servers=${groups.size}:logins=${accounts.size}:profiles=$counts")
+    }
+    val headings = mutableMapOf<Int, String>()
     val actions = buildList {
         for ((server, cards) in groups) {
-            for ((account, current) in cards) {
-                val status = when {
-                    account.needsSignIn -> "    ·    Sign in again"
-                    current -> "    ·    Current"
-                    else -> ""
-                }
-                val name = account.username ?: "Saved account"
-                add(TvOption("$name    ·    ${server.displayName}$status") { open(server, account) })
+            val host = server.url.substringAfter("://").trimEnd('/')
+            headings[size] = listOf(server.displayName, host).distinct().joinToString("  ·  ")
+            for (card in cards) {
+                val account = card.account
+                val name = account.username?.takeIf { it.isNotBlank() } ?: "Saved account"
+                val status = if (account.needsSignIn) "Sign in again" else buildList {
+                    if (card.isCurrent) add("Current")
+                    if (card.profileCount == 1) add("1 profile")
+                    if (card.profileCount > 1) add("${card.profileCount} profiles")
+                }.joinToString("  ·  ")
+                add(TvOption(if (status.isEmpty()) name else "$name    ·    $status") {
+                    open(server, account)
+                })
             }
-            add(TvOption("Add account    ·    ${server.displayName}") { open(server, null) })
-            add(TvOption("Manage server    ·    ${server.displayName}") { error = null; managing = server.id })
+            add(TvOption("Add account") { open(server, null) })
+            add(TvOption("Manage server") {
+                error = null
+                managing = server.id
+            })
         }
+        if (groups.isNotEmpty()) headings[size] = "Other options"
         add(TvOption("Connect to another server") { app.navigate(AppRoute.AddServer) })
         add(TvOption("Exit Sciopticon", onExit))
         add(TvOption("Back") { app.back() })
     }
     TvOptionList("Accounts and servers", actions, { app.back() },
-        "Choose a saved account to open its profile picker.", error, changing, focus = focus)
+        "Choose a saved account to open its profile picker.", error, changing, focus = focus, heading = headings::get)
 }
 
 @Composable

@@ -121,9 +121,10 @@ Added desktop platform actuals/sources:
     expiry, cancellation and server retry. Settings → Pair a device opens
     the shared approval flow. It checks a code against the active server and
     shows the requesting device before offering Approve or Decline.
-  - Saved sessions restore Home across restarts. The account picker groups
-    logins by server and asks for a profile after switching accounts. Server
-    management supports local nicknames, individual sign-out and confirmed
+  - Saved sessions restore Home across restarts. **Accounts and servers**
+    groups logins by server and shows each household’s last known profile
+    count while it refreshes. Switching accounts opens the profile picker.
+    You can give a server a local nickname, sign out one account or confirm
     removal of all the saved logins for a server.
   - If Silo requires profile verification again, Sciopticon keeps the login
     and reloads **Who's watching?**. The previous viewer's pages leave the
