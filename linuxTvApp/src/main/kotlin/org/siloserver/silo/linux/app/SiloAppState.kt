@@ -22,9 +22,10 @@ import org.siloserver.silo.common.i18n.UiText
 import org.siloserver.silo.domain.MediaActionsCoordinator
 import org.siloserver.silo.linux.platform.DesktopCleartextConsent
 import org.siloserver.silo.linux.platform.AppUpdates
-import org.siloserver.silo.linux.playback.VideoSelections
 import org.siloserver.silo.linux.playback.EpisodeLocation
 import org.siloserver.silo.linux.playback.VersionTracks
+import org.siloserver.silo.linux.playback.VideoFileChange
+import org.siloserver.silo.linux.playback.VideoSelections
 import org.siloserver.silo.model.auth.isPasswordChangeRequired
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.ItemDetail
@@ -184,6 +185,7 @@ sealed interface AppRoute {
         val automaticStarts: Int = 0,
         val versionTracks: VersionTracks? = null,
         val selections: VideoSelections? = null,
+        val fileChange: VideoFileChange? = null,
     ) : AppRoute
     data class Party(val item: WatchPartyItem? = null) : AppRoute
     data object Experimental : AppRoute
@@ -932,12 +934,12 @@ class SiloAppState(
     var playbackNotice by mutableStateOf<String?>(null)
     private var playbackStop: Job? = null
 
-    fun stopPlayback(sessionId: String, positionSeconds: Double?, bookProgress: Job? = null, summary: Job? = null) {
+    fun stopPlayback(sessionId: String, positionSeconds: Double?, itemProgress: Job? = null, summary: Job? = null) {
         playbackStop = scope.launch {
             if (summary != null) withTimeoutOrNull(1_000) { summary.join() }
             val result = playbackRepository.stopPlayback(sessionId, positionSeconds, finalIsPaused = true)
             trace("player-stop:session=$sessionId:acknowledged=${result is ApiResult.Success}")
-            bookProgress?.join()
+            itemProgress?.join()
         }
     }
 

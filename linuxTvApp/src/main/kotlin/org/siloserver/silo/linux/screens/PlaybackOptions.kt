@@ -255,7 +255,7 @@ internal fun PlaybackOptions(
         }
         "Chapters" -> chapters.mapIndexed { i, chapter ->
             val ms = (chapter.startSeconds * 1000).toLong()
-            Choice(chapter.title.ifBlank { "Chapter ${i + 1}" }, i == currentChapter, formatPlayerTime(ms)) {
+            Choice(chapter.title.ifBlank { "Chapter ${i + 1}" }, i == currentChapter, formatPlayerTime(ms + session.itemOffsetMs)) {
                 onSeek(ms)
                 onDismiss()
             }
@@ -511,7 +511,7 @@ internal fun PlaybackOptions(
                 modifier = Modifier.padding(horizontal = 12.dp),
                 color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
         }
-        PlayerTimeline(session, positionMs, durationMs, remote?.speed ?: 1.0)
+        PlayerTimeline(session, positionMs + session.itemOffsetMs, session.itemDurationMs ?: durationMs, remote?.speed ?: 1.0)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(32.dp)) {
             Text(session.subtitle ?: session.title, Modifier.weight(1f), color = TvColors.OnSurface,

@@ -66,12 +66,18 @@ fun firstPlaybackPart(versions: List<FileVersion>, selected: FileVersion): FileV
     return candidates.firstOrNull { it.resolution == selected.resolution } ?: candidates.first()
 }
 
-data class VideoPart(val file: FileVersion, val offsetMs: Long, val endMs: Long)
+data class VideoPart(val file: FileVersion, val offsetMs: Long, val endMs: Long) {
+    // The title boundary follows the longest encode. A shorter one can only
+    // seek as far as its own last frame.
+    fun localMs(positionMs: Long) = (positionMs - offsetMs)
+        .coerceIn(0, ((file.duration * 1000).roundToLong() - 1).coerceAtLeast(0))
+}
 
 /** Silo sessions and markers use file time; the resume point spans the whole title. */
 class VideoTimeline internal constructor(val parts: List<VideoPart>, val current: VideoPart) {
     val durationMs = parts.last().endMs
     fun at(positionMs: Long) = parts.firstOrNull { positionMs < it.endMs } ?: parts.last()
+    fun canResume(lastFile: FileVersion?) = lastFile == null || current.file.isSamePresentationAs(lastFile)
 }
 
 /** Only combine complete, numbered movies and episodes. Like Silo's variant

@@ -37,6 +37,8 @@ import org.siloserver.silo.model.shuffle.canShuffleSeason
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.AuthScopeSnapshot
 import org.siloserver.silo.network.getOrNull
+import org.siloserver.silo.playback.VideoTimeline
+import org.siloserver.silo.playback.videoTimeline
 import org.siloserver.silo.player.DolbyVisionDetection
 import java.util.Locale
 
@@ -183,7 +185,7 @@ internal fun FileVersion.videoLabel(): String = buildList {
     }
 }.joinToString(" · ")
 
-private data class VersionOption(val label: String, val file: FileVersion, val resume: Double, val title: String) {
+private class VersionOption(val label: String, val file: FileVersion, val resume: Double, val title: String, timeline: VideoTimeline?) {
     val start = if (resume > 0) "Resume ${formatPlayerTime((resume * 1000).toLong())}" else "Play"
     // Older servers can omit the preferred track. The default flag alone can't
     // tell us what this profile will hear when the file has several tracks.
@@ -192,11 +194,12 @@ private data class VersionOption(val label: String, val file: FileVersion, val r
     val automaticAudio = index?.let { tracks[it].optionLabel(it) }
     private val codec = index?.let { tracks[it].codec } ?: file.codecAudio
     private val summary = listOfNotNull(label, codec?.uppercase()).joinToString(" · ")
-    val row = listOfNotNull(summary, file.sizeLabel()).joinToString("    ·    ")
+    val row = listOfNotNull(summary, timeline?.let { "${it.parts.size} parts" } ?: file.sizeLabel()).joinToString("    ·    ")
     val description = listOfNotNull(
         file.container?.trim()?.takeIf(String::isNotEmpty)?.uppercase(),
         formatPlaybackQualityBitrate(file.bitrate / 1000),
-        if (file.duration > 0) formatPlayerTime((file.duration * 1000).toLong()) else null,
+        if (timeline != null) formatPlayerTime(timeline.durationMs)
+        else if (file.duration > 0) formatPlayerTime((file.duration * 1000).toLong()) else null,
     ).joinToString(" · ")
 }
 
@@ -222,13 +225,18 @@ internal fun Versions(app: SiloAppState, id: String, libraryId: Int?, onBack: ()
         val lastEdition = editions.firstOrNull { progress?.lastFileId in it.fileIds }?.id
             ?: normalizedEditionKey(progress?.lastEditionKey)
         options = editions.flatMap { edition ->
-            edition.versions.mapIndexed { index, file ->
-                val resume = if (lastEdition == edition.id && edition.canResume(file, lastFile)) {
+            val choices = edition.versions.mapNotNull { file ->
+                val timeline = videoTimeline(detail.versions, file)
+                if (timeline != null && timeline.current != timeline.parts.first()) null else file to timeline
+            }
+            choices.mapIndexed { index, (file, timeline) ->
+                val canResume = timeline?.canResume(lastFile) ?: edition.canResume(file, lastFile)
+                val resume = if (lastEdition == edition.id && canResume) {
                     progress.resumeSeconds()
                 } else 0.0
-                val name = edition.label + if (edition.versions.size > 1) " ${index + 1}" else ""
+                val name = edition.label + if (choices.size > 1) " ${index + 1}" else ""
                 val label = listOf(name, file.videoLabel()).filter(String::isNotBlank).joinToString(" · ")
-                VersionOption(label, file, resume, detail.title)
+                VersionOption(label, file, resume, detail.title, timeline)
             }
         }
         if (options.isEmpty()) error = "No playable versions found."

@@ -70,6 +70,7 @@ python3 rig/test_alerts.py    # realtime inbox, calendar, exact episode and retu
 python3 rig/test_playback_control.py  # live session commands, markers and pause expiry
 python3 rig/test_alternate_version.py # chapters and markers when Silo switches files
 python3 rig/test_version_switch.py # controller file changes, reordered tracks and refused or late starts
+python3 rig/test_video_parts.py # split movies and episodes, whole-title progress and phone control (Python 3.13+)
 python3 rig/test_embedded_subtitles.py # mpv and a server with embedded_subtitles_v1
 python3 rig/test_search.py    # featured translation, scoped people and request results
 python3 rig/test_titles.py    # watched status, grouped encodes, collections, shuffle

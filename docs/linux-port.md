@@ -360,9 +360,9 @@ Added desktop platform actuals/sources:
     and deletes use the server's edit token. The version picker groups
     files by edition and shows sizes side by side with the source format.
     It previews the server's preferred audio track when supplied. Choosing
-    a version pins the file through playback replans. Encodes of the same
-    cut can share a resume point, but parts of a split film have separate
-    timelines. A viewer can choose audio and subtitles for one play. The client
+    a version pins the file through playback replans. For a complete split
+    movie or episode, the picker shows the number of parts and total runtime.
+    A viewer can choose audio and subtitles for one play. The client
     checks the file's track list again before starting. Subtitle selection
     uses the server's combined index, with external tracks first. Explicit
     Off omits the track from the start request and bypasses auto-selection.
@@ -468,6 +468,17 @@ Added desktop platform actuals/sources:
     matches manual tracks against the new file and honors subtitles Off.
     The current decoder stays available if Silo refuses the switch. Leaving
     during a switch closes any session that arrives late.
+  - Solo playback continues through split movies and episodes before
+    offering the next episode or shuffle pick. **Start Over** and **Replay**
+    return to the first part. The player matches the cut, group and kind,
+    preferring the current resolution on each new part.
+    When all parts are numbered and timed, the Deck and an approved phone
+    share one timeline. Seeking can cross files while paused or playing.
+    Resume rewind applies once to the whole title. Silo receives file-local
+    session samples and separate whole-title progress for the active profile.
+    Chapters, skip prompts and seek thumbnails use the relevant file’s clock.
+    Incomplete sets keep file-local controls. Watch Party follows the host’s
+    selected file.
     The solo playback rate follows the viewer across plans and episodes.
     An approved phone sees it too.
     Changing the speed on the Deck sets the device default. Changes
@@ -720,6 +731,9 @@ of a manual pause.
   server varies trailer permissions, delays new results and simulates lost
   responses. The rig checks that leaving cancels further reads and that
   the selected trailer's QR code contains the new video ID.
+- Split video checks use two scanned movie discs and a split episode.
+  They cover controller seeks, saved progress, Start Over, Replay, shuffle,
+  local chapter and marker times, and phone control through Up Next.
 - In Search, quick moves from a result to the media filter can arrive
   within one frame. Tests also vary when the people and requests rows
   arrive and check that focus returns to the same person or request.

@@ -31,6 +31,7 @@ import org.jetbrains.skia.Image
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
 import org.siloserver.silo.linux.ui.RemoteImage
+import org.siloserver.silo.model.catalog.FileVersion
 import org.siloserver.silo.model.catalog.VersionChapter
 import org.siloserver.silo.network.SiloOkHttp
 import org.siloserver.silo.playback.trickplay.TrickplayManifest
@@ -98,9 +99,8 @@ private class Tiles : TrickplayTileDecoder<PreviewTile> {
 }
 
 @Composable
-internal fun rememberPreviews(app: SiloAppState, session: DesktopPlaybackSession): TrickplayPreviews<PreviewTile>? {
-    val file = session.sourceVersion ?: return null
-    if (session.audio != null || !file.trickplayAvailable) return null
+internal fun rememberPreviews(app: SiloAppState, session: DesktopPlaybackSession, file: FileVersion?): TrickplayPreviews<PreviewTile>? {
+    if (session.audio != null || file == null || !file.trickplayAvailable) return null
     val scope = rememberCoroutineScope()
     val previews = remember(session.contentId, file.fileId) {
         TrickplayPreviews(app.trickplay, PreviewSheets, Tiles(), scope, System::currentTimeMillis)

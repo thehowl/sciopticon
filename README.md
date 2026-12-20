@@ -25,7 +25,7 @@ Sciopticon on `main` and [Silo for Android](https://github.com/Silo-Server/silo-
 
 - **Accounts:** multiple servers and logins, separate profiles, PINs and parental controls.
 - **Browsing:** customizable Home rows, library filters, cast and crew, recommendations, watchlists, favorites, a release calendar and media requests.
-- **Movies and series:** resume, watched status, editions, extras, shuffle, chapters, seek previews, intro and credit skips, autoplay and On Deck.
+- **Movies and series:** resume, watched status, editions, split movies and episodes, extras, shuffle, chapters, seek previews, intro and credit skips, autoplay and On Deck.
 - **Playback:** quality and speed controls, track and language selection, audio and subtitle timing, subtitle search, styling and translation, and audio transcription.
 - **Audio:** music library browsing and audiobooks with chapters, bookmarks, adjustable skip intervals and sleep timers.
 

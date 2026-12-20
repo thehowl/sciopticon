@@ -89,6 +89,7 @@ import org.siloserver.silo.watchtogether.RoomTransportIntent
 import org.siloserver.silo.linux.playback.StreamProxy
 import org.siloserver.silo.linux.playback.VideoChoices
 import org.siloserver.silo.linux.playback.VideoEngine
+import org.siloserver.silo.linux.playback.VideoFileChange
 import org.siloserver.silo.linux.playback.VideoSizing
 import org.siloserver.silo.linux.playback.VlcFrame
 import org.siloserver.silo.linux.playback.atBrightness
@@ -116,8 +117,10 @@ import org.siloserver.silo.linux.ui.TvActionButton
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.network.api.DownloadProgressReceipt
 import org.siloserver.silo.playback.PlaybackAction
 import org.siloserver.silo.playback.ShufflePlayback
+import org.siloserver.silo.playback.firstPlaybackPart
 import org.siloserver.silo.watchtogether.RoomTransportResult
 import org.siloserver.silo.model.playback.PlaybackDelivery
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
@@ -200,7 +203,7 @@ internal fun PlayerScreen(
                 attempt++
             },
             restart = { next, hold ->
-                starts.intValue = 0
+                starts.intValue = next.automaticStarts
                 request = next
                 replacement = null
                 paused = hold
@@ -328,12 +331,28 @@ private fun PlayerAttempt(
         if (notice != null) { delay(3_500); notice = null }
     }
 
-    fun saveBookPosition(): Job? {
+    // Session samples always use decoder time. For a multipart title Silo
+    // leaves resume persistence to the client that knows all the offsets.
+    fun saveItemPosition(): Job? {
         val session = activeSession ?: return null
-        val part = session.audio ?: return null
-        val local = positionMs
+        val duration = session.audio?.timeline?.totalSeconds ?: session.videoParts?.durationMs?.div(1000.0) ?: return null
+        val part = session.videoParts?.current
+        val global = if (part != null) {
+            (if (ended) part.endMs else (positionMs + part.offsetMs).coerceAtMost(part.endMs)) / 1000.0
+        } else {
+            val audio = session.audio ?: return null
+            audio.timeline.globalTimeFor(positionMs / 1000.0, audio.track)
+        }
+        if (global <= 0 || duration <= 0) return null
         val at = Instant.now()
-        return appState.scope.launch { part.save(appState, session.contentId, local, at) }
+        return appState.scope.launch {
+            val result = appState.personalApi.syncDownloadProgress(
+                session.owner, session.contentId, global, duration, at.toString(),
+            )
+            val saved = result is ApiResult.Success && result.data == DownloadProgressReceipt.ACCEPTED
+            val kind = if (part == null) "book" else "video"
+            appState.trace("$kind-position:global_ms=${(global * 1000).toLong()}:saved=$saved")
+        }
     }
 
     fun stopSession() {
@@ -341,7 +360,7 @@ private fun PlayerAttempt(
         if (stopped) return
         stopped = true
         val finalPosition = if (loading || party?.preparing == true) null else positionMs / 1000.0
-        appState.stopPlayback(session.sessionId, finalPosition, if (loading) null else saveBookPosition(), buffering.stop())
+        appState.stopPlayback(session.sessionId, finalPosition, if (loading) null else saveItemPosition(), buffering.stop())
     }
 
     fun fail(message: String) {
@@ -380,28 +399,38 @@ private fun PlayerAttempt(
     var options by remember { mutableStateOf(false) }
     var resumeAfterMenu by remember { mutableStateOf(false) }
     var pauseAfterRestart by remember { mutableStateOf<Boolean?>(null) }
+    var seekingPart by remember { mutableStateOf(false) }
+
+    fun changeFile(current: DesktopPlaybackSession, fileId: Int, localMs: Long, betweenParts: Boolean): AppRoute.Player {
+        // A temporary decoder reduction belongs to the old file.
+        val cap = if (current.decoderMaxHeight != null) appState.viewing.bitrate else current.request.bandwidthCapKbps
+        val change = VideoFileChange(current.sourceFileId, betweenParts, current.request.qualityPreference, cap)
+        return route.copy(contentId = current.contentId, series = false, fileId = fileId, startPosition = localMs / 1000.0,
+            automaticStarts = automaticStarts, versionTracks = null, selections = current.selections, fileChange = change)
+    }
 
     // Keep the mounted decoder until the new session has a playable plan.
-    fun replaceSession(current: DesktopPlaybackSession, video: VideoEngine, fileId: Int? = null) {
+    fun replaceSession(current: DesktopPlaybackSession, video: VideoEngine, fileId: Int? = null, partMs: Long? = null) {
         if (changing || stopped || !soloVideo) return
-        val start = positionMs
+        val start = partMs ?: positionMs
         val pick = fileId?.let {
-            if (it == current.sourceFileId || current.versionChoices.none { file -> file.fileId == it }) return
+            if (it == current.sourceFileId || partMs == null && current.versionChoices.none { file -> file.fileId == it }) return
             recovery.onQualityPickSent()
-            route.copy(contentId = current.contentId, series = false, fileId = it, startPosition = start / 1000.0,
-                versionTracks = null, selections = current.selections)
+            changeFile(current, it, start, betweenParts = partMs != null)
         }
         changing = true
+        seekingPart = partMs != null
         pauseAfterRestart = !isPlaying && !resumeAfterMenu
         resumeAfterMenu = false
         if (isPlaying) video.pause()
         if (pick == null) appState.trace("player-renew:position_ms=$start")
+        else if (partMs != null) appState.trace("player-seek-part:file=$fileId:position_ms=$start")
         else appState.trace("player-version:file=$fileId:position_ms=$start")
         // A start may finish after Back. Keep ownership of its reply so we
         // can stop the new session without reopening the player.
         appState.scope.launch {
             val next = if (pick == null) current.renewVideo(appState, video, start / 1000.0)
-                else startDesktopPlayback(appState, pick, video, switchingFrom = current)
+                else startDesktopPlayback(appState, pick, video)
             if (stopped || appState.route !== playerRoute) {
                 if (next is DesktopPlaybackResult.Ready) appState.stopPlayback(next.session.sessionId, null)
                 return@launch
@@ -417,11 +446,13 @@ private fun PlayerAttempt(
                 is DesktopPlaybackResult.Ended -> serverEnded(next)
                 is DesktopPlaybackResult.Failed -> {
                     changing = false
+                    seekingPart = false
                     options = false
                     if (!hold) video.resume()
                     if (pick != null) {
                         recovery.onQualityPickRefused()
-                        notice = "Couldn't switch versions. Keeping the current video."
+                        notice = if (partMs == null) "Couldn't switch versions. Keeping the current video."
+                            else "Couldn't seek to that part. Keeping the current video."
                     } else notice = "Couldn't reconnect. Progress may not be saved."
                 }
             }
@@ -446,7 +477,7 @@ private fun PlayerAttempt(
         val session = activeSession ?: return
         val seconds = positionMs / 1000.0
         val paused = !isPlaying
-        saveBookPosition()
+        saveItemPosition()
         appState.scope.launch { report(session, seconds, paused) }
     }
 
@@ -602,7 +633,16 @@ private fun PlayerAttempt(
                 return
             }
         }
-        val target = (positionMs + deltaMs).coerceIn(0L, durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE)
+        val target = active.videoParts?.let { parts ->
+            val global = (active.itemOffsetMs + positionMs + deltaMs).coerceIn(0, parts.durationMs - 1)
+            val part = parts.at(global)
+            val local = part.localMs(global)
+            if (part != parts.current) {
+                if (engine != null) replaceSession(active, engine, part.file.fileId, local)
+                return
+            }
+            local
+        } ?: (positionMs + deltaMs).coerceIn(0L, durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE)
         if (active.needsNewPlaylist(target / 1000.0, engine)) {
             if (!controlsVisible) showControls()
             if (!active.canReanchor) {
@@ -618,7 +658,7 @@ private fun PlayerAttempt(
         if (shortSkip) {
             val moved = positionMs - from
             val prior = if ((previous < 0) == (deltaMs < 0)) previous else 0L
-            tapFeedback = TapFeedback(prior + moved, positionMs)
+            tapFeedback = TapFeedback(prior + moved, positionMs + active.itemOffsetMs)
         }
         sendSample()
     }
@@ -793,7 +833,6 @@ private fun PlayerAttempt(
                 return@LaunchedEffect
             }
             if (state == State.ENDED) {
-                remote?.available = false
                 isPlaying = false
                 ended = true
                 loading = false
@@ -804,6 +843,11 @@ private fun PlayerAttempt(
                     restart(route.copy(fileId = null, startPosition = track.startOffsetSeconds), false)
                     return@LaunchedEffect
                 }
+                session.nextPartId?.let { file ->
+                    restart(changeFile(session, file, 0, betweenParts = true), false)
+                    return@LaunchedEffect
+                }
+                remote?.available = false
                 appState.trace("player-ended:session=${session.sessionId}:position_ms=$positionMs")
                 if (party == null && session.episode != null && !automaticNextUp()) appState.back()
                 return@LaunchedEffect
@@ -883,6 +927,11 @@ private fun PlayerAttempt(
                     session.audio?.let { audio ->
                         appState.trace("audio-ready:part=${audio.track.index + 1}:chapters=${audio.timeline.chapters.size}:offset_ms=${audio.offsetMs}")
                     }
+                    session.videoParts?.let { parts ->
+                        appState.trace("video-part:${parts.current.file.presentationPartIndex}/${parts.parts.size}:" +
+                            "file=${session.sourceFileId}:offset_ms=${parts.current.offsetMs}")
+                        if (route.fileChange?.betweenParts == true && replacement != null) saveItemPosition()
+                    }
                     if (startPaused || party != null) video.pause()
                     else if (confirmTracks) video.resume()
                     binding?.start()
@@ -932,6 +981,7 @@ private fun PlayerAttempt(
     LaunchedEffect(activeSession?.sessionId) {
         if (party != null) return@LaunchedEffect
         val current = activeSession ?: return@LaunchedEffect
+        if (current.nextPartId != null) return@LaunchedEffect
         if (shuffle != null) {
             next = shuffle.upcoming(current.contentId)
             appState.trace("shuffle-ready:next=${next != null}")
@@ -970,7 +1020,7 @@ private fun PlayerAttempt(
             delay(5_000)
             if (!loading && !stopped && !changing && (positionMs > 0 || !isPlaying) && party?.preparing != true) {
                 report(current, positionMs / 1000.0, !isPlaying)
-                if (!stopped && isPlaying) saveBookPosition()
+                if (!stopped && isPlaying) saveItemPosition()
             }
         }
     }
@@ -1046,12 +1096,12 @@ private fun PlayerAttempt(
         // frame step until the seek completes, so resume the decoder last.
         if (hold.resume) isPlaying = true
         if (!cancelled) {
-            val offset = activeSession?.audio?.offsetMs ?: 0L
+            val offset = activeSession?.itemOffsetMs ?: 0L
             val delta = hold.preview?.let { it - positionMs - offset }
                 ?: if (hold.sign < 0) -taps.backMs else taps.forwardMs
             seekBy(delta, tap = hold.preview == null)
         }
-        if (hold.resume) engine?.resume()
+        if (hold.resume && !seekingPart) engine?.resume()
     }
 
     // References to the local function compare equal even after its captured
@@ -1089,9 +1139,9 @@ private fun PlayerAttempt(
                 TvAction.Select -> if (controlsVisible) togglePlayback() else showControls()
                 TvAction.PlayPause -> togglePlayback()
                 TvAction.Left, TvAction.SeekBack, TvAction.Right, TvAction.SeekForward -> {
-                    val audio = activeSession?.audio
+                    val active = activeSession ?: return@RegisterTimedTvInput
                     if (!soloVideo) showControls()
-                    gesture = SeekGesture(action, positionMs + (audio?.offsetMs ?: 0L), audio?.durationMs ?: durationMs)
+                    gesture = SeekGesture(action, positionMs + active.itemOffsetMs, active.itemDurationMs ?: durationMs)
                 }
                 TvAction.Up, TvAction.Menu -> openOptions()
                 TvAction.Options, TvAction.Down -> {
@@ -1158,9 +1208,10 @@ private fun PlayerAttempt(
             remote.player = RemotePlayer(
                 remote, engine, session, loading, sizing,
                 isPlaying = { isPlaying }, busy = { options || stopped || shuffling || gesture != null }, changing = { changing },
-                positionMs = { positionMs }, durationMs = { durationMs }, delayMs = ::subtitleDelayMs,
+                positionMs = { positionMs + session.itemOffsetMs }, durationMs = { session.itemDurationMs ?: durationMs },
+                delayMs = ::subtitleDelayMs,
                 nextTitle = { next?.title }, toggle = ::togglePlayback, onControl = ::viewerActive,
-                seek = { seekBy(it - positionMs) }, stop = ::back,
+                seek = { seekBy(it - positionMs - session.itemOffsetMs) }, stop = ::back,
                 playNext = { playNext(false) }, delay = ::setDelay,
                 replan = { quality, tracks -> replacePlan(session, quality, tracks) },
             )
@@ -1169,7 +1220,7 @@ private fun PlayerAttempt(
     }
     PlayerLayer(playerWindow?.takeIf { engine is MpvVideoEngine }) {
         val audio = session?.audio
-        val globalMs = gesture?.preview ?: (positionMs + (audio?.offsetMs ?: 0L))
+        val globalMs = gesture?.preview ?: (positionMs + (session?.itemOffsetMs ?: 0L))
         val showAudio = audio != null && !loading && !ended
         val book = if (showAudio) rememberAudioDetail(appState, session.contentId, route.libraryId) else null
         if (showAudio) {
@@ -1215,10 +1266,13 @@ private fun PlayerAttempt(
             }
         }
         if (session != null && !loading && error == null) {
-            val previews = rememberPreviews(appState, session)
+            val preview = gesture?.preview
+            val previewPart = preview?.let { session.videoParts?.at(it) }
+            val previews = rememberPreviews(appState, session, previewPart?.file ?: session.sourceVersion)
             if (changing) {
                 LoadingView(when {
                     pauseAfterRestart == null -> "Changing playback…"
+                    seekingPart -> "Opening another part…"
                     options -> "Switching versions…"
                     else -> "Reconnecting to Silo…"
                 })
@@ -1265,7 +1319,9 @@ private fun PlayerAttempt(
                     onPick = { updateShuffle(false) },
                     onStop = { appState.back() },
                     onReplay = {
-                        restart(AppRoute.Player(session.contentId, route.libraryId, route.fileId, 0.0, session.title,
+                        val file = session.sourceVersion?.let { firstPlaybackPart(session.versions, it) }
+                        val replay = if (file != null && file.fileId != session.sourceFileId) file.fileId else route.fileId
+                        restart(AppRoute.Player(session.contentId, route.libraryId, replay, 0.0, session.title,
                             shuffle = shuffle, selections = session.selections), false)
                     },
                     onDismiss = {
@@ -1283,7 +1339,7 @@ private fun PlayerAttempt(
                     else -> null
                 }
                 val holdDelta = if (soloVideo) gesture?.let { it.preview?.minus(it.origin) } else null
-                PlayerHud(session, globalMs, audio?.durationMs ?: durationMs, remote?.speed ?: 1.0, isPlaying,
+                PlayerHud(session, globalMs, session.itemDurationMs ?: durationMs, remote?.speed ?: 1.0, isPlaying,
                     down, taps, holdDelta, ::togglePlayback) { seekBy(it, tap = true) }
             }
             if (!options && !showNext && !ended && !changing && !pill.isVisible &&
@@ -1298,11 +1354,13 @@ private fun PlayerAttempt(
                         captionsBelow -> Modifier.align(Alignment.TopCenter).padding(top = 30.dp)
                         else -> Modifier.align(Alignment.BottomCenter).padding(bottom = 106.dp)
                     }
-                    TapIndicator(feedback, durationMs, !controlsVisible, placement)
+                    TapIndicator(feedback, session.itemDurationMs ?: durationMs, !controlsVisible, placement)
                 }
             }
-            if (previews != null) SeekPreview(appState, previews, gesture?.preview,
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 174.dp))
+            if (previews != null) key(previews) {
+                val local = preview?.let { previewPart?.localMs(it) ?: it }
+                SeekPreview(appState, previews, local, Modifier.align(Alignment.BottomCenter).padding(bottom = 174.dp))
+            }
             if (audio == null && !controlsVisible && !showNext && !ended && !changing && !options) {
                 listening.countdown()?.let { remaining ->
                     Row(Modifier.align(Alignment.TopEnd).padding(top = 34.dp, end = 48.dp)
@@ -1581,9 +1639,15 @@ internal fun PlayerTimeline(session: DesktopPlaybackSession, positionMs: Long, d
     val video = session.audio == null && duration > 0
     val elapsed = formatPlayerTime(positionMs)
     val total = if (duration > 0) formatPlayerTime(duration) else "--:--"
+    val parts = session.videoParts
+    val part = parts?.at(positionMs)
+    val offset = parts?.current?.offsetMs ?: 0L
     val chapterStarts = remember(session) {
         session.audio?.timeline?.chapters?.drop(1)?.map { it.startSeconds }
-            ?: session.chapters.map { it.startSeconds }
+            ?: parts?.parts?.flatMap { p ->
+                val start = p.offsetMs / 1000.0
+                listOf(start) + p.file.chapters.orEmpty().map { start + it.startSeconds }
+            } ?: session.chapters.map { it.startSeconds }
     }
     // Keep distinct occurrences so a scene between two credit sequences stays visible.
     val bands = remember(session.markers) {
@@ -1609,10 +1673,12 @@ internal fun PlayerTimeline(session: DesktopPlaybackSession, positionMs: Long, d
                 style = MaterialTheme.typography.labelLarge,
             )
             if (session.audio == null) {
-                val chapters = session.chapters
-                val current = chapters.indexOfLast { it.startSeconds * 1000 <= positionMs }
-                chapters.getOrNull(current)?.let { chapter ->
-                    Text(chapter.title.ifBlank { "Chapter ${current + 1}" }, Modifier.weight(1f, fill = false).padding(horizontal = 24.dp),
+                val chapters = if (part != null) part.file.chapters.orEmpty() else session.chapters
+                val current = chapters.indexOfLast { it.startSeconds * 1000 <= positionMs - (part?.offsetMs ?: 0L) }
+                val chapter = chapters.getOrNull(current)?.title?.ifBlank { "Chapter ${current + 1}" }
+                val label = if (parts != null && part != null) "Part ${part.file.presentationPartIndex} of ${parts.parts.size}" else null
+                if (label != null || chapter != null) {
+                    Text(listOfNotNull(label, chapter).joinToString("  ·  "), Modifier.weight(1f, fill = false).padding(horizontal = 24.dp),
                         color = TvColors.OnSurface, style = MaterialTheme.typography.labelLarge,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -1634,8 +1700,8 @@ internal fun PlayerTimeline(session: DesktopPlaybackSession, positionMs: Long, d
             drawLine(Color.White, start, point, 6.dp.toPx(), StrokeCap.Round)
             if (video) {
                 for ((range, color) in bands) {
-                    val from = (range.start * 1000 / duration).toFloat().coerceIn(0f, 1f)
-                    val to = (range.end * 1000 / duration).toFloat().coerceIn(0f, 1f)
+                    val from = ((offset + range.start * 1000) / duration).toFloat().coerceIn(0f, 1f)
+                    val to = ((offset + range.end * 1000) / duration).toFloat().coerceIn(0f, 1f)
                     if (to > from) drawLine(color, at(from), at(to), 6.dp.toPx())
                 }
             }

@@ -5,8 +5,10 @@ import org.siloserver.silo.model.catalog.PlaybackVariant
 import org.siloserver.silo.model.catalog.PlaybackVariantPart
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class PlaybackPartsTest {
     @Test
@@ -86,6 +88,10 @@ class PlaybackPartsTest {
         )
         val timeline = requireNotNull(videoTimeline(files, first))
         assertEquals(32_750L, timeline.durationMs)
+        assertTrue(timeline.canResume(null))
+        assertTrue(timeline.canResume(files.first()))
+        assertFalse(timeline.canResume(files[2]))
+        assertFalse(timeline.canResume(files.last()))
         assertEquals(first, timeline.at(12_499).file)
         assertEquals(second, timeline.at(12_500).file)
         assertEquals(12_500L, timeline.at(32_750).offsetMs)
@@ -94,6 +100,10 @@ class PlaybackPartsTest {
         assertEquals(files.first(), alternate.current.file)
         assertEquals(12_500L, alternate.current.offsetMs)
         assertEquals(first, alternate.at(0).file)
+        assertEquals(0L, alternate.current.localMs(12_500))
+        assertEquals(7_500L, alternate.current.localMs(20_000))
+        assertEquals(19_999L, alternate.current.localMs(32_749))
+        assertEquals(20_249L, timeline.at(32_749).localMs(32_749))
     }
 
     @Test fun incompleteOrUnnumberedPartsHaveNoWholeTitleClock() {
