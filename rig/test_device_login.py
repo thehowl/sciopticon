@@ -31,7 +31,12 @@ def actions(sequence):
 
 
 def decode_qr(jar):
-    pixels = subprocess.check_output(["import", "-display", rig.DISPLAY, "-window", "root", "png:-"])
+    if os.environ.get("RIG_GAMESCOPE"):
+        # Gamescope needs a filename. Keep pairing and invite codes off disk.
+        with tempfile.TemporaryDirectory(dir="/dev/shm") as folder:
+            pixels = rig.shot("qr", folder=Path(folder)).read_bytes()
+    else:
+        pixels = subprocess.check_output(["import", "-display", rig.DISPLAY, "-window", "root", "png:-"])
     jdk = os.environ.get("SCIOPTICON_JDK") or os.environ.get("JAVA_HOME")
     java = str(Path(jdk) / "bin/java") if jdk else "java"
     return subprocess.check_output([java, "-cp", jar, rig.DIR / "DecodeSignIn.java"], input=pixels).decode()
@@ -49,7 +54,7 @@ def scan(jar):
     lookup = call("device?code=" + urllib.parse.quote(code))
     assert lookup["device_name"] == "Sciopticon" and lookup["status"] == "pending"
     assert code not in rig.read_log() and qr not in rig.read_log()
-    print("PASS scanned a valid code from Xvfb without logging it")
+    print("PASS scanned a valid code without logging it")
     return code
 
 

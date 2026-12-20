@@ -111,9 +111,9 @@ def wait_screen(seconds: float = 0.8) -> None:
     time.sleep(seconds)
 
 
-def shot(name: str) -> Path:
-    SHOTS.mkdir(parents=True, exist_ok=True)
-    path = SHOTS / (name + ".png")
+def shot(name: str, *, folder: Path = SHOTS) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / (name + ".png")
     if os.environ.get("RIG_GAMESCOPE"):
         # X11 readback misses the final composition of video and HUD.
         path.unlink(missing_ok=True)
