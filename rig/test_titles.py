@@ -283,8 +283,21 @@ def exercise(root, base, password, headers, movie, series):
     actions("Back Up Up Select")
     wait_log("title-options:series", after=mark)
     assert "navigate:Player" not in read_log()[mark:]
-    actions("Back")
     print("PASS returning from an episode restores More on the title row")
+    text = rig.rendered_text(rig.shot("series-options"), threshold="50%")
+    assert "play a version" in text and "e2" in text, text
+    mark = len(read_log())
+    actions("Down Down Select")
+    wait_log("versions-loaded:count=1", after=mark)
+    drive.tap("Y", .4)
+    actions("Down Select Down Down Select Up Select")
+    log = wait_log("player-started:session=", 20, after=mark)[mark:]
+    assert f"open-player:{episodes()[1]['content_id']}" in log and "episode=S01E02:" in log
+    assert "selected-tracks:audio=1:" in log and "shuffle-start:" not in log
+    stop_version(mark)
+    wait_log("episode-focus:season=1:episode=2:", after=mark)
+    actions("Up Up")
+    print("PASS series options play the selected episode with a one-play track and restore its card")
     for steps, target, watched in (("Down ", "season 1", True), ("", "series", False)):
         mark = len(read_log())
         drive.tap("Y", .4)
@@ -301,7 +314,7 @@ def exercise(root, base, password, headers, movie, series):
     api(base, "library-playback-prefs/" + str(shows), dict(audio_language="eng"), headers, method="PATCH")
     mark = len(read_log())
     drive.tap("Y", .45)
-    actions("Down Down Select")
+    actions("Down Down Down Select")
     wait_log("shuffle-start:series", after=mark)
     wait_log("shuffle-ready:next=true", after=mark)
     wait_log("video-state:PLAYING", after=mark)
@@ -339,7 +352,7 @@ def exercise(root, base, password, headers, movie, series):
 
     mark = len(read_log())
     drive.tap("Y", .4)
-    actions("Down " * 3 + "Select")
+    actions("Down " * 4 + "Select")
     wait_log("shuffle-start:season", after=mark)
     wait_log("shuffle-ready:next=true", after=mark)
     wait_log("video-state:PLAYING", after=mark)

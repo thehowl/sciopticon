@@ -269,7 +269,9 @@ track over HLS and samples short captions after the controls hide. The
 same frame must show the 16:9 pattern at the correct height on the
 Deck's 16:10 display, with black bars clear of the hidden controls.
 Rewinding before the first segment must preserve the session, track
-choices, pause and requested time on the timeline. During shuffle the suite
+choices, pause and requested time on the timeline. From the series menu
+it picks a version and audio track for the second episode and checks that
+the same card regains focus after playback. During shuffle the suite
 checks that the audio menu keeps the commentary name and removes duplicated
 language, codec and layout text. It also checks watched state and collection
 edits. With VLC it starts a second JVM using the app's classes (JDK 21+

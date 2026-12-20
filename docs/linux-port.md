@@ -364,8 +364,11 @@ Added desktop platform actuals/sources:
     edits bound to the profile that opened it, checks the list after an
     uncertain write and falls back to catalog membership on older servers. Owned
     collections can be created, renamed or deleted in For You. Renames
-    and deletes use the server's edit token. The version picker groups
-    files by edition and shows sizes side by side with the source format.
+    and deletes use the server's edit token.
+  - On a series page, **More → Play a version** shows the episode that
+    **Play** or **Resume** would start. Choosing another episode on the
+    rail changes that target. The version picker groups files by edition
+    and shows sizes side by side with the source format.
     It previews automatic audio and subtitles. Changing audio recalculates
     the subtitle preview using the same language, mode, forced caption and
     saved track preferences as playback. The picker leaves Automatic

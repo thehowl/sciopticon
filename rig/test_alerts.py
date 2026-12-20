@@ -331,6 +331,13 @@ def exercise(root, password, headers, movie, series):
     preview("back-to-episodes", "station")
     print("PASS series dates, season count and ratings; episode runtime and local air date alongside the cast")
     drive.tap("RB", .3)
+    actions("Up Up Up")
+    drive.tap("Y", .4)
+    actions("Down Down Select")
+    wait_log("versions-loaded:count=1", after=mark)
+    preview("linked-version", "play a version", "e11")
+    actions("Back Back Down Down Down")
+    preview("linked-return", "lighthouse", "harbor")
     actions("Select")
     started = wait_log("player-started:", 20, after=mark)
     assert "episode=S01E01" in started[mark:] and f"open-player:{first['content_id']}" in started[mark:]
@@ -402,6 +409,13 @@ def exercise(root, password, headers, movie, series):
     assert "secret" not in preview("upcoming", "jul 14", "journey 17", "upcoming", threshold="50%")
     assert "player-started:" not in read_log()[mark:]
     print("PASS missing episodes expand and collapse; unavailable previews keep their dates and hide spoilers")
+    actions("Up Up Up")
+    drive.tap("Y", .45)
+    actions("Down Down Select")
+    wait_log("versions-loaded:count=1", after=mark)
+    text = preview("available-version", "play a version", "mar 1")
+    assert "secret" not in text and "jul 14" not in text, text
+    print("PASS series versions use the playable anchor and its date after browsing a linked or unavailable episode")
 
 
 if __name__ == "__main__":

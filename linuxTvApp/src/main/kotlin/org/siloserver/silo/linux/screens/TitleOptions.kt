@@ -90,6 +90,7 @@ internal fun TitleOptions(
     libraryId: Int?,
     season: Season?,
     episodes: List<EpisodeListItem>,
+    target: EpisodeListItem?,
     related: List<ShelfLink>,
     similar: List<BrowseItem>,
     translation: TvOption?,
@@ -97,7 +98,7 @@ internal fun TitleOptions(
     onBack: () -> Unit,
 ) {
     var confirm by remember { mutableStateOf<WatchedChange?>(null) }
-    var versions by remember { mutableStateOf(false) }
+    var versionId by remember { mutableStateOf<String?>(null) }
     var collections by remember { mutableStateOf(false) }
     val focus = remember { mutableIntStateOf(0) }
     var trailerOwner by remember(item.contentId) { mutableStateOf<AuthScopeSnapshot?>(null) }
@@ -122,8 +123,9 @@ internal fun TitleOptions(
         TitleCollections(app, item.contentId, item.title, onChanged) { collections = false }
         return
     }
-    if (versions) {
-        Versions(app, item.contentId, libraryId) { versions = false }
+    val episodeLabel = target?.label(item.episodeLabels)
+    versionId?.let { id ->
+        Versions(app, id, libraryId, episodeLabel) { versionId = null }
         return
     }
 
@@ -146,7 +148,11 @@ internal fun TitleOptions(
             val name = season.label().lowercase()
             watched(season.contentId, name, season.userData?.played)
         }
-        if (item.type != "series") add(TvOption("Play a version") { versions = true })
+        if (item.type != "series") {
+            add(TvOption("Play a version") { versionId = item.contentId })
+        } else if (target != null) {
+            add(TvOption("Play a version    ·    $episodeLabel") { versionId = target.contentId })
+        }
         if (item.type == "series" && shuffle.supports(ShuffleScopeKind.SERIES)) {
             add(TvOption("Shuffle series") { shuffle.play(ShuffleScopeKind.SERIES, item.contentId, libraryId) })
         }
@@ -232,7 +238,7 @@ private class VersionOption(
 }
 
 @Composable
-internal fun Versions(app: SiloAppState, id: String, libraryId: Int?, onBack: () -> Unit) {
+internal fun Versions(app: SiloAppState, id: String, libraryId: Int?, episodeLabel: String?, onBack: () -> Unit) {
     var options by remember { mutableStateOf(emptyList<VersionOption>()) }
     val focus = remember { mutableIntStateOf(0) }
     var configuring by remember { mutableStateOf(false) }
@@ -305,7 +311,8 @@ internal fun Versions(app: SiloAppState, id: String, libraryId: Int?, onBack: ()
             "{Select} ${current.start}     {Back} Cancel\n{Options} $more"
         }
     }
-    TvOptionList("Play a version", choices, onBack, hint, error, focus = focus,
+    val title = if (episodeLabel == null) "Play a version" else "Play a version\n$episodeLabel"
+    TvOptionList(title, choices, onBack, hint, error, focus = focus,
         onOptions = { if (it in options.indices) configuring = true }, preview = {
             if (current == null) return@TvOptionList
             if (current.description.isNotBlank()) {

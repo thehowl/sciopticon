@@ -560,7 +560,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         return
     }
     if (titleOptions && item != null) {
-        TitleOptions(appState, item, libraryId, season, episodes, related, similar.orEmpty(), translation,
+        TitleOptions(appState, item, libraryId, season, episodes, target.takeUnless { retry }, related, similar.orEmpty(), translation,
             onChanged = { titleOptions = false; reload++ }, onBack = { titleOptions = false })
         return
     }
@@ -864,7 +864,7 @@ private fun EpisodeOptions(
     }
     var versions by remember { mutableStateOf(false) }
     if (versions) {
-        Versions(appState, episode.contentId, libraryId) { versions = false }
+        Versions(appState, episode.contentId, libraryId, episode.label(labels)) { versions = false }
         return
     }
     TvOptionList(
