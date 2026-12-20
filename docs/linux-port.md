@@ -244,8 +244,12 @@ Added desktop platform actuals/sources:
     Automatic description translation requires a featured row, a full second
     of focus and a live check of the profile's target language. Hidden episode
     descriptions never trigger translation here.
-  - Movies/Shows grids switch between libraries and fetch additional pages
-    with catalog continuation tokens. Library options use shared catalog
+  - Movies, Shows and Audio each remember the last library chosen on this
+    device for the current server, account and profile. Home opens first.
+    A short response that omits a saved library is checked again. If the
+    library is hidden or gone, the first visible one of that type replaces
+    it. Grids fetch additional pages with catalog continuation tokens.
+    Library options use shared catalog
     filters for video and audiobooks, with multiple selections, all/any
     matching, title initials and saved sort and filter choices for each profile
     and library. Viewers can keep changes for the current session only.

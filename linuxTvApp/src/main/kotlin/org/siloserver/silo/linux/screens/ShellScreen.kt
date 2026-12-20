@@ -1059,16 +1059,6 @@ internal fun GridCardActions(app: SiloAppState, item: BrowseItem, close: () -> U
 private val personalSections = listOf("Watchlist", "Favorites", "History", "Discover")
 private val personalLabels = listOf("menu_watchlist", "menu_favorites", "menu_history", "requests_hub_discover")
 
-private fun SiloAppState.switchSection(tab: ShellTab, index: Int) {
-    if (browseSection[tab] == index) return
-    browsePrefix.remove(tab)
-    browseJump.remove(tab)
-    browseSection[tab] = index
-    if (tab == ShellTab.ForYou) discoverFocus = null
-    browseReturn.remove(tab)
-    browseFocus[tab] = 0
-}
-
 @Composable
 private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: ShellContentInput) {
     val strings = LocalStrings.current

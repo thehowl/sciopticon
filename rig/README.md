@@ -103,6 +103,7 @@ python3 rig/test_speed_hold.py      # temporary 2× and restoration of the previ
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
 python3 rig/test_playback_modes.py  # Next episode and Theme music on a disposable household
 python3 rig/test_foreground.py  # library visibility, viewing preferences and profile changes on Xvfb
+python3 rig/test_library_selection.py  # saved libraries across restarts, viewer changes and hidden libraries (Xvfb)
 python3 rig/test_app_language.py  # profile language and translated controller screens (Xvfb, Tesseract)
 python3 rig/test_reconnect.py   # partial outages and automatic and manual reconnect on Xvfb
 python3 rig/test_session_expiry.py  # saved login renewal and account switching on Xvfb
@@ -458,6 +459,9 @@ list on a disposable server while the window is inactive. It checks which
 library stays selected and the saved profile count during an outage. It
 delays a settings response until after a new edit to verify that the
 viewer’s choice survives.
+The library selection suite omits a saved library from the first response
+after a restart. It checks the retry, independent choices for two tabs and
+two viewers, and replacement of a hidden selection after a second restart.
 The reconnect suite interrupts discovery and library reads independently.
 It checks tab visibility, controller retry, automatic recovery and anonymous
 server checks that pause during playback.

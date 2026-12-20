@@ -509,6 +509,34 @@ class SiloAppState(
     val browseSection = mutableStateMapOf<ShellTab, Int>()
     internal var discoverFocus by mutableStateOf<SectionFocus?>(null)
 
+    private val libraryTabs = listOf(ShellTab.Movies, ShellTab.Shows, ShellTab.Audio)
+
+    private fun librarySelectionKey(tab: ShellTab): String? {
+        val server = serverRegistry.activeEntry.value ?: return null
+        val account = server.accountId ?: return null
+        val viewer = activeProfile?.id ?: return null
+        return "selected-library:${server.id}:$account:$viewer:$tab"
+    }
+
+    private fun savedLibraryId(tab: ShellTab) =
+        librarySelectionKey(tab)?.let { preferences.getString(it)?.toIntOrNull() }
+
+    private fun rememberLibrary(tab: ShellTab, id: Int) {
+        val key = librarySelectionKey(tab) ?: return
+        preferences.edit().putInt(key, id).apply()
+    }
+
+    internal fun switchSection(tab: ShellTab, index: Int) {
+        if (browseSection[tab] == index) return
+        if (tab == ShellTab.ForYou) discoverFocus = null
+        else rememberLibrary(tab, librariesFor(tab).getOrNull(index)?.id ?: return)
+        browsePrefix.remove(tab)
+        browseJump.remove(tab)
+        browseSection[tab] = index
+        browseReturn.remove(tab)
+        browseFocus[tab] = 0
+    }
+
     private fun filterKey(filterId: String): String {
         val server = serverRegistry.activeEntry.value
         return "library:${server?.id}:${server?.accountId}:${activeProfile?.id}:$filterId:$selectedTab"
@@ -1110,13 +1138,15 @@ class SiloAppState(
         librariesJob?.cancel()
         // Desktop keeps the visible list here, without an offline catalog cache.
         val known = libraries.mapTo(mutableSetOf()) { it.id }
+        // A short first response after launch must not evict a saved choice.
+        val expected = known.ifEmpty { libraryTabs.mapNotNullTo(mutableSetOf(), ::savedLibraryId) }
         librariesLoading = known.isEmpty()
         librariesJob = scope.launch {
             val checkedAt = accessChanges.connectionTime()
             // Silo still lists libraries the viewer hid on another device.
             if (onReturn) hiddenLibraries.refresh()
-            val result = if (known.isEmpty() && !onReturn) personalDataRepository.listUserLibraries()
-                else personalDataRepository.recheckUserLibraries(known)
+            val result = if (expected.isEmpty() && !onReturn) personalDataRepository.listUserLibraries()
+                else personalDataRepository.recheckUserLibraries(expected)
             ensureActive()
             librariesLoading = false
             // A successful visibility change still applies to the last good
@@ -1139,16 +1169,17 @@ class SiloAppState(
     }
 
     private fun updateLibraries(visible: List<UserLibrary>) {
-        val tabs = listOf(ShellTab.Movies, ShellTab.Shows, ShellTab.Audio)
-        val selected = tabs.associateWith { tab -> librariesFor(tab).getOrNull(browseSection[tab] ?: 0)?.id }
+        val selected = libraryTabs.associateWith { tab -> librariesFor(tab).getOrNull(browseSection[tab] ?: 0)?.id }
         libraries = visible
-        for ((tab, id) in selected) {
+        for ((tab, current) in selected) {
             val choices = librariesFor(tab)
             if (choices.isEmpty() && selectedTab == tab) selectedTab = ShellTab.Home
-            if (id == null) continue
+            val saved = savedLibraryId(tab)
+            val id = current ?: saved ?: continue
             val index = choices.indexOfFirst { it.id == id }
             browseSection[tab] = index.coerceAtLeast(0)
             if (index < 0) {
+                if (saved != null && choices.isNotEmpty()) rememberLibrary(tab, choices.first().id)
                 browseReturn.remove(tab)
                 browseFocus.remove(tab)
                 browsePrefix.remove(tab)
