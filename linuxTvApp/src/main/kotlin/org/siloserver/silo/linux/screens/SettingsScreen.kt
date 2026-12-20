@@ -356,7 +356,7 @@ internal fun AccountsScreen(app: SiloAppState, onExit: () -> Unit, adding: Boole
         if (groups.isNotEmpty()) headings[size] = "Other options"
         add(TvOption("Connect to another server") { app.navigate(AppRoute.AddServer) })
         add(TvOption("Exit Sciopticon", onExit))
-        add(TvOption("Back") { app.back() })
+        if (app.canGoBack) add(TvOption("Back") { app.back() })
     }
     TvOptionList("Accounts and servers", actions, { app.back() },
         "Choose a saved account to open its profile picker.", error, changing, focus = focus, heading = headings::get)

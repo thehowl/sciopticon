@@ -564,14 +564,17 @@ internal fun CreateAccountScreen(appState: SiloAppState, backToLogin: (() -> Uni
 private data class Quad(val a: String, val b: String?, val c: String, val d: Boolean)
 
 @Composable
-fun LoginScreen(appState: SiloAppState, serverUrl: String) {
+fun LoginScreen(appState: SiloAppState, route: AppRoute.Login) {
+    val serverUrl = route.serverUrl
     var options by remember(serverUrl) { mutableStateOf(SignInOptions.PasswordOnly) }
     var signupEnabled by remember(serverUrl) { mutableStateOf(false) }
     var signup by remember(serverUrl) { mutableStateOf(false) }
     var useCode by remember(serverUrl) { mutableStateOf(false) }
-    var username by remember(serverUrl) { mutableStateOf("") }
-    var password by remember(serverUrl) { mutableStateOf("") }
-    var focused by remember { mutableStateOf(0) }
+    var username by remember(route) {
+        mutableStateOf(if (route.expired) appState.serverRegistry.activeAccount.value?.username.orEmpty() else "")
+    }
+    var password by remember(route) { mutableStateOf("") }
+    var focused by remember(route) { mutableStateOf(if (username.isBlank()) 0 else 1) }
     var editingField by remember { mutableStateOf<Int?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -681,7 +684,7 @@ fun LoginScreen(appState: SiloAppState, serverUrl: String) {
     }
 
     OnboardingScaffold(
-        title = "Sign in",
+        title = if (route.expired) "Sign in again" else "Sign in",
         subtitle = if (appState.preferences.persistent) serverUrl else "$serverUrl\nSaved data unavailable. Sign-in lasts until you exit.",
     ) {
         if (credentials) {

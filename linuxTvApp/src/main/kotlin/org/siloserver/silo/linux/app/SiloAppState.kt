@@ -170,7 +170,7 @@ sealed interface AppRoute {
     }
     data object Starting : AppRoute
     data object ServerSetup : AppRoute
-    data class Login(val serverUrl: String) : AppRoute
+    data class Login(val serverUrl: String, val expired: Boolean = false) : AppRoute
     data object SetupAdmin : AppRoute
     data object PasswordChange : AppRoute
     data object Profiles : AppRoute
@@ -460,6 +460,7 @@ class SiloAppState(
     var route by mutableStateOf<AppRoute>(AppRoute.Starting)
         private set
     private val backStack = mutableStateListOf<AppRoute>()
+    internal val canGoBack get() = backStack.isNotEmpty()
 
     var profiles by mutableStateOf<List<Profile>>(emptyList())
         private set
@@ -609,6 +610,21 @@ class SiloAppState(
         if (bootstrapped) return
         bootstrapped = true
         scope.launch {
+            tokenManager.sessionExpired.collect {
+                // Only the shared session owner can declare a login expired.
+                // A late event must not displace a newly selected account.
+                val entry = serverRegistry.activeEntry.value ?: return@collect
+                if (serverRegistry.activeAccount.value?.needsSignIn != true) return@collect
+                clearBrowseState()
+                activeProfile = null
+                profiles = emptyList()
+                profilesLoading = false
+                profilesError = null
+                backStack.clear()
+                replace(signedOutDestination(entry))
+            }
+        }
+        scope.launch {
             val entry = serverRegistry.activeEntry.value
             if (entry == null || cleartextConsent.requiresApproval(entry.url)) {
                 route = AppRoute.ServerSetup
@@ -616,16 +632,27 @@ class SiloAppState(
             }
             val token = runCatching { tokenManager.getAccessToken() }.getOrNull()
             if (token.isNullOrBlank()) {
-                val setup = authRepository.getSetupStatus(entry.url)
-                route = if (setup is ApiResult.Success && setup.data.needsSetup) {
-                    AppRoute.SetupAdmin
-                } else {
-                    AppRoute.Login(entry.url)
+                val destination = signedOutDestination(entry)
+                if (destination is AppRoute.Login && !destination.expired) {
+                    val setup = authRepository.getSetupStatus(entry.url)
+                    if (setup is ApiResult.Success && setup.data.needsSetup) {
+                        route = AppRoute.SetupAdmin
+                        return@launch
+                    }
                 }
+                route = destination
                 return@launch
             }
             restoreSession()
         }
+    }
+
+    private fun signedOutDestination(server: ServerEntry): AppRoute {
+        val active = serverRegistry.activeAccount.value
+        if (serverRegistry.accounts.value.any { !it.needsSignIn && it.localAccountId != active?.localAccountId }) {
+            return AppRoute.Accounts
+        }
+        return AppRoute.Login(server.url, expired = active?.needsSignIn == true)
     }
 
     private suspend fun restoreSession() {
@@ -645,7 +672,9 @@ class SiloAppState(
         }
         profilesLoading = true
         profilesError = null
-        when (val result = profileRepository.householdProfiles()) {
+        val result = profileRepository.householdProfiles()
+        if (route != AppRoute.Starting) return
+        when (result) {
             is ApiResult.Success -> {
                 onProfilesLoaded(result.data, entry.accountId)
                 val selected = result.data.profiles.firstOrNull { it.id == storedProfileId }
@@ -665,7 +694,7 @@ class SiloAppState(
                 profilesError = result.displayError("Couldn't load profiles.")
                 // An expired saved login should go back to the sign-in screen.
                 if (result.code == 401 || result.error.contains("token", ignoreCase = true)) {
-                    route = AppRoute.Login(entry.url)
+                    route = AppRoute.Login(entry.url, expired = true)
                 } else {
                     route = AppRoute.Profiles
                 }
@@ -719,7 +748,7 @@ class SiloAppState(
         if (cleartextConsent.requiresApproval(server.url)) {
             return "Connect to ${server.url} first to approve its HTTP connection."
         }
-        val login = AppRoute.Login(server.url)
+        val login = AppRoute.Login(server.url, expired = account?.needsSignIn == true)
         // Adding a second account on the same server can be cancelled without
         // disturbing the current viewer or replacing their session.
         if (account == null && serverRegistry.activeServerId.value == server.id) {
@@ -742,6 +771,7 @@ class SiloAppState(
             }
         }
         if (account == null || account.needsSignIn || tokenManager.getAccessToken().isNullOrBlank()) {
+            backStack.add(AppRoute.Accounts)
             replace(login)
         } else {
             profileRepository.clearProfile()
@@ -798,7 +828,6 @@ class SiloAppState(
             val entering = pendingPinProfile.takeIf { screen == AppRoute.Profiles }
             onAuthenticated()
             pendingPinProfile = entering
-            profileMenuOpen = false
             verifyingAgain = true
             trace("profile-verification:picker")
         }
@@ -1196,6 +1225,7 @@ class SiloAppState(
         // The shell outlives profile and server changes. Do not expose a
         // previous viewer's Home, search history or late library responses.
         profilesJob?.cancel()
+        profileMenuOpen = false
         pendingPinProfile = null
         verifyingAgain = false
         requestsFeature.reset()

@@ -95,6 +95,7 @@ python3 rig/test_speed_hold.py      # temporary 2× and restoration of the previ
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
 python3 rig/test_foreground.py  # library visibility, viewing preferences and profile changes on Xvfb
 python3 rig/test_reconnect.py   # partial outages and automatic and manual reconnect on Xvfb
+python3 rig/test_session_expiry.py  # saved login renewal and account switching on Xvfb
 python3 rig/test_up_next.py   # previews, spoilers and autoplay (Tesseract with English data)
 python3 rig/test_library_rows.py  # profile-specific Home and library rows
 python3 rig/test_legacy_taps.py  # local audiobook skips and explicit import after upgrade
@@ -298,6 +299,10 @@ the library and Silo acknowledges the final stop.
 The profile verification suite changes a PIN while browsing, during playback
 and while the app is closed. It checks that a pending stop survives relaunch
 and settles on the verified viewer’s next playback.
+
+The session expiry suite simulates a temporary failure and an expired
+login. It checks the saved username, navigation history, account count
+after signing in again and access to a second household after relaunch.
 
 The alerts suite checks week jumps, filter shortcuts, retry and navigation
 past empty days. It moves a release to another day and delays a reorder to

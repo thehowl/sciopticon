@@ -126,6 +126,10 @@ Added desktop platform actuals/sources:
     count while it refreshes. Switching accounts opens the profile picker.
     You can give a server a local nickname, sign out one account or confirm
     removal of all the saved logins for a server.
+  - When Silo expires the active login, Sciopticon closes that viewer’s
+    pages and shows **Accounts and servers** if another login is available.
+    Otherwise **Sign in again** opens with the saved username. A temporary
+    failure to renew the login leaves the viewer signed in.
   - If Silo requires profile verification again, Sciopticon keeps the login
     and reloads **Who's watching?**. The previous viewer's pages leave the
     navigation history. During playback the prompt waits until you leave

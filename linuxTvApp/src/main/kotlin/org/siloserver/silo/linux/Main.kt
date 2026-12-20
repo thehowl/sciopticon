@@ -247,7 +247,7 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
         when (route) {
             AppRoute.Starting -> LoadingView("Starting Sciopticon…")
             AppRoute.ServerSetup, AppRoute.AddServer -> ServerSetupScreen(appState, onExit, adding = route == AppRoute.AddServer)
-            is AppRoute.Login -> LoginScreen(appState, route.serverUrl)
+            is AppRoute.Login -> LoginScreen(appState, route)
             AppRoute.SetupAdmin -> CreateAccountScreen(appState)
             AppRoute.PasswordChange -> PasswordChangeScreen(appState)
             AppRoute.Profiles -> ProfilesScreen(appState)
