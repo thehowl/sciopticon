@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Change a viewer's PIN from a second client on a disposable household."""
+import json
 import os
 import secrets
 import tempfile
@@ -34,6 +35,13 @@ def exercise(root, base):
         wait_log("home-loaded:", after=mark)
         wait_screen(.5)
 
+    def play_movie():
+        mark = len(read_log())
+        drive.tap("RB", .5)
+        wait_log("library-loaded:Movies:", after=mark)
+        drive.tap("X", .5)
+        wait_log("video-state:PLAYING", after=mark)
+
     connect(base, root / "app")
     fill("owner", password)
     actions("Select")
@@ -63,11 +71,8 @@ def exercise(root, base):
     assert read_log()[mark:].count("profile-verification:picker") == 1
     print("PASS the profile picker recovers its own refused household read exactly once")
 
-    drive.tap("RB", .5)
-    wait_log("library-loaded:Movies:", after=mark)
     mark = len(read_log())
-    drive.tap("X", .5)
-    wait_log("video-state:PLAYING", after=mark)
+    play_movie()
     change_pin()
     drive.tap("X", .5)
     wait_log("video-state:PAUSED", after=mark)
@@ -81,6 +86,9 @@ def exercise(root, base):
     wait_log("profile-verification:picker", after=resume)
     choose()
     assert read_log()[mark:].count("profile-verification:picker") == 1
+    journal = rig.DATA / "playback-journal.json"
+    previous, = json.loads(journal.read_text())
+    assert previous["stop"] and not previous["terminal"]
     print("PASS an active movie stays playable until exit and the new PIN opens Home")
 
     rig.stop_app()
@@ -90,6 +98,15 @@ def exercise(root, base):
     assert "home-loaded:" not in read_log() and "navigate:Login" not in read_log()
     choose()
     print("PASS a PIN change while closed reloads the household at startup without a second sign-in")
+    play_movie()
+    sessions = json.loads(journal.read_text())
+    assert any(s["sessionId"] == previous["sessionId"] and s["terminal"] for s in sessions)
+    assert any(s["sessionId"] != previous["sessionId"] and not s["terminal"] for s in sessions)
+    actions("Back")
+    wait_log("acknowledged=true")
+    assert all(s["terminal"] for s in json.loads(journal.read_text()))
+    assert all(ok for ok, _, _ in rig.TESTS)
+    print("PASS the verified viewer's next playback after relaunch settles the pending stop")
 
 
 if __name__ == "__main__":

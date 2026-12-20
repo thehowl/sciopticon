@@ -294,6 +294,10 @@ intro during playback and sends pause, message, resume and stop commands
 from a disposable admin account. Both paths check that the app returns to
 the library and Silo acknowledges the final stop.
 
+The profile verification suite changes a PIN while browsing, during playback
+and while the app is closed. It checks that a pending stop survives relaunch
+and settles on the verified viewer’s next playback.
+
 The alerts suite checks week jumps, filter shortcuts, retry and navigation
 past empty days. It moves a release to another day and delays a reorder to
 check focus after detail and after further input. It also checks
