@@ -45,7 +45,7 @@ Sciopticon on `main` and [Silo for Android](https://github.com/Silo-Server/silo-
 | Interface language | Selectable | Selectable | English only |
 | Main controls | Remote or gamepad | Touch, double-tap to skip, hold for 2× | Gamepad or keyboard, hold for 2× during solo video |
 | Resume from the device home screen | Watch Next | No | No |
-| YouTube trailers | Open in another app | Open in another app | Scan a QR code on another device |
+| YouTube trailers | Open in another app | Open in another app | Open in a browser if available, or scan a QR code |
 | Notifications | No inbox in the menu | Push alerts and linked inbox | In-app inbox |
 | Viewing history | History page | No menu entry | History page |
 | Personal collections | Browse and shuffle | Create and change contents | Create, edit, rename and delete |

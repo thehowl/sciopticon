@@ -320,9 +320,11 @@ Added desktop platform actuals/sources:
     the active profile and leaves access restrictions unchanged.
   - Configurable title art and opt-in theme music. On supported servers,
     catalog descriptions can be translated on demand or automatically.
-    Local extras start at zero with their own file ID. External trailers
-    open on another device via a QR code. On servers that allow it, a
-    movie or series menu can request a trailer search. A single POST
+    Local extras start at zero with their own file ID. YouTube trailers
+    show a QR code and an **Open in browser** action. Only that action
+    sends the public watch URL to `xdg-open`. The QR code stays visible
+    if the session has no browser. On servers that allow it, a movie
+    or series menu can request a trailer search. A single POST
     queues the search. The client checks for results under the original
     profile for up to two minutes or until the viewer leaves. When new
     videos arrive, the first playable addition receives focus.
@@ -742,8 +744,8 @@ of a manual pause.
 - Title checks cover short and truncated descriptions, moving and
   selecting within one frame and navigating while versions load. A loopback
   server varies trailer permissions, delays new results and simulates lost
-  responses. The rig checks that leaving cancels further reads and that
-  the selected trailer's QR code contains the new video ID.
+  responses. The rig checks that leaving cancels further reads, then
+  compares the new video ID in the QR code and browser request.
 - Split video checks use two scanned movie discs and a split episode.
   They cover controller seeks, saved progress, Start Over, Replay, shuffle,
   local chapter and marker times, and phone control through Up Next.

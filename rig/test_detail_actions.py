@@ -86,6 +86,16 @@ def move_and_select(direction):
 
 def exercise(root, link):
     password, headers, link.movie, _ = setup(link.origin)
+    # Keep browser requests inside the fixture, including in Gaming Mode.
+    opener = root / "xdg-open"
+    opener.write_text("""#!/bin/sh
+test "$#" = 1 || exit 1
+echo "$1" >> "$SCIOPTICON_DATA_DIR/links"
+test -f "$SCIOPTICON_DATA_DIR/accept"
+""")
+    opener.chmod(0o700)
+    os.environ["PATH"] = str(root) + os.pathsep + os.environ["PATH"]
+    links = root / "app" / "links"
     profile = headers["X-Profile-Id"]
     library = next(lib["id"] for lib in api(link.origin, "user/libraries", headers=headers)["items"]
                    if lib["type"] == "movies")
@@ -199,9 +209,29 @@ def exercise(root, link):
     wait_screen(.45)
     rig.shot("found")
     actions("Select")
-    assert decode_qr(qr_classpath()).strip() == "https://youtu.be/abcdef12345"
+    jar = qr_classpath()
+    assert decode_qr(jar).strip() == "https://youtu.be/abcdef12345"
+    assert not links.exists()
     print("PASS cooldown, disabled, rate limited and lost responses issue no repeat POST")
     print("PASS search retains the library and profile and focuses the new playable trailer with the correct QR code")
+    rig.shot("trailer")
+    actions("Select")
+    watch = "https://www.youtube.com/watch?v=abcdef12345"
+    wait_log("trailer-open:failed", after=mark)
+    assert links.read_text().splitlines() == [watch]
+    wait_screen(.35)
+    rig.shot("trailer-no-browser")
+    assert decode_qr(jar).strip() == "https://youtu.be/abcdef12345"
+    (root / "app" / "accept").touch()
+    actions("Select")
+    wait_log("trailer-open:requested", after=mark)
+    actions("Back Select")
+    assert decode_qr(jar).strip() == "https://youtu.be/abcdef12345"
+    mark = len(read_log())
+    actions("Back Up Select Select")
+    wait_log("trailer-open:requested", after=mark)
+    assert links.read_text().splitlines() == [watch, watch, watch.replace("abcdef", "Abcdef")]
+    print("PASS explicit browser requests preserve the video ID, QR fallback, retry and extras focus")
 
 
 if __name__ == "__main__":

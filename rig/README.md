@@ -263,8 +263,9 @@ The detail actions suite moves focus and immediately selects Favorites
 to check that Watchlist stays untouched. It also navigates while versions
 load, then opens the first version's track menu. A loopback proxy varies
 description length, trailer permissions, responses and available trailers. It
-checks cancellation and decodes the selected trailer's QR code in memory
-without opening YouTube.
+checks cancellation and decodes the selected trailer's QR code in memory.
+A private `xdg-open` records the browser request, refuses it once and
+accepts a retry without opening YouTube.
 
 The buffering suite creates its own server. A loopback proxy throttles a
 generated video after startup. The test checks the measured throughput, the
