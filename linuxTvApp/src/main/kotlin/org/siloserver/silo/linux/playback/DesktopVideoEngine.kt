@@ -65,6 +65,7 @@ data class VideoTrackChoice(val id: Int, val label: String)
 class VlcFrame {
     val bitmap = Bitmap()
     var aspectRatio: Float? = null
+    var burnedIn = false
 }
 
 /**
@@ -78,7 +79,8 @@ class VlcFrame {
 class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleAppearance) : VideoEngine {
     override val name = "vlc"
     private var audioOnly = false
-    private var needPosterFrame = false
+    var refreshBurnedSubtitles = false
+    private var posterAttempts = 0
     private var initialTimeMs = 0L
     private var seekTargetMs: Long? = null
     private var seekStartNs = 0L
@@ -220,11 +222,20 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
     override fun play(url: String, startSeconds: Double, audioOnly: Boolean, startPaused: Boolean, hls: Boolean): Boolean {
         this.audioOnly = audioOnly
         initialTimeMs = (startSeconds * 1000).toLong()
-        // Stepping past frame zero on a paused track change can drop the first WebVTT cue.
-        needPosterFrame = startPaused && !audioOnly && initialTimeMs == 0L && !hasRetainedFrame
+        posterAttempts = when {
+            !startPaused || audioOnly -> 0
+            // HLS preroll can consume several frame requests before delivering a picture.
+            refreshBurnedSubtitles -> 5
+            // Stepping past frame zero on a paused track change can drop the first WebVTT cue.
+            initialTimeMs == 0L && !hasRetainedFrame -> 1
+            else -> 0
+        }
         val options = buildList {
             if (audioOnly) add(":no-video")
             if (startPaused) add(":start-paused")
+            // VLC's frame threads can hold the new picture until resume. Slice
+            // threads work within a single frame, even when playback is paused.
+            if (refreshBurnedSubtitles) add(":avcodec-options={thread_type=slice}")
             add(":network-caching=1200")
             add(":file-caching=300")
             // VLC treats zero as "use the live edge" on a growing HLS playlist.
@@ -265,17 +276,17 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
     }
 
     override fun resume() {
+        posterAttempts = 0
         if (seekTargetMs != null) seekStartNs = System.nanoTime()
         runCatching { player.controls().play() }
     }
 
     override fun state(): State {
         val state = terminalState ?: player.status().state()
-        // libvlc starts paused before its callback surface receives frame zero.
-        // Decode one frame so the room can announce readiness without playing audio.
-        if (needPosterFrame && state == State.PAUSED) {
-            needPosterFrame = false
-            if (!ready) player.controls().nextFrame()
+        if (posterAttempts > 0 && state == State.PAUSED && frameGeneration.value == 0L &&
+            (!refreshBurnedSubtitles || player.video().track() >= 0)) {
+            posterAttempts--
+            player.controls().nextFrame()
         }
         return state
     }
@@ -300,6 +311,7 @@ class DesktopVideoEngine(private val hasRetainedFrame: Boolean, style: SubtitleA
     override fun seekable() = player.status().isSeekable
 
     override fun seekTo(ms: Long) {
+        posterAttempts = 0
         initialTimeMs = 0L
         runCatching {
             val target = ms.coerceAtLeast(0L)

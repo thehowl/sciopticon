@@ -73,6 +73,7 @@ python3 rig/test_version_switch.py # active track focus, reordered tracks and re
 python3 rig/test_video_parts.py # split movies and episodes, whole-title progress and phone control (Python 3.13+)
 python3 rig/test_seek_preview.py # thumbnail placement, title clock and buffered progress (Tesseract with English data)
 python3 rig/test_embedded_subtitles.py # mpv and a server with embedded_subtitles_v1
+python3 rig/test_burned_subtitles.py   # VobSub burn-in and returning to Off (Tesseract with English data)
 python3 rig/test_search.py    # featured translation, scoped people and request results
 python3 rig/test_titles.py    # versions, automatic subtitles, collections and shuffle (Tesseract with English data)
 python3 rig/test_track_preferences.py  # movie and series defaults, retry and one-play overrides (Tesseract with English data)
@@ -332,6 +333,12 @@ phone and check that changing subtitles keeps the new audio and pause state.
 The embedded subtitle suite samples a positioned ASS sign before, during
 and after opening the playback menu. It checks that closing the menu brings
 the sign back on the same paused frame without a seek or decoder restart.
+
+The burn-in suite generates a VobSub track and selects it while paused.
+It samples the picture to verify that the cue appears on the transcoded
+stream and disappears when Off restores the original at the same position.
+It checks the menu explanation and, with `SCIOPTICON_RIG_REMOTE=1`,
+verifies that the phone cannot move or retime burned-in captions.
 
 The subtitle sync suite needs a server with external subtitle sync enabled.
 It controls the worker’s responses and disables the playback socket for

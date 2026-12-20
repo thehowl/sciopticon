@@ -57,7 +57,7 @@ internal class RemotePlayer(
     // Keep an approved phone on the new episode's clock while the decoder opens.
     // Track IDs and transport controls belong to the ready decoder only.
     private val choices = if (loading) null else VideoChoices(session, video)
-    private val mpv = if (loading) null else video as? MpvVideoEngine
+    private val positionPlayer = if (choices?.burnedIn == false) video as? MpvVideoEngine else null
 
     fun state() =
         SiloCastPlaybackState(
@@ -72,7 +72,7 @@ internal class RemotePlayer(
             activeQualityId = choices?.activeQuality ?: session.request.qualityPreference, isQualitySwitching = changing(),
             videoGravity = sizing.value.wire, supportsVideoGravity = true, hdrEnabled = false, supportsHDRToggle = false,
             supportsSubtitleDelay = choices?.canDelay == true, subtitleSyncMs = delayMs().toInt(),
-            supportsSubtitlePosition = mpv != null, subtitlePosition = mpv?.subtitlePosition?.wire,
+            supportsSubtitlePosition = positionPlayer != null, subtitlePosition = positionPlayer?.subtitlePosition?.wire,
             playbackSpeed = speed(), volume = remote.volume, isMuted = remote.muted,
             hasNextEpisode = nextTitle() != null, nextEpisodeTitle = nextTitle(),
         )
@@ -118,7 +118,7 @@ internal class RemotePlayer(
                 choices.selectSubtitle(track)?.let { replan(choices.quality, it) }
             }
             Command.SetSubtitlePosition -> {
-                val player = mpv ?: return false
+                val player = positionPlayer ?: return false
                 val position = command.value?.remotePosition() ?: return false
                 player.subtitlePosition = position
                 remote.positionOverride.value = position

@@ -252,7 +252,8 @@ internal class VideoChoices(
     val audioId: Int? get() = engine.audioTrack().takeIf { it >= 0 }?.let { if (replanAudio) tracks.audio?.index else it }
     val subtitleId: Int? get() = if (inventory.isEmpty()) engine.subtitleTrack().takeIf { it >= 0 }
         else session.plan.resolvedSelectedSubtitleIndex()?.takeIf { id -> subtitles.any { it.id == id } }
-    val canDelay get() = engine.subtitleTrack() >= 0 || tracks.subtitle != null && session.plan.subtitle.artifact != null
+    val burnedIn = session.burnedIn
+    val canDelay get() = !burnedIn && (engine.subtitleTrack() >= 0 || tracks.subtitle != null && session.plan.subtitle.artifact != null)
 
     /** Returns the new selection only when the server must change the plan. */
     fun selectAudio(option: TrackOption?): SelectedPlaybackTracksV3? {

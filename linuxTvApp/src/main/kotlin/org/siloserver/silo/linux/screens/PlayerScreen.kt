@@ -851,6 +851,11 @@ private fun PlayerAttempt(
             } else fail(message)
         }
         val confirmTracks = session.localAudioSelection || session.plan.subtitle.embedded != null
+        if (video is DesktopVideoEngine && session.audio == null) {
+            // The retained picture may have the wrong server-rendered caption.
+            video.refreshBurnedSubtitles = startPaused && (session.burnedIn || frame.burnedIn)
+            frame.burnedIn = session.burnedIn
+        }
         if (!video.play(relay.streamUrl, timeline.playerStartSeconds, audioOnly = session.audio != null, hls = session.hls,
                 startPaused = startPaused || party != null || confirmTracks)) {
             failedToStart("Couldn't open the stream.")

@@ -305,7 +305,7 @@ internal fun PlaybackOptions(
             row("Audio track", activeAudio)
             val subtitle = plan.subtitle
             val rendering = when {
-                subtitle.mode == PlaybackSubtitleModeV3.BURN_IN -> "Burned into video"
+                media.burnedIn -> "Burned into video"
                 subtitle.hlsRendition != null -> "HLS track"
                 subtitle.embedded != null -> "Embedded"
                 subtitle.artifact != null -> if (subtitle.mode == PlaybackSubtitleModeV3.CONVERT) "Converted file" else "Separate file"
@@ -388,7 +388,7 @@ internal fun PlaybackOptions(
             if (remote != null) {
                 add(Choice("Find and manage subtitles") { tools = true })
             }
-            if (app.viewing.supports(PlaybackSettingsKeys.SubtitleAppearance)) {
+            if (!media.burnedIn && app.viewing.supports(PlaybackSettingsKeys.SubtitleAppearance)) {
                 add(Choice("Subtitle appearance") { appearance = true })
             }
         }
@@ -547,6 +547,11 @@ internal fun PlaybackOptions(
                         }
                     }
                 }
+            }
+            if (page == "Subtitles" && media.burnedIn) {
+                Text("These subtitles are burned into the video. Their timing and appearance are fixed.",
+                    modifier = Modifier.padding(horizontal = 12.dp), color = TvColors.SecondaryText,
+                    style = MaterialTheme.typography.bodyMedium)
             }
             if (remote != null && page == "Playback" && choices[index].text == "Remote Control") {
                 val help = when {

@@ -56,6 +56,7 @@ import org.siloserver.silo.model.navigation.tvMediaModeForLibraryType
 import org.siloserver.silo.model.playback.QUALITY_CHANGE_V3_OPERATION
 import org.siloserver.silo.model.playback.QUALITY_ORIGINAL_V3
 import org.siloserver.silo.model.playback.PlaybackSubtitleDecisionV3
+import org.siloserver.silo.model.playback.PlaybackSubtitleModeV3
 import org.siloserver.silo.model.playback.PlaybackTrackIdentityV3
 import org.siloserver.silo.model.playback.SEEK_REANCHOR_V3_FEATURE
 import org.siloserver.silo.model.playback.SUBRIP_SIDECAR_V1_FEATURE
@@ -146,6 +147,7 @@ data class DesktopPlaybackSession(
     val durationSeconds get() = plan.source.durationSeconds ?: sourceVersion?.duration?.takeIf { it > 0.0 }
     val delivery get() = plan.delivery
     val hls get() = plan.stream.protocol == PlaybackStreamProtocol.HLS
+    val burnedIn get() = plan.subtitle.mode == PlaybackSubtitleModeV3.BURN_IN
 
     // Bounds are in source time. An open-ended, growing playlist cannot
     // promise that a segment near the end of the movie exists yet.
