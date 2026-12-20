@@ -67,6 +67,9 @@ def retime(base, path, headers, offset):
 
 
 def check_caption(name, visible):
+    # hud-hidden is emitted before the decoder's next frame is composited.
+    # The outgoing gradient can still darken a visible caption.
+    wait_screen(.35)
     frame = rig.shot(name)
     white = rig.run(["convert", str(frame), "-gravity", "South", "-crop", "18%x28%+0+0",
                      "-colorspace", "Gray", "-threshold", "75%", "-format", "%[fx:mean]", "info:"])
