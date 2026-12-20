@@ -21,6 +21,7 @@ import org.siloserver.silo.linux.app.ShellTab
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.cast.rememberVideoRemote
 import org.siloserver.silo.linux.input.LocalTvInputRegistry
+import org.siloserver.silo.linux.input.VoiceSearch
 import org.siloserver.silo.network.getOrNull
 import org.siloserver.silo.linux.platform.SCIOPTICON_VERSION
 import org.siloserver.silo.linux.ui.TvColors
@@ -121,10 +122,12 @@ fun SettingsScreen(appState: SiloAppState, useMpv: Boolean) {
 
 @Composable
 private fun ControllerGuide(onBack: () -> Unit) {
-    InformationPage("Controller guide", null, listOf(
+    val voice = remember { VoiceSearch.configured() != null }
+    InformationPage("Controller guide", null, listOfNotNull(
         "{Move}" to "Move through menus and titles.",
         "{Select}" to "Select an item. During playback, show controls, then pause or resume.",
         "Hold {Select}" to "Open title actions for a movie or series in a library, Watchlist, Favorites or Search.",
+        if (voice) "Hold {Select}" to "In the Search field, speak when Listening appears. Release to search." else null,
         "{Back}" to "Go back, close a menu or cancel a held seek during solo video.",
         "{SeekBack}  {SeekForward}" to "Switch tabs or video menus. During playback, tap to skip or hold to seek.",
         "{PlayPause}" to "Play the highlighted title, pause or resume.",

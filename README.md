@@ -41,7 +41,7 @@ Sciopticon on `main` and [Silo for Android](https://github.com/Silo-Server/silo-
 | Audio passthrough | Yes, including HD audio | On supported devices | No |
 | Choose a file version | Before or during playback | Before or during playback | Before playback; **Playback → Version** switches files for the same cut and part during solo video |
 | Watch Party | On by default | On by default | Turn on in **Settings → Experimental** |
-| Search | Text and voice | Text and voice | Text only |
+| Search | Text and voice | Text and voice | Text; optional local voice search with PipeWire and whisper.cpp |
 | Interface language | Selectable | Selectable | English only |
 | Main controls | Remote or gamepad | Touch, double-tap to skip, hold for 2× | Gamepad or keyboard, hold for 2× during solo video |
 | Resume from the device home screen | Watch Next | No | No |
@@ -74,6 +74,7 @@ Since 0.3.7, all variables use the `SCIOPTICON_` prefix. Update any custom Steam
 | `SCIOPTICON_SOFTWARE_DECODE=1` | Disable hardware decoding. VLC uses software by default; `0` allows hardware decoding. |
 | `SCIOPTICON_GAMEPAD=/dev/input/js0` | Use a specific joystick device. |
 | `SCIOPTICON_STEAM_KEYBOARD=0` | Disable automatic Steam keyboard requests. |
+| `SCIOPTICON_VOICE_MODEL` | Enable voice search with an absolute path to a [whisper.cpp model](https://huggingface.co/ggerganov/whisper.cpp). Requires `pw-record` and `whisper-cli` on `PATH`. |
 | `SCIOPTICON_MUTE_AUDIO=1` | Silence playback for testing. |
 | `SCIOPTICON_RIG_TRACE=1` | Log test events and limit discovery to loopback. See the [test rig](rig/README.md). |
 

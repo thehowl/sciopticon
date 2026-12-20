@@ -233,6 +233,14 @@ Added desktop platform actuals/sources:
     Selection follows the person's ID or the request's media type and TMDB
     ID on return. Optional box sets have a bounded wait before the first
     page of titles appears.
+  - Voice search appears on the search field when `SCIOPTICON_VOICE_MODEL`
+    points to a readable local model and `pw-record` and `whisper-cli` are
+    available on `PATH`. Follow the hold prompt, speak when **Listening**
+    appears and release to search. Capture uses the default PipeWire input
+    for up to six seconds. Audio stays in memory and whisper.cpp runs locally.
+    Silo receives the recognized text as a normal search with the current
+    media filter. Cancellation, an empty transcript or a failed helper keeps
+    the previous query. The app does not download tools or models.
   - Search and credits open a person's filmography on its media filters.
     Move up to read the full biography when available, or down to browse
     titles. Returning from a title keeps the filter and finds the poster

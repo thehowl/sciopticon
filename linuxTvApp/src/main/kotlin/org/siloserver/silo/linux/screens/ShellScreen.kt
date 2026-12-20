@@ -80,6 +80,7 @@ import org.siloserver.silo.linux.app.titleCount
 import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.input.RegisterTimedTvInput
 import org.siloserver.silo.linux.input.TvAction
+import org.siloserver.silo.linux.input.VoiceSearch
 import org.siloserver.silo.linux.playback.EpisodeLocation
 import org.siloserver.silo.linux.ui.BackdropCard
 import org.siloserver.silo.linux.ui.EmptyView
@@ -153,25 +154,29 @@ private fun BrowseItem.hasTitleActions() =
 internal class ShellContentInput(private val scope: CoroutineScope) {
     var handler: (TvAction) -> Boolean = { false }
     private var hold: Job? = null
-    private var tap: (() -> Unit)? = null
+    private var onRelease: ((Boolean) -> Unit)? = null
 
-    // Only defer a tap where holding the same control opens a title menu.
+    // Only defer a tap where holding the same control has its own action.
     fun select(item: BrowseItem, showMenu: (BrowseItem) -> Unit, open: () -> Unit) {
         if (!item.hasTitleActions()) return open()
-        tap = open
+        select(open, { showMenu(item) })
+    }
+
+    fun select(tap: () -> Unit, held: () -> Unit, released: ((Boolean) -> Unit)? = null) {
+        onRelease = { cancelled -> if (!cancelled) tap() }
         hold = scope.launch {
             delay(500)
-            tap = null
-            showMenu(item)
+            onRelease = released
+            held()
         }
     }
 
     fun release(cancelled: Boolean) {
         hold?.cancel()
         hold = null
-        val open = tap
-        tap = null
-        if (!cancelled) open?.invoke()
+        val action = onRelease
+        onRelease = null
+        action?.invoke(cancelled)
     }
 }
 
@@ -1482,6 +1487,16 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
     val kinds = appState.searchKinds
     val requestsEnabled by appState.requestsFeature.isEnabled.collectAsState()
     var editing by remember { mutableStateOf(false) }
+    val voice = remember { VoiceSearch.configured() }
+    var dictating by remember { mutableStateOf(false) }
+    var listening by remember { mutableStateOf(false) }
+    var voiceError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(voiceError) {
+        if (voiceError != null) {
+            delay(4_000)
+            voiceError = null
+        }
+    }
     var menu by remember { mutableStateOf<BrowseItem?>(null) }
     val gridState = rememberLazyGridState()
     val people = peopleMatches(appState)
@@ -1530,9 +1545,35 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
             appState.searchIndex = results.lastIndex / columns * columns
         }
     }
+    if (dictating && voice != null) {
+        val focused = LocalWindowInfo.current.isWindowFocused && LocalContentFocused.current
+        SideEffect {
+            shellInput.handler = { action ->
+                if (action == TvAction.Back) dictating = false
+                true
+            }
+        }
+        LaunchedEffect(focused) {
+            if (focused) {
+                val query = voice.recognize(held = { listening }, recorded = { listening = false })
+                if (!dictating) return@LaunchedEffect
+                when {
+                    query == null -> voiceError = "Voice search unavailable. Check your microphone and model."
+                    query.isBlank() -> voiceError = "No speech detected. Try again or type a title."
+                    else -> appState.submitSearch(query)
+                }
+            }
+            dictating = false
+        }
+        if (listening) EmptyView(MediaGlyph.Microphone, "Listening…",
+            "Up to ${VoiceSearch.MAX_SECONDS} seconds    ·    Release {Select} to search    ·    {Back} Cancel")
+        else LoadingView("Recognizing speech…    {Back} Cancel")
+        return
+    }
     SideEffect {
         shellInput.handler = handler@{ action ->
             if (editing) return@handler false
+            voiceError = null
             val area = appState.searchArea
             val index = titleIndex()
             when {
@@ -1550,7 +1591,14 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                         val delta = if (action == TvAction.Left) -1 else 1
                         appState.changeSearchKind(kinds[(kinds.indexOf(appState.searchKind) + delta).mod(kinds.size)])
                     }
-                    TvAction.Select -> editing = true
+                    TvAction.Select -> if (voice == null) editing = true else shellInput.select(
+                        tap = { editing = true },
+                        held = {
+                            listening = true
+                            dictating = true
+                        },
+                        released = { cancelled -> if (cancelled) dictating = false else listening = false },
+                    )
                     TvAction.Down -> moveRow(1)
                     else -> return@handler false
                 }
@@ -1606,6 +1654,7 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                         color = if (query.isBlank()) TvColors.SecondaryText else TvColors.OnSurface,
                         style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
+                    if (fieldFocused && voice != null) PromptText("Hold {Select} for voice")
                     if (fieldFocused && query.isNotEmpty()) PromptText("{Back} Clear")
                     if (kinds.size > 1) {
                         val arrows = if (fieldFocused) "{Left}{Right} " else ""
@@ -1635,6 +1684,7 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                     PromptText("{PlayPause} Retry requests")
                 } else if (requestsEnabled) PromptText("{PlayPause} Requests")
             }
+            voiceError?.let { Text(it, color = TvColors.Error) }
             if (query.isBlank()) {
                 EmptyView(MediaGlyph.Search, "Search your libraries", "{Select} Type    ·    {Move} Choose a result")
                 return@Column

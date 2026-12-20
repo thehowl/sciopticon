@@ -76,6 +76,7 @@ python3 rig/test_embedded_subtitles.py # mpv and a server with embedded_subtitle
 python3 rig/test_burned_subtitles.py   # VobSub burn-in and returning to Off (Tesseract with English data)
 python3 rig/test_search.py    # translation, people, filmographies and requests (Tesseract with English data)
 python3 rig/test_request_search.py  # Requests feedback, retry and audiobook results (Tesseract with English data)
+python3 rig/test_voice_search.py    # voice input and cancellation (Tesseract with English data)
 python3 rig/test_titles.py    # versions, automatic subtitles, collections and shuffle (Tesseract with English data)
 python3 rig/test_track_preferences.py  # movie and series defaults, retry and one-play overrides (Tesseract with English data)
 python3 rig/test_detail_actions.py  # description focus, track previews and trailers (Tesseract with English data)
@@ -256,6 +257,12 @@ retrying leaves library results in place. It distinguishes an empty response
 from titles already in the library and follows a simulated audiobook through
 Search, detail, My requests and a paged Discover row. Hiding Audio removes
 the audiobook results. The test never contacts a request provider.
+
+The voice search suite puts temporary stand-ins for `pw-record` and
+`whisper-cli` on `PATH` and isolates the PipeWire connection. It checks
+the mono WAV input, a stalled recorder, silent input, failed recognition,
+cancellation during both stages and focus on the matching film. No microphone
+or speech model is required.
 
 The playback control suite blocks the control socket and simulates terminal
 HTTP 410 responses on progress and track changes. It also refuses an intro
