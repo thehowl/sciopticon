@@ -174,10 +174,14 @@ sealed interface AppRoute {
         val libraryId: Int?,
         val titleHint: String? = null,
         val typeHint: String? = null,
-        val returnEpisode: EpisodeLocation? = null,
+        val returnSeason: Int? = null,
+        val returnEpisodeId: String? = null,
         val preview: ItemDetail? = null,
         val fromRecommendation: Boolean = false,
+        val unavailableSeriesId: String? = null,
     ) : AppRoute {
+        // A redirect already fetched the parent. Consume it once, then refresh normally on return.
+        internal var resolvedSeries: ItemDetail? = null
         var returnCast: CastMember? = null
         internal var returnPoster: DetailPosterFocus? = null
         var returnBookList: String? = null
@@ -190,7 +194,7 @@ sealed interface AppRoute {
         val fileId: Int? = null,
         val startPosition: Double? = null,
         val titleHint: String? = null,
-        val series: Boolean = false,
+        val typeHint: String? = null,
         val party: WatchPartyPlaybackContext? = null,
         val shuffle: org.siloserver.silo.playback.ShufflePlayback? = null,
         val automaticStarts: Int = 0,
@@ -971,9 +975,19 @@ class SiloAppState(
         if (nextRecommendation) replace(detail) else navigate(detail)
     }
 
-    fun openSeries(episode: EpisodeLocation, libraryId: Int?, seriesTitle: String?, preview: ItemDetail? = null) {
+    // The catalog can identify a row (including a linked part) without an episode number.
+    fun openEpisode(
+        contentId: String, libraryId: Int?, seriesId: String?, season: Int?, seriesTitle: String?,
+        preview: ItemDetail? = null,
+    ) {
+        val parent = seriesId?.trim()
+        if (parent.isNullOrEmpty() || parent == contentId || season == null || season < 0) {
+            openDetail(contentId, libraryId, typeHint = "episode")
+            return
+        }
         profileMenuOpen = false
-        navigate(AppRoute.Detail(episode.seriesId, libraryId, seriesTitle, "series", returnEpisode = episode, preview = preview))
+        navigate(AppRoute.Detail(parent, libraryId, seriesTitle, "series",
+            returnSeason = season, returnEpisodeId = contentId, preview = preview))
     }
 
     fun openPlayer(
@@ -982,19 +996,19 @@ class SiloAppState(
         fileId: Int? = null,
         startPosition: Double? = null,
         titleHint: String? = null,
-        series: Boolean = false,
+        typeHint: String? = null,
         versionTracks: VersionTracks? = null,
         editionId: String? = null,
     ) {
         trace("open-player:" + contentId)
-        navigate(AppRoute.Player(contentId, libraryId, fileId, startPosition, titleHint, series,
+        navigate(AppRoute.Player(contentId, libraryId, fileId, startPosition, titleHint, typeHint,
             versionTracks = versionTracks, editionId = editionId))
     }
 
     fun rememberPlayingEpisode(episode: EpisodeLocation) {
         val detail = backStack.lastOrNull() as? AppRoute.Detail ?: return
-        if (detail.contentId == episode.seriesId) {
-            backStack[backStack.lastIndex] = detail.copy(returnEpisode = episode)
+        if (detail.contentId == episode.seriesId || detail.typeHint.equals("season", ignoreCase = true)) {
+            backStack[backStack.lastIndex] = detail.copy(returnSeason = episode.season, returnEpisodeId = episode.contentId)
         }
     }
 

@@ -105,6 +105,8 @@ class Feed(http.server.BaseHTTPRequestHandler):
                      for i, ep in enumerate(front.episodes, 1)]
             items[0].update(air_at=f"{day}T20:05:00Z", air_time="01:23")
             items[1].update(air_time="19:45")
+            if front.unnumbered:
+                del items[1]["episode_number"]
             if front.moved_to and day != front.moved_to:
                 items.pop(1)
             if front.reversed:
@@ -201,7 +203,7 @@ def exercise(root, password, headers, movie, series):
     front.unavailable = []
     front.deliver, front.connected, front.closed = threading.Event(), threading.Event(), threading.Event()
     front.reads, front.weeks = [], []
-    front.refuse_calendar = False
+    front.refuse_calendar = front.unnumbered = False
     front.calendar_gate = None
     front.moved_to = None
     front.image = front.paged = front.marked = front.reversed = False
@@ -210,7 +212,7 @@ def exercise(root, password, headers, movie, series):
                        series_title="Series", created_at=(datetime.now(timezone.utc) - timedelta(hours=n)).isoformat())
                   for n in (1, 2, 3)]
     front.rows[0].update(type="episode.available", episode_id=front.episodes[1], episode_title="Part 2",
-                         episode_number=2, season_number=1, poster_url=base + "/art")
+                         season_number=1, poster_url=base + "/art")
     connect(base, root / "app")
     fill("owner", password)
     actions("Select")
@@ -234,7 +236,7 @@ def exercise(root, password, headers, movie, series):
     actions("Select")
     wait_log("episode-focus:season=1:episode=2:")
     assert front.reads == ["1"]
-    print("PASS live insert kept the selected alert, read only that delivery and opened episode two")
+    print("PASS live insert kept the selected alert, read only that delivery and opened episode two by ID")
     actions("Back")
     wait_log("notifications:count=5:unread=3:ok=true")
     wait_screen(.45)
@@ -335,6 +337,16 @@ def exercise(root, password, headers, movie, series):
     actions("Right")
     wait_log("calendar-focus:index=1:episode=2", after=mark)
     print("PASS a late calendar response respects a newer selection")
+
+    # Keep the season and content IDs while dropping the episode number.
+    front.unnumbered = True
+    mark = len(read_log())
+    actions("Select")
+    wait_log("episode-focus:season=1:episode=2:", after=mark)
+    actions("Back")
+    wait_log("calendar-focus:index=1:episode=null", after=mark)
+    front.unnumbered = False
+    print("PASS a calendar release keeps its selected ID when the episode number disappears")
 
     # One file now contains several episodes. An older calendar entry still
     # points at episode two even though only episode one has a playable row.

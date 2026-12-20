@@ -80,10 +80,11 @@ internal fun seasonLabel(number: Int?): String = when (number) {
 // Provider titles can be in another language or repeated across seasons.
 internal fun Season.label() = seasonLabel(if (isSpecialsForDisplay()) 0 else seasonNumber)
 
-internal fun ItemDetail.withSeasonDisplayTitle(): ItemDetail =
-    if (type.equals("season", ignoreCase = true)) {
-        copy(title = seasonLabel(if (isSpecials == true) 0 else seasonNumber), logoUrl = null)
-    } else this
+internal fun ItemDetail.forDisplay(): ItemDetail = when (val kind = type.trim().lowercase()) {
+    "season" -> copy(type = kind, title = seasonLabel(if (isSpecials == true) 0 else seasonNumber), logoUrl = null)
+    "series", "episode" -> if (type == kind) this else copy(type = kind)
+    else -> this
+}
 
 internal fun EpisodeListItem.label(labels: String?, prefix: String = "S$seasonNumber · "): String =
     EpisodeLabel.englishAirDate(labels, airDate)

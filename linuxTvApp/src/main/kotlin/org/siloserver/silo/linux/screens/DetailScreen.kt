@@ -112,6 +112,7 @@ import org.siloserver.silo.overlays.OverlayDataExtractor
 import org.siloserver.silo.model.settings.EpisodeSpoilerPrefs
 import org.siloserver.silo.model.settings.EpisodeSpoilers
 import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.network.getOrNull
 import org.siloserver.silo.playback.firstPartVersions
 import org.siloserver.silo.playback.lastPlayedEdition
 import org.siloserver.silo.repository.port.MembershipPort
@@ -120,6 +121,8 @@ import org.siloserver.silo.viewmodel.WatchPartyItem
 private enum class DetailZone { Overview, Actions, Cast, Seasons, Episodes, Posters, Facts }
 
 private val CastMember.catalogId get() = personId?.trim()?.toLongOrNull()?.takeIf { it > 0 }
+
+private fun ItemDetail?.matchesSeries(id: String) = this?.contentId == id && type.equals("series", ignoreCase = true)
 
 private class DetailAction(
     val label: String,
@@ -144,7 +147,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     val pages = remember(reload) { mutableStateMapOf<Int, List<EpisodeListItem>>() }
     val failures = remember(reload) { mutableStateMapOf<Int, String>() }
     var landAtEnd by remember { mutableStateOf(false) }
-    var restoreEpisode by remember { mutableStateOf(route.returnEpisode) }
+    var restoreSeason by remember { mutableStateOf(route.returnSeason) }
     var zone by remember { mutableStateOf(DetailZone.Actions) }
     var castIndex by remember { mutableStateOf(0) }
     var actionKey by remember { mutableStateOf<String?>(null) }
@@ -201,11 +204,29 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             seasonsError = result.displayError("Couldn't load seasons.")
             return
         }
-        val plan = result.data.seasons.initialSeasonDisplayPlan(restoreEpisode?.season ?: selectedSeasonNumber)
+        val plan = result.data.seasons.initialSeasonDisplayPlan(restoreSeason ?: selectedSeasonNumber)
         seasons = plan.seasons
         if (seasons.isEmpty()) seasonsError = "No seasons available."
         seasonIndex = seasons.indexOfFirst { it.seasonNumber == plan.selectedSeasonNumber }.coerceAtLeast(0)
         appState.trace("seasons-loaded:count=${seasons.size}:initial=${plan.selectedSeasonNumber}")
+    }
+
+    // A season can still list its own episodes when the parent is inaccessible.
+    suspend fun loadStandaloneSeason(item: ItemDetail) {
+        seasons = emptyList()
+        val result = appState.catalogRepository.getItemEpisodes(contentId, libraryId)
+        if (result !is ApiResult.Success) {
+            seasonsError = result.displayError("Couldn't load episodes.")
+            return
+        }
+        val rows = result.data.episodes
+        val number = item.seasonNumber ?: rows.firstOrNull()?.seasonNumber
+        if (number == null) {
+            seasonsError = "No episodes available."
+            return
+        }
+        pages[number] = rows.filter { it.seasonNumber == number }
+        seasons = listOf(Season(contentId, number, isSpecials = item.isSpecials == true))
     }
 
     LaunchedEffect(reload) {
@@ -215,13 +236,42 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         // A series card gives us the ID needed to load its seasons and episodes
         // while the title request is running. Actions still require live detail.
         val early = if (route.preview?.type == "series") launch { loadSeasons() } else null
-        val result = appState.catalogRepository.getItemDetail(contentId, libraryId)
+        val result = route.resolvedSeries?.let {
+            route.resolvedSeries = null
+            ApiResult.Success(it)
+        } ?: appState.catalogRepository.getItemDetail(contentId, libraryId)
+        if (appState.route !== route) return@LaunchedEffect
+        // A linked episode card opened its series directly. Don't query a failed
+        // parent again when loading the standalone episode.
+        if (route.typeHint == "series" && route.returnEpisodeId != null && !result.getOrNull().matchesSeries(contentId)) {
+            early?.cancel()
+            appState.replace(AppRoute.Detail(route.returnEpisodeId, libraryId, typeHint = "episode",
+                unavailableSeriesId = contentId))
+            return@LaunchedEffect
+        }
         if (result !is ApiResult.Success) {
             early?.cancel()
             error = result.displayError("Couldn't load details.")
             return@LaunchedEffect
         }
-        val item = result.data.withSeasonDisplayTitle()
+        val item = result.data.forDisplay()
+        // A sparse card may only identify the season or episode. Keep that page usable
+        // unless its parent resolves to the requested series in this same library.
+        val parentId = item.seriesId?.trim()?.takeIf { it.isNotEmpty() && it != contentId }
+        val number = item.seasonNumber
+        if ((item.type == "episode" || item.type == "season") && item.contentId == contentId &&
+            parentId != null && parentId != route.unavailableSeriesId && number != null && number >= 0) {
+            val parent = appState.catalogRepository.getItemDetail(parentId, libraryId, fresh = true).getOrNull()
+            if (appState.route !== route) return@LaunchedEffect
+            if (parent != null && parent.matchesSeries(parentId)) {
+                val episodeId = if (item.type == "episode") contentId else route.returnEpisodeId?.takeIf { route.returnSeason == number }
+                appState.replace(AppRoute.Detail(parentId, libraryId, parent.title, "series",
+                    returnSeason = number, returnEpisodeId = episodeId,
+                    fromRecommendation = route.fromRecommendation).also { it.resolvedSeries = parent })
+                return@LaunchedEffect
+            }
+        }
+        if (item.type == "season") loadStandaloneSeason(item)
         detail = item
         route.returnCast?.let { previous ->
             val index = item.cast.sortedBy { it.order }.indexOfFirst {
@@ -250,7 +300,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     for (page in window) key(page.seasonNumber) {
         LaunchedEffect(reload) {
             val number = page.seasonNumber
-            if (number in pages || number in failures) return@LaunchedEffect
+            if (page.contentId == contentId || number in pages || number in failures) return@LaunchedEffect
             val result = appState.catalogRepository.getEpisodes(contentId, number, libraryId)
             if (result is ApiResult.Success) {
                 pages[number] = result.data.episodes.filter { it.seasonNumber == number }
@@ -265,15 +315,15 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     val episodesLoading = selectedSeasonNumber != null && page == null && episodesError == null
     LaunchedEffect(selectedSeasonNumber, page != null, detail != null, reload) {
         if (page == null || detail == null) return@LaunchedEffect
-        val restore = restoreEpisode?.takeIf { it.season == selectedSeasonNumber }
-        val rowId = EpisodeRange.rowIdFor(episodes, restore?.contentId)
+        val restore = route.returnEpisodeId?.takeIf { restoreSeason == selectedSeasonNumber }
+        val rowId = EpisodeRange.rowIdFor(episodes, restore)
         if (episodes.any { it.contentId == rowId }) {
             if (zone != DetailZone.Cast && zone != DetailZone.Posters && zone != DetailZone.Facts) zone = DetailZone.Episodes
             episodeKey = rowId
-            partId = restore?.contentId
+            partId = restore
             choseEpisode = true
         }
-        restoreEpisode = null
+        restoreSeason = null
         appState.trace("episodes-loaded:season=$selectedSeasonNumber:count=${episodes.size}")
     }
 
@@ -302,13 +352,15 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             fresh.pendingTranslationLanguage
         } else target
     }
-    val season = seasons.getOrNull(seasonIndex).takeIf { item?.type == "series" }
+    val hasEpisodeRail = item?.type == "series" || item?.type == "season"
+    val season = seasons.getOrNull(seasonIndex).takeIf { hasEpisodeRail }
     fun visibleEpisodeLanguage(rows: List<EpisodeListItem> = episodes) = rows.filterNot { spoilers.hidesOverview(EpisodeSpoilers.isUnwatched(it.userData)) }
         .pendingEpisodeTranslationLanguage()
     val episodeTranslation = translationOption(appState, season?.contentId, visibleEpisodeLanguage(),
         "Translate episode descriptions") { owner, target ->
         val number = season?.seasonNumber ?: return@translationOption target
-        val result = appState.catalogRepository.getEpisodes(contentId, number, libraryId, fresh = true)
+        val result = if (item?.type == "season") appState.catalogRepository.getItemEpisodes(contentId, libraryId)
+            else appState.catalogRepository.getEpisodes(contentId, number, libraryId, fresh = true)
         if (result is ApiResult.Success && appState.translations.isCurrent(owner) && seasons.getOrNull(seasonIndex) == season) {
             val fresh = result.data.episodes.associateBy { it.contentId }
             val updated = episodes.map { row -> fresh[row.contentId]?.let(row::withTranslatedDescription) ?: row }
@@ -341,7 +393,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     val playbackId = target?.contentId ?: item?.takeIf { it.type == "movie" || it.type == "episode" }?.contentId
     var picker by remember(playbackId, reload) { mutableStateOf<TitlePicker?>(null) }
     var selection by remember(playbackId, reload) { mutableStateOf<TitleSelection?>(null) }
-    val playData = if (isSeries) target?.userData else item?.userData
+    val playData = if (hasEpisodeRail) target?.userData else item?.userData
     val editions = remember(item) {
         if (item?.type == "movie") playbackEditions(item.versions, item.playbackVariants) else emptyList()
     }
@@ -437,7 +489,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     }
     val partyItem = if (appState.parties.available && item != null) {
         when {
-            isSeries && target != null -> WatchPartyItem(target.contentId, "episode",
+            hasEpisodeRail && target != null -> WatchPartyItem(target.contentId, "episode",
                 "${item.title}  ${target.label(item.episodeLabels)}", libraryId = libraryId)
             item.type == "movie" || item.type == "episode" ->
                 WatchPartyItem(item.contentId, item.type, item.title, libraryId = libraryId)
@@ -452,7 +504,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             if (episodesError != null) reload++
             return
         }
-        restoreEpisode = null
+        restoreSeason = null
         partId = null
         landAtEnd = false
         seasonIndex = index
@@ -464,7 +516,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         if (episode.contentId == playbackId) resume else episode.userData.resumeSeconds()
 
     fun play(episode: EpisodeListItem?, start: Double) {
-        if (item == null || (isSeries && episode == null)) return
+        if (item == null || (hasEpisodeRail && episode == null)) return
         val id = episode?.contentId ?: item.contentId
         val choice = selection?.takeIf { it.option.detail.contentId == id }
         appState.openPlayer(
@@ -494,7 +546,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     }
     val playLabel = when {
         retry -> "Try again"
-        isSeries && target == null -> if (episodesLoading || seasons.isEmpty()) "Loading…" else "No episodes"
+        hasEpisodeRail && target == null -> if (episodesLoading || seasons.isEmpty()) "Loading…" else "No episodes"
         resume > 0 -> "Resume$episodeLabel  ${formatPlayerTime((resume * 1000).toLong())}"
         bookProgress?.finished == true -> "Play Again"
         else -> "Play$episodeLabel"
@@ -518,7 +570,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         return
     }
     val actions = buildList {
-        add(DetailAction(playLabel, MediaGlyph.Play.takeUnless { retry || isSeries && target == null },
+        add(DetailAction(playLabel, MediaGlyph.Play.takeUnless { retry || hasEpisodeRail && target == null },
             progress = resumeFraction) {
             if (retry) reload++ else play(target, resume)
         })
@@ -813,7 +865,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 preview = route.preview,
                 showTitleArt = appState.viewing.titleArt.showTitleArt,
                 titleHint = titleHint,
-                isSeries = isSeries,
+                hasEpisodeRail = hasEpisodeRail,
                 seasons = seasons,
                 seasonsError = seasonsError,
                 selectedSeasonNumber = selectedSeasonNumber,
@@ -1060,7 +1112,7 @@ private fun DetailHero(
     preview: ItemDetail?,
     showTitleArt: Boolean,
     titleHint: String?,
-    isSeries: Boolean,
+    hasEpisodeRail: Boolean,
     seasons: List<Season>,
     seasonsError: String?,
     selectedSeasonNumber: Int?,
@@ -1146,7 +1198,7 @@ private fun DetailHero(
                 val descriptionHint = if (zone == DetailZone.Actions && truncated) "{Up} Description      " else ""
                 val activeRow = rows.firstOrNull { it.kind == posterFocus?.row }
                 val browseHint = when {
-                    zone != DetailZone.Episodes && !(zone == DetailZone.Actions && !isSeries && cast.isEmpty()) -> ""
+                    zone != DetailZone.Episodes && !(zone == DetailZone.Actions && !hasEpisodeRail && cast.isEmpty()) -> ""
                     rows.isNotEmpty() -> "{Down} Browse      "
                     facts.isNotEmpty() -> "{Down} Details      "
                     else -> ""
@@ -1317,7 +1369,7 @@ private fun DetailHero(
                     CastRow(cast, castIndex, zone == DetailZone.Cast, onSelectCast)
                 }
 
-                if (isSeries) {
+                if (hasEpisodeRail) {
                     Spacer(Modifier.height(16.dp))
                     if (seasonsError != null && seasons.isEmpty()) {
                         Text(
@@ -1414,7 +1466,7 @@ private fun DetailHero(
                                 }
                             }
                         }
-                        else -> Text("No episodes in this season.", color = TvColors.SecondaryText)
+                        seasons.isNotEmpty() -> Text("No episodes in this season.", color = TvColors.SecondaryText)
                     }
                 }
                 if (previewEntry == null) for (row in rows) key(row.kind) {

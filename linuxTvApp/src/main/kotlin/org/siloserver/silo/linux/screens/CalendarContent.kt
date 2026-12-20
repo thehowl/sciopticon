@@ -35,7 +35,6 @@ import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.CalendarReturn
 import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.input.TvAction
-import org.siloserver.silo.linux.playback.EpisodeLocation
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.PosterCard
 import org.siloserver.silo.linux.ui.artworkRef
@@ -189,9 +188,8 @@ internal fun CalendarContent(app: SiloAppState, input: ShellContentInput) {
         val item = state.itemsFor(iso).getOrNull(i) ?: return
         calendar.selectDay(iso)
         app.calendarReturn = CalendarReturn(calendar, item.contentId, i)
-        val episode = if (item.isEpisode) EpisodeLocation.from(item.seriesId, item.seasonNumber, item.episodeNumber, item.contentId) else null
-        if (episode != null) app.openSeries(episode, null, item.title)
-        else app.openDetail(item.detailContentId, null, item.title, if (item.isEpisode) "series" else item.type)
+        if (item.isEpisode) app.openEpisode(item.contentId, null, item.seriesId, item.seasonNumber, item.title)
+        else app.openDetail(item.contentId, null, item.title, item.type)
     }
     SideEffect {
         input.handler = handler@{ action ->

@@ -26,7 +26,6 @@ import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
-import org.siloserver.silo.linux.playback.EpisodeLocation
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.RemoteImage
 import org.siloserver.silo.linux.ui.TvCardShape
@@ -188,14 +187,12 @@ internal fun NotificationsScreen(app: SiloAppState, route: AppRoute.Notification
             add(TvOption(row.label(now)) {
                 update {
                     if (!row.isRead) repo.markRead(row.id)
-                    val target = row.seriesId?.takeIf { it.isNotBlank() } ?: row.episodeId
-                    val episode = row.episodeId?.takeIf { it.isNotBlank() }?.let {
-                        EpisodeLocation.from(row.seriesId, row.seasonNumber, row.episodeNumber, it)
-                    }
+                    val episode = row.episodeId?.trim()
+                    val series = row.seriesId?.trim()
                     val library = row.libraryId?.toIntOrNull()
                     when {
-                        episode != null -> app.openSeries(episode, library, row.seriesTitle)
-                        !target.isNullOrBlank() -> app.openDetail(target, library)
+                        !episode.isNullOrEmpty() -> app.openEpisode(episode, library, series, row.seasonNumber, row.seriesTitle)
+                        !series.isNullOrEmpty() -> app.openDetail(series, library)
                         else -> error = "No title link is available for this notification."
                     }
                 }

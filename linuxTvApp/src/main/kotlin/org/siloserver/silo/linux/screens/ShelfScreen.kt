@@ -46,7 +46,6 @@ import org.siloserver.silo.linux.app.titleCount
 import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
-import org.siloserver.silo.linux.playback.EpisodeLocation
 import org.siloserver.silo.linux.ui.EmptyView
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.MediaGlyph
@@ -97,13 +96,11 @@ internal fun SiloAppState.openCollection(card: SectionCollectionCard) {
 
 internal fun SiloAppState.openCard(item: BrowseItem, libraryId: Int?, play: Boolean = false) {
     val set = item.boxSetCard
-    val episode = if (item.type == "episode") {
-        EpisodeLocation.from(item.seriesId, item.seasonNumber, item.episodeNumber, item.contentId)
-    } else null
     when {
         set != null -> navigate(Shelf.BoxSet(set.id, set.title, set.libraryId))
-        play -> openPlayer(item.contentId, libraryId, titleHint = item.title, series = item.type == "series")
-        episode != null -> openSeries(episode, libraryId, item.seriesTitle, detailSeed(item, episode.seriesId))
+        play -> openPlayer(item.contentId, libraryId, titleHint = item.title, typeHint = item.type)
+        item.type == "episode" -> openEpisode(item.contentId, libraryId, item.seriesId, item.seasonNumber,
+            item.seriesTitle, item.seriesId?.let { detailSeed(item, it) })
         else -> openDetail(item.contentId, libraryId, item.title, item.type, detailSeed(item, item.contentId))
     }
 }

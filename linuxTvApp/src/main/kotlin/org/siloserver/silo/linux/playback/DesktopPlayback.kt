@@ -337,12 +337,20 @@ private fun desktopPlaybackContext(
 
 data class EpisodeLocation(val seriesId: String, val season: Int, val episode: Int, val contentId: String) {
     val code: String get() = "S%02dE%02d".format(season, episode)
+}
 
-    companion object {
-        fun from(seriesId: String?, season: Int?, episode: Int?, contentId: String): EpisodeLocation? =
-            if (seriesId.isNullOrBlank() || season == null || episode == null) null
-            else EpisodeLocation(seriesId, season, episode, contentId)
+private suspend fun CatalogRepository.episodeLocation(watch: WatchDetail, libraryId: Int?): EpisodeLocation? {
+    val series = watch.seriesId?.takeIf { it.isNotBlank() } ?: return null
+    val number = watch.episodeNumber ?: return null
+    // Some servers omit zero on /watch. Confirm the season against this episode
+    // before enabling Up Next; a missing number alone doesn't mean Specials.
+    val season = watch.seasonNumber ?: withTimeoutOrNull(1_500) {
+        getItemDetail(watch.contentId, libraryId, fresh = true).getOrNull()?.takeIf {
+            it.contentId == watch.contentId && it.type == "episode" &&
+                it.seriesId == series && it.episodeNumber == number
+        }?.seasonNumber
     }
+    return EpisodeLocation(series, season ?: return null, number, watch.contentId)
 }
 
 // A completed title can also have an in-progress rewatch. Use the same
@@ -449,10 +457,15 @@ suspend fun startDesktopPlayback(
 ): DesktopPlaybackResult {
     val profile = appState.activeProfile
         ?: return DesktopPlaybackResult.Failed("No active profile. Choose a profile and try again.")
-    val playableId = if (route.series) {
-        appState.catalogRepository.seriesTarget(route.contentId, route.libraryId)?.contentId
+    val playableId = when (route.typeHint?.trim()?.lowercase()) {
+        "series" -> appState.catalogRepository.seriesTarget(route.contentId, route.libraryId)?.contentId
             ?: return DesktopPlaybackResult.Failed("Couldn't find a playable episode for this series.")
-    } else route.contentId
+        // A season shortcut must never fall through to another season's resume point.
+        "season" -> appState.catalogRepository.getItemEpisodes(route.contentId, route.libraryId)
+            .getOrNull()?.episodes?.playTarget()?.contentId
+            ?: return DesktopPlaybackResult.Failed("Couldn't find a playable episode for this season.")
+        else -> route.contentId
+    }
 
     val change = route.fileChange
     val launch = route.phoneLaunch
@@ -487,7 +500,7 @@ suspend fun startDesktopPlayback(
         AudioPart(book, book.tracks[book.trackIndexAt(position)], watchDetail.posterUrl)
     } else null
     val settings = appState.viewing
-    val episode = EpisodeLocation.from(watchDetail.seriesId, watchDetail.seasonNumber, watchDetail.episodeNumber, playableId)
+    val episode = appState.catalogRepository.episodeLocation(watchDetail, route.libraryId)
     val titleId = episode?.seriesId ?: playableId
     val carried = if (route.party == null && audio == null) {
         route.selections?.takeIf { it.appliesTo(owner, titleId) }

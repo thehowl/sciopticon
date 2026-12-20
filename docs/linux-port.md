@@ -377,6 +377,11 @@ Added desktop platform actuals/sources:
     videos arrive, the first playable addition receives focus.
   - Scrollable season and episode shelves with progress bars, text fallbacks
     for missing artwork and focus restored to the last episode played.
+    Season links open the series on that season, including Specials. Episode
+    links can select the right video by content ID even without an episode
+    number. If the parent series is missing or doesn't match, the original
+    episode or season stays available. A season's play shortcut uses only
+    episodes attached to that season in the selected library.
     Season selectors use numbers or “Specials” even if a provider supplies
     the same name for multiple seasons. The catalog keeps the original names.
     Episode previews show the title, air date, runtime and series ratings.

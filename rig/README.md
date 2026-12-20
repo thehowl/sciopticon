@@ -67,6 +67,7 @@ python3 rig/test_party_next.py  # paused countdown and Change title (requires pa
 # display and muted playback setup as above. Run them one at a time.
 python3 rig/test_accounts.py  # invitations, temporary passwords and profile pictures
 python3 rig/test_alerts.py    # inbox, calendar links and multi-episode previews (Tesseract with English data)
+python3 rig/test_series_links.py  # season and episode links, Specials, library scope, fallback and playback
 python3 rig/test_playback_control.py  # live session commands, markers and pause expiry
 python3 rig/test_alternate_version.py # chapters and markers when Silo switches files
 python3 rig/test_version_switch.py # active track focus, reordered tracks and refused or late file switches

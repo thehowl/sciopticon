@@ -82,7 +82,6 @@ import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.input.RegisterTimedTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.input.VoiceSearch
-import org.siloserver.silo.linux.playback.EpisodeLocation
 import org.siloserver.silo.linux.ui.BackdropCard
 import org.siloserver.silo.linux.ui.EmptyView
 import org.siloserver.silo.linux.ui.LoadingView
@@ -585,13 +584,10 @@ private fun SiloAppState.explore(section: ResolvedSection, rows: List<ResolvedSe
         detailLibrary = section.libraryIdInt, sectionType = section.sectionType, progressMode = mode))
 }
 
-private fun SectionItem.seriesEpisode(): EpisodeLocation? =
-    if (type == "episode") EpisodeLocation.from(seriesId, seasonNumber, episodeNumber, contentId) else null
-
 private fun SiloAppState.openHomeCard(item: SectionItem, libraryId: Int?) {
-    val episode = item.seriesEpisode()
-    if (episode == null) openDetail(item.contentId, libraryId, item.title, item.type, detailSeed(item, item.contentId))
-    else openSeries(episode, libraryId, item.seriesTitle, detailSeed(item, episode.seriesId))
+    if (item.type == "episode") openEpisode(item.contentId, libraryId, item.seriesId, item.seasonNumber,
+        item.seriesTitle, item.seriesId?.let { detailSeed(item, it) })
+    else openDetail(item.contentId, libraryId, item.title, item.type, detailSeed(item, item.contentId))
 }
 
 @Composable
@@ -672,7 +668,7 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
                     appState.trace("home-actions:open")
                 }
                 TvAction.PlayPause -> if (item != null) {
-                    appState.openPlayer(item.contentId, section.libraryIdInt, titleHint = item.title, series = item.type == "series")
+                    appState.openPlayer(item.contentId, section.libraryIdInt, titleHint = item.title, typeHint = item.type)
                 }
                 else -> return@handler false
             }
@@ -859,7 +855,7 @@ private fun SectionPreview(
                 when {
                     header -> "{Down} Browse      {PlayPause} Collections      {Options} Next list"
                     item == null -> "{Select} Open"
-                    item.seriesEpisode() != null -> "{Select} Episodes      {PlayPause} Play      {Options} $options"
+                    item.type == "episode" || item.type == "season" -> "{Select} Episodes      {PlayPause} Play      {Options} $options"
                     else -> "{Select} Details      {PlayPause} Play      {Options} $options"
                 },
                 style = MaterialTheme.typography.labelMedium, color = TvColors.SecondaryText,
@@ -1325,7 +1321,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                         else appState.discoverFocus = rows.select(row - 1, col, home = false)
                     TvAction.Down -> if (row < rows.lastIndex) appState.discoverFocus = rows.select(row + 1, col, home = false)
                     TvAction.Select -> appState.openHomeCard(card, null)
-                    TvAction.PlayPause -> appState.openPlayer(card.contentId, null, titleHint = card.title, series = card.type == "series")
+                    TvAction.PlayPause -> appState.openPlayer(card.contentId, null, titleHint = card.title, typeHint = card.type)
                     else -> return@handler false
                 }
                 return@handler true

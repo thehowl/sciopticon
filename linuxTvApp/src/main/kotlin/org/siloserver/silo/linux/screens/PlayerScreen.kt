@@ -449,7 +449,7 @@ private fun PlayerAttempt(
         // A temporary decoder reduction belongs to the old file.
         val cap = if (current.decoderMaxHeight != null) appState.viewing.bitrate else current.request.bandwidthCapKbps
         val change = VideoFileChange(current.sourceFileId, betweenParts, current.request.qualityPreference, cap)
-        return route.copy(contentId = current.contentId, series = false, fileId = fileId, startPosition = localMs / 1000.0,
+        return route.copy(contentId = current.contentId, typeHint = null, fileId = fileId, startPosition = localMs / 1000.0,
             automaticStarts = automaticStarts, versionTracks = null, selections = current.selections, fileChange = change,
             phoneLaunch = null)
     }
