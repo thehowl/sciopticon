@@ -6,6 +6,7 @@ import org.siloserver.silo.domain.player.MarkerTimeline
 import org.siloserver.silo.audiobook.buildAudiobookTimeline
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.app.ViewingSettings
 import org.siloserver.silo.linux.platform.SCIOPTICON_VERSION
 import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.catalog.EpisodeListItem
@@ -65,6 +66,7 @@ import org.siloserver.silo.model.playback.appliesInPlaceOver
 import org.siloserver.silo.model.playback.isUnplayableSubtitle
 import org.siloserver.silo.model.playback.resolveAutoSubtitle
 import org.siloserver.silo.model.playback.withPlayerSwitchedAudio
+import org.siloserver.silo.model.profile.Profile
 import org.siloserver.silo.model.settings.LanguageOptions
 import org.siloserver.silo.model.settings.SettingKeys
 import org.siloserver.silo.model.playback.playbackClientFeaturesV3
@@ -399,6 +401,19 @@ class VideoSelections internal constructor(
 
 private fun FileVersion.episodeSubtitles() = buildPlaybackSubtitleChoices(subtitleTracks.orEmpty(), emptyList())
 
+// The version picker previews catalog tracks. Playback resolves again against
+// the server's final inventory and the audio track that actually started.
+internal fun WatchDetail.subtitleContext(settings: ViewingSettings, profile: Profile?, audioLanguage: String? = null) =
+    AutoSubtitleContext(
+        preferredLanguage = (effectiveSubtitleLanguage ?: settings.value(SettingKeys.PLAYBACK_SUBTITLE_LANGUAGE)
+            ?: profile?.subtitleLanguage)?.takeIf { it.isNotBlank() },
+        mode = effectiveSubtitleMode ?: settings.value(SettingKeys.PLAYBACK_SUBTITLE_MODE) ?: profile?.subtitleMode,
+        showForced = effectiveShowForcedSubtitles ?: settings.value(SettingKeys.PLAYBACK_SHOW_FORCED_SUBTITLES)
+            ?.toBooleanStrictOrNull() ?: profile?.showForcedSubtitles ?: true,
+        audioLanguage = audioLanguage,
+        trackSignature = effectiveSubtitleTrackSignature,
+    )
+
 suspend fun startDesktopPlayback(
     appState: SiloAppState,
     route: AppRoute.Player,
@@ -623,15 +638,8 @@ suspend fun startDesktopPlayback(
             },
         )
     }
-    val automatic = resolveAutoSubtitle(candidates, AutoSubtitleContext(
-        preferredLanguage = (watchDetail.effectiveSubtitleLanguage ?: settings.value(SettingKeys.PLAYBACK_SUBTITLE_LANGUAGE)
-            ?: profile.subtitleLanguage)?.takeIf { it.isNotBlank() },
-        mode = watchDetail.effectiveSubtitleMode ?: settings.value(SettingKeys.PLAYBACK_SUBTITLE_MODE) ?: profile.subtitleMode,
-        showForced = watchDetail.effectiveShowForcedSubtitles ?: settings.value(SettingKeys.PLAYBACK_SHOW_FORCED_SUBTITLES)
-            ?.toBooleanStrictOrNull() ?: profile.showForcedSubtitles ?: true,
-        audioLanguage = audioTracks.getOrNull(tracks.audio?.index ?: audioIndex ?: 0)?.language,
-        trackSignature = watchDetail.effectiveSubtitleTrackSignature,
-    ))
+    val audioLanguage = audioTracks.getOrNull(tracks.audio?.index ?: audioIndex ?: 0)?.language
+    val automatic = resolveAutoSubtitle(candidates, watchDetail.subtitleContext(settings, profile, audioLanguage))
     val subtitle = when (automatic) {
         AutoSubtitleResolution.NoChange -> return started
         AutoSubtitleResolution.Disable -> null

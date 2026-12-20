@@ -74,8 +74,8 @@ python3 rig/test_video_parts.py # split movies and episodes, whole-title progres
 python3 rig/test_seek_preview.py # thumbnail placement, title clock and buffered progress (Tesseract with English data)
 python3 rig/test_embedded_subtitles.py # mpv and a server with embedded_subtitles_v1
 python3 rig/test_search.py    # featured translation, scoped people and request results
-python3 rig/test_titles.py    # watched status, grouped encodes, collections, shuffle
-python3 rig/test_detail_actions.py  # description focus, trailer permissions and delayed results
+python3 rig/test_titles.py    # versions, automatic subtitles, collections and shuffle (Tesseract with English data)
+python3 rig/test_detail_actions.py  # description focus, track previews and trailers (Tesseract with English data)
 python3 rig/test_remux.py     # start a growing HLS playlist with alternate audio
 python3 rig/test_remote_episode.py  # approved phone and reordered episode tracks (Python 3.13+)
 python3 rig/test_remote_launch.py   # launch from a phone during standby or solo video (Python 3.13+)
@@ -255,9 +255,10 @@ The alerts suite changes a season while the calendar is open. It checks
 links into a shared video, matching and distinct descriptions, the last of
 eleven tabs, translation credits, spoiler settings and the playback target.
 
-The title suite selects a specific version of a film, plays it with
-French audio and external subtitles, then verifies that a normal start
-uses the original settings. It then seeks, resumes with a different audio
+The title suite selects a specific version of a film and changes English
+audio to French. The automatic subtitle preview must change from Off to
+the English sidecar and match playback. A normal start must use the
+original settings. It then seeks, resumes with a different audio
 track over HLS and samples short captions after the controls hide. The
 same frame must show the 16:9 pattern at the correct height on the
 Deck's 16:10 display.
@@ -269,7 +270,9 @@ collection during 12 early exits and fails if a native callback is lost.
 
 The detail actions suite moves focus and immediately selects Favorites
 to check that Watchlist stays untouched. It also navigates while versions
-load, then opens the first version's track menu. A loopback proxy varies
+load, then opens the first version's track menu. It checks automatic
+previews with unknown audio, a saved subtitle track, forced captions
+and an explicit Off choice. A loopback proxy varies
 description length, trailer permissions, responses and available trailers. It
 checks cancellation and decodes the selected trailer's QR code in memory.
 A private `xdg-open` records the browser request, refuses it once and

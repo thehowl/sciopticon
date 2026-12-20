@@ -363,9 +363,13 @@ Added desktop platform actuals/sources:
     collections can be created, renamed or deleted in For You. Renames
     and deletes use the server's edit token. The version picker groups
     files by edition and shows sizes side by side with the source format.
-    It previews the server's preferred audio track when supplied. Choosing
-    a version pins the file through playback replans. For a complete split
-    movie or episode, the picker shows the number of parts and total runtime.
+    It previews automatic audio and subtitles. Changing audio recalculates
+    the subtitle preview using the same language, mode, forced caption and
+    saved track preferences as playback. The picker leaves Automatic
+    unspecified when the audio choice is unknown or a resume point is on
+    another part. Choosing a version pins the file through playback replans.
+    For a complete split movie or episode, the picker shows the number of
+    parts and total runtime.
     A viewer can choose audio and subtitles for one play. The client
     checks the file's track list again before starting. Subtitle selection
     uses the server's combined index, with external tracks first. Explicit

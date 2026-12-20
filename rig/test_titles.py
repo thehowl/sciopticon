@@ -159,20 +159,31 @@ def exercise(root, base, password, headers, movie, series):
     assert api(base, "collections", headers=headers)["items"][0]["item_count"] == 1
     print("PASS create a collection, remove and add the movie from title options")
 
+    movies = next(lib["id"] for lib in api(base, "user/libraries", headers=headers)["items"] if lib["type"] == "movies")
+    api(base, f"library-playback-prefs/{movies}",
+        dict(audio_language="eng", subtitle_language="eng", subtitle_mode="auto"), headers, method="PATCH")
+
     def play_second(configure, start="Play"):
         mark = len(read_log())
         drive.tap("Y", .45)
         actions("Down Select")
         wait_log("versions-loaded:count=2", after=mark)
-        rig.shot("versions")
+        versions = rig.shot("versions")
+        if configure and start == "Play":
+            text = rig.rendered_text(versions)
+            assert "automatic audio: english" in text and "automatic subtitles: off" in text, text
         actions("Down")
         if configure:
             drive.tap("Y", .4)
             if start != "Play":
                 drive.action("Down")  # Start Over appears below Resume.
-            actions("Down Select Down Down Select Down Select")
+            actions("Down Select Down Down Select")
+            if start == "Play":
+                text = rig.rendered_text(rig.shot("automatic-subtitles"))
+                assert "automatic: english" in text and "external" in text, text
+            actions("Down Select")
             rig.shot("version-subtitles")
-            actions("Down Down Select")
+            actions("Select" if start == "Play" else "Down Down Select")
             rig.shot("version-tracks")
             actions("Up Up Up" if start == "Resume" else "Up Up")
         actions("Select")
@@ -189,6 +200,8 @@ def exercise(root, base, password, headers, movie, series):
         wait_screen(.5)
 
     log, mark = play_second(True)
+    assert "auto-subtitle:index=0" in log
+    print("PASS automatic preview follows English → French audio and matches the external English track at launch")
     version = re.search(r"version-selected:(\d+)", log)[1]
     stop_version(mark)
     assert str(detail()["user_data"]["last_file_id"]) == version

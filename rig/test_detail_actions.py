@@ -42,6 +42,20 @@ class Actions(SlowLink):
         if path.endswith("/watch/" + link.movie) and link.hold_versions:
             link.loading.set()
             assert link.hold_versions.wait(8)
+            detail = api(link.origin, "watch/" + link.movie, headers=link.headers)
+            detail.update(effective_subtitle_language="eng", effective_subtitle_mode="auto",
+                          effective_show_forced_subtitles=True,
+                          effective_subtitle_track_signature=dict(source="embedded", language="it", codec="mov_text"))
+            for i, file in enumerate(detail["versions"]):
+                file["audio_tracks"] = [dict(language="fra", default=True), dict(language="eng")]
+                file.pop("effective_audio_track_index", None)
+                if i == 1:
+                    file["effective_audio_track_index"] = 1
+                file["subtitle_tracks"] = [dict(language="eng", codec="srt", default=True),
+                                           dict(language="eng", codec="srt", forced=True, external=True)]
+                if i == 0:
+                    file["subtitle_tracks"].append(dict(language="ita", codec="mov_text"))
+            return self.reply(detail)
         if path.endswith("/capabilities/trailers"):
             return self.reply(dict(state="available", allowed=link.allowed, supported_types=["movie"]))
         if path.endswith("/catalog/items/" + link.movie):
@@ -168,12 +182,25 @@ test -f "$SCIOPTICON_DATA_DIR/accept"
     link.hold_versions.set()
     wait_log("versions-loaded:count=2", after=mark)
     wait_screen(.4)
+    text = rig.rendered_text(rig.shot("unknown-audio"))
+    assert "play a version" in text and "automatic" not in text, text
     drive.tap("Y", .45)
     rig.shot("first-version-tracks")
-    actions("Back Back")
+    actions("Down Select Down Select")
+    text = rig.rendered_text(rig.shot("saved-subtitle"))
+    assert "automatic: italian" in text and "mp4 text" in text, text
+    actions("Down Select Down Select Up Select Down Select")
+    text = rig.rendered_text(rig.shot("explicit-off"))
+    assert "off" in text and "automatic:" not in text, text
+    actions("Back Down")
+    text = rig.rendered_text(rig.shot("forced-preview"))
+    assert "automatic audio: english" in text and "external" in text and "forced" in text, text
+    actions("Back")
     wait_log("title-options:movie:", after=mark)
     assert "navigate:Player" not in read_log()[mark:]
     print("PASS navigation during version loading preserves the first row and opens its track menu")
+    print("PASS unresolved audio stays automatic, a saved track wins, explicit Off survives an audio change")
+    print("PASS without a matching saved track, resolved audio previews forced subtitles over the default flag")
 
     actions("Back")
     link.allowed = True
