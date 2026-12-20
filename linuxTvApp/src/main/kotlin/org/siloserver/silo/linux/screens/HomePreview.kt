@@ -18,7 +18,6 @@ import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.ui.ImageCache
 import org.siloserver.silo.linux.ui.titleLogo
 import org.siloserver.silo.metadata.DescriptionTranslationController
-import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.catalog.OverlaySummary
 import org.siloserver.silo.model.metadata.MetadataAiOnView
@@ -30,8 +29,6 @@ import org.siloserver.silo.network.getOrNull
 import org.siloserver.silo.overlays.OverlayDataExtractor
 import org.siloserver.silo.overlays.OverlayId
 import org.siloserver.silo.overlays.OverlayRegistry
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
 internal class HomePreview(val detail: ItemDetail?, val logo: ImageBitmap?)
 
@@ -136,9 +133,8 @@ internal fun OverlaySummary.formatSummary(): String? {
 }
 
 internal fun ItemDetail.homeCredits(): String {
-    val date = airDate?.takeUnless { type == "episode" && EpisodeLabel.airDate(episodeLabels, it) != null }
-        ?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
+    val date = airDateFact(airDate, episodeLabels.takeIf { type == "episode" })
     val names = cast.sortedBy { it.order }.map { it.name.trim() }.filter { it.isNotEmpty() }.take(3)
-    return listOfNotNull(date?.let { "Aired " + it.format(DateTimeFormatter.ofPattern("MMM d, yyyy")) },
+    return listOfNotNull(date?.let { "Aired $it" },
         names.joinToString().takeIf { it.isNotEmpty() }).joinToString("    ·    ")
 }

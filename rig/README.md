@@ -255,6 +255,8 @@ the library and Silo acknowledges the final stop.
 The alerts suite changes a season while the calendar is open. It checks
 links into a shared video, matching and distinct descriptions, the last of
 eleven tabs, translation credits, spoiler settings and the playback target.
+It reads episode and series facts from screenshots, including a timestamp
+that crosses midnight, date-based episode labels and optional advisory ages.
 
 The title suite selects a specific version of a film and changes English
 audio to French. The automatic subtitle preview must change from Off to

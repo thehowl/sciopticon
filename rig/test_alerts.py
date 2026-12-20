@@ -115,6 +115,10 @@ class Feed(http.server.BaseHTTPRequestHandler):
             front.image = not any(h.lower().startswith(("authorization", "x-profile-", "x-silo-")) for h in self.headers)
             self.send_response(404)
             reply = b""
+        elif path.endswith("/catalog/items/" + front.series):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            reply = json.dumps(front.show).encode()
         elif path.endswith("/seasons/1/episodes") and front.combined:
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -158,6 +162,11 @@ class Feed(http.server.BaseHTTPRequestHandler):
 def exercise(root, password, headers, movie, series):
     base = f"http://127.0.0.1:{front.server_port}"
     front.profile, front.series, front.movie = headers["X-Profile-Id"], series, movie
+    front.show = api(front.origin, "catalog/items/" + series, headers=headers)
+    front.show.update(first_air_date="2022-01-15", release_date="2022-01-15", last_air_date="2025-11-18", season_count=4,
+                      cast=[dict(name="Test Lead")], overview="Travels along the coast. " * 14,
+                      advisory_age=12, advisory_source="commonsense",
+                      content_rating="TV-PG", ratings=[dict(source="critic", name="Critics", display="95%")])
     episodes = api(front.origin, f"catalog/series/{series}/seasons/1/episodes", headers=headers)
     front.episodes = [ep["content_id"] for ep in episodes["items"]]
     front.combined = None
@@ -246,9 +255,10 @@ def exercise(root, password, headers, movie, series):
                              overview=f"Another journey in chapter {i}.") for i in range(3, 12)]
     parts[1].update(overview=" ", machine_translated_fields=["overview"])
     parts[-1]["overview"] = "The expedition finally returns."
-    first.update(title="The Train", overview="The station opens.", episode_number_end=11, spanned_episodes=parts)
+    first.update(title="The Train", overview="The station opens.", episode_number_end=11, spanned_episodes=parts,
+                 runtime=73, air_date="2024-03-01T00:30:00+09:00")
     finale = dict(first, content_id="other", episode_number=12, title="Finale",
-                  overview="The story ends.", episode_number_end=None, spanned_episodes=[])
+                  overview="The story ends.", episode_number_end=None, spanned_episodes=[], air_date="2024-05-10")
 
     def preview(name, *words):
         wait_screen(.4)
@@ -274,22 +284,35 @@ def exercise(root, password, headers, movie, series):
     mark = len(read_log())
     actions("Select")
     wait_log("episode-focus:season=1:episode=1:", after=mark)
-    preview("linked-part", "lighthouse", "harbor", "translated")
+    text = preview("linked-part", "lighthouse", "harbor", "translated", "critics", "95%")
+    assert "feb" not in text and "common sense" not in text  # Only the first episode has an air date.
     drive.tap("Y", .4)
     actions("Down Down Down Select")
-    preview("part-details", "lighthouse", "harbor", "translated")
-    actions("Right")
+    assert "aired" not in preview("part-details", "lighthouse", "harbor", "translated")
+    actions("Left")
+    preview("first-details", "station", "aired", "feb 29", "2024")
+    actions("Right Right")
     assert "translated" not in preview("empty-details", "available")
     actions("Back Back")
     assert "translated" not in preview("empty-part", "available")
     drive.tap("LB")
     drive.tap("LB", .32)
-    assert "translated" not in preview("first-part", "station")
+    assert "translated" not in preview("first-part", "station", "feb 29", "2024", "1h 13m")
     for _ in range(10):
         drive.tap("RB")
     preview("last-part", "expedition")
-    actions("Right Left")
+    actions("Right")
+    preview("finale", "may 10", "critics", "95%")
+    actions("Left")
     preview("reset-part", "station")
+    actions("Up Up Up")
+    assert "4seasons" in preview("series-facts", "critics").replace(" ", "")
+    actions("Up Select")
+    text = preview("series-dates", "first aired", "jan 15", "2022", "last aired", "nov 18", "2025")
+    assert "released" not in text and text.count("jan 15") == 1, text
+    actions("Back Down Down Down Down")
+    preview("back-to-episodes", "station")
+    print("PASS series dates, season count and ratings; episode runtime and local air date alongside the cast")
     drive.tap("RB", .3)
     actions("Select")
     started = wait_log("player-started:", 20, after=mark)
@@ -302,7 +325,11 @@ def exercise(root, password, headers, movie, series):
     rig.stop_app()
     api(front.origin, "settings/values/catalog.hide_unwatched_episode_overviews?scope=profile",
         dict(value=True), headers, method="PUT")
+    api(front.origin, "settings/values/catalog.show_advisory_age?scope=profile",
+        dict(value=True), headers, method="PUT")
+    front.show.update(episode_labels="air_date", title="Coastal Journeys: A Long Voyage Around the Islands and Beyond")
     first["user_data"] = None
+    finale["user_data"] = dict(played=True)
     rig.start_app(None)
     wait_log("home-loaded:")
     wait_log("overviews=true")
@@ -312,14 +339,23 @@ def exercise(root, password, headers, movie, series):
     wait_log("library-loaded:Shows:")
     actions("Select")
     wait_log("episodes-loaded:season=1:count=2")
-    actions("Down Down")
+    actions("Down Down Down")
     wait_log("episode-focus:season=1:episode=1:")
     drive.tap("RB", .35)
-    text = preview("hidden-parts", "hidden")
+    text = preview("hidden-parts", "hidden", "common sense", "critics")
     assert not any(word in text for word in ("station", "lighthouse", "harbor", "translated")), text
     drive.tap("Y", .45)
     assert "description" not in preview("hidden-options", "version")
     print("PASS one spoiler setting hides every part's synopsis and the description picker")
+    actions("Back Right")
+    text = preview("date-label", "islands and", "finale", "common sense", "critics", "story ends")
+    # The play action and the episode cards below the preview have their own labels.
+    assert text.split("story ends")[0].count("may 10") == 1, text
+    drive.tap("Y", .4)
+    actions("Down Down Down Select")
+    text = preview("date-details", "may 10", "finale", "story ends")
+    assert text.count("may 10") == 1 and "aired" not in text, text
+    print("PASS advisory age follows the profile; air-date labels appear once in the preview and description")
 
 
 if __name__ == "__main__":
@@ -327,6 +363,7 @@ if __name__ == "__main__":
         raise RuntimeError("Run with Python assertions enabled")
     rig.STATE.mkdir(parents=True, exist_ok=True)
     os.environ["DBUS_SESSION_BUS_ADDRESS"] = rig.NO_BUS
+    os.environ["TZ"] = "UTC"
     with tempfile.TemporaryDirectory(dir=rig.STATE) as folder:
         root = Path(folder).resolve()
         media(root / "media")

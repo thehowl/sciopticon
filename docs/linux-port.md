@@ -332,9 +332,12 @@ Added desktop platform actuals/sources:
     for missing artwork and focus restored to the last episode played.
     Season selectors use numbers or “Specials” even if a provider supplies
     the same name for multiple seasons. The catalog keeps the original names.
-    While browsing episodes, the preview shows the selected episode’s title
-    and description, subject to spoiler settings. Moving up restores the series
-    information. Missing and upcoming episodes show availability and air dates.
+    Episode previews show the title, air date, runtime and series ratings.
+    Spoiler settings control the description. Dates stay on their published
+    day; timestamps use the viewer’s time zone. Moving up restores the series
+    information, including its season count. **About this title** lists the
+    first and last air dates. Missing and upcoming episodes show availability
+    and air dates.
     The episode rail spans the selected season and its immediate neighbors.
     For air-date series, dates replace numeric labels where available;
     ordering stays numeric.

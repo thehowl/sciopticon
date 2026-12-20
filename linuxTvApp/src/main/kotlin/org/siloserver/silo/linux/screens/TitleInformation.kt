@@ -51,7 +51,16 @@ internal fun TitleInformation(item: ItemDetail, onBack: () -> Unit) {
             jobs.any { it.equals(member.job, ignoreCase = true) }
         }.map { it.name }.distinct().joinToString()
         fact("Original title", item.originalTitle?.takeUnless { it == item.title })
-        fact("Released", item.releaseDate ?: item.firstAirDate ?: item.year.takeIf { it > 0 }?.toString())
+        val year = item.year.takeIf { it > 0 }?.toString()
+        val released = detailDate(item.releaseDate)
+        if (item.type == "episode") {
+            fact("Aired", detailDate(item.airDate) ?: released ?: year)
+        } else {
+            val first = detailDate(item.firstAirDate)
+            fact("Released", if (first == null) released ?: year else released?.takeUnless { it == first })
+            fact("First aired", first)
+            fact("Last aired", detailDate(item.lastAirDate)?.takeUnless { it == first })
+        }
         if (progress != null) {
             fact("Duration", progress.total?.let { formatPlayerTime((it * 1000).toLong()) })
             val tracks = progress.timeline?.tracks.orEmpty()

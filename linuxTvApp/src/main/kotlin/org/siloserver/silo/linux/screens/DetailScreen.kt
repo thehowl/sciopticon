@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -725,23 +726,33 @@ private fun EpisodeListItem.partTabs(partId: String?, spoilers: EpisodeSpoilerPr
 
 @Composable
 private fun EpisodePreview(
-    entry: EpisodeRailEntry, labels: String?, partId: String?, onPart: (String) -> Unit,
+    entry: EpisodeRailEntry, series: ItemDetail, partId: String?, onPart: (String) -> Unit,
 ) {
+    val labels = series.episodeLabels
     val spoilers = LocalSpoilers.current
     val tabs = (entry as? EpisodeRailEntry.Episode)?.episode?.partTabs(partId, spoilers)
-    val (heading, description) = when (entry) {
+    val (heading, description, facts) = when (entry) {
         is EpisodeRailEntry.Episode -> {
             val episode = EpisodeRange.foldedRow(entry.episode, partId) ?: entry.episode
+            val showAge = LocalShowAdvisoryAge.current
+            val metadata = buildList {
+                airDateFact(episode.airDate, labels)?.let { add(it) }
+                if (episode.runtime > 0) add(formatRuntime(episode.runtime))
+                EpisodeRange.countOrNull(entry.episode)?.takeIf { it > 1 }?.let { add("$it episodes") }
+                series.contentRating?.takeIf { it.isNotBlank() }?.let { add(it) }
+                if (showAge) series.advisoryAgeBadgeLabel()?.let { add(it) }
+                series.titleRatings().forEach { add("${it.name} ${it.display}") }
+            }.joinToString("  ·  ")
             val hidden = spoilers.hidesOverview(EpisodeSpoilers.isUnwatched(episode.userData))
             val text = if (hidden) "Description hidden until you start this episode."
                 else episode.description() ?: "No episode description available."
-            episode.heading(labels) to text
+            EpisodePreviewText(episode.heading(labels), text, metadata)
         }
         is EpisodeRailEntry.Gap -> {
             val gap = entry.gap
             // Unavailable episodes are always unwatched, even if a stale mark comes back.
             val text = if (spoilers.hidesOverview(true)) null else gap.episode.description()
-            gap.episode.heading(labels) to listOfNotNull(gap.availability(labels), text).joinToString("   ·   ")
+            EpisodePreviewText(gap.episode.heading(labels), listOfNotNull(gap.availability(labels), text).joinToString("   ·   "))
         }
         is EpisodeRailEntry.Stack -> entry.run.preview()
         is EpisodeRailEntry.Fold -> entry.run.preview()
@@ -751,7 +762,11 @@ private fun EpisodePreview(
         Column(Modifier.weight(1f)) {
             Text(heading, color = TvColors.OnSurface, style = MaterialTheme.typography.titleMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(840.dp))
-            Spacer(Modifier.height(6.dp))
+            if (facts.isNotBlank()) {
+                Text(facts, color = TvColors.OnSurface, style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.height(4.dp))
             // Reserve both lines so a longer description doesn't move the episode row.
             Text(description.replace('\n', ' '), color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium,
                 minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(800.dp))
@@ -841,9 +856,8 @@ private fun EpisodeOptions(
     val tabs = episode.partTabs(partId, spoilers)
     var information by remember { mutableStateOf(false) }
     if (information) {
-        InformationPage(if (tabs == null) shown.heading(labels) else episode.label(labels), description, buildList {
-            if (tabs == null) shown.airDate?.let { add("Aired" to it) }
-            else episode.airDate?.let { add("E${episode.episodeNumber} aired" to it) }
+        InformationPage(if (tabs == null) shown.heading(labels) else shown.label(labels), description, buildList {
+            airDateFact(shown.airDate, labels)?.let { add("Aired" to it) }
             if (episode.runtime > 0) add("Duration" to formatRuntime(episode.runtime))
         }, tabs, onPart) { information = false }
         return
@@ -1012,27 +1026,30 @@ private fun DetailHero(
                 verticalArrangement = Arrangement.Center,
             ) {
                 WithBookCover(item, preview) {
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(if (previewEntry == null) 16.dp else 4.dp))
                     val title = (if (book) item.bookTitle() else item.title).ifBlank { titleHint ?: "" }
                     // Fit the series logo in the space left above the preview and rail, even with cast at 720p.
                     val titleBox = if (previewEntry == null) Modifier else Modifier.weight(1f, fill = false)
-                    Box(titleBox.height(if (showTitleArt && !item.logoUrl.isNullOrBlank()) 148.dp else 80.dp),
+                    BoxWithConstraints(titleBox.height(if (showTitleArt && !item.logoUrl.isNullOrBlank()) 148.dp else 80.dp),
                         contentAlignment = Alignment.CenterStart) {
                         if (artwork != null) {
                             Image(artwork, contentDescription = title, modifier = Modifier.width(640.dp).fillMaxHeight(),
                                 alignment = Alignment.CenterStart, contentScale = ContentScale.Fit)
-                        } else Text(
-                            text = title,
-                            color = TvColors.OnSurface,
-                            style = MaterialTheme.typography.displayMedium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.width(840.dp),
-                        )
+                        } else {
+                            val compact = maxHeight < 80.dp
+                            Text(
+                                text = title,
+                                color = TvColors.OnSurface,
+                                style = if (compact) MaterialTheme.typography.displaySmall else MaterialTheme.typography.displayMedium,
+                                maxLines = if (compact) 1 else 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.width(if (compact) 1000.dp else 840.dp),
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(if (previewEntry == null) 10.dp else 6.dp))
                     if (previewEntry != null) {
-                        EpisodePreview(previewEntry, item.episodeLabels, partId, onPart)
+                        EpisodePreview(previewEntry, item, partId, onPart)
                     } else {
                         val meta = metaLine(item, LocalShowAdvisoryAge.current)
                         if (meta.isNotBlank()) {
@@ -1266,10 +1283,13 @@ private fun metaLine(item: ItemDetail, showAdvisoryAge: Boolean): String = build
         people(book.authors.map { it.name })?.let { add(it) }
         people(book.narrators.map { it.name })?.let { add("Narrated by $it") }
     }
-    if (item.year > 0) add(item.year.toString())
+    val aired = if (item.type == "episode") detailDate(item.airDate) ?: detailDate(item.releaseDate) else null
+    if (aired != null) add(aired) else if (item.year > 0) add(item.year.toString())
     item.contentRating?.takeIf { it.isNotBlank() }?.let { add(it) }
     if (showAdvisoryAge) item.advisoryAgeBadgeLabel()?.let { add(it) }
-    if (item.runtime > 0 && !isAudiobookItemType(item.type)) add(formatRuntime(item.runtime))
+    if (item.type == "series") {
+        item.seasonCount?.takeIf { it > 0 }?.let { add(if (it == 1) "1 season" else "$it seasons") }
+    } else if (item.runtime > 0 && !isAudiobookItemType(item.type)) add(formatRuntime(item.runtime))
     if (item.genres.isNotEmpty()) add(item.genres.take(3).joinToString(", "))
     item.titleRatings().forEach { add("${it.name} ${it.display}") }
     item.overlaySummary?.formatSummary()?.let { add(it) }

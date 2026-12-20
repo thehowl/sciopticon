@@ -34,6 +34,8 @@ import org.siloserver.silo.viewmodel.EpisodeGapsController
 import org.siloserver.silo.viewmodel.GapRequestState
 import java.time.Duration
 import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -89,6 +91,20 @@ internal fun EpisodeListItem.label(labels: String?, prefix: String = "S$seasonNu
 
 private val dateFormat = DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.ENGLISH)
 
+// Calendar dates stay on their published day. A timestamp names an instant.
+internal fun detailDate(raw: String?): String? {
+    val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return runCatching {
+        val date = if ('T' in value) OffsetDateTime.parse(value).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate()
+            else LocalDate.parse(value)
+        date.format(dateFormat)
+    }.getOrDefault(value)
+}
+
+// A date-labeled episode already has the date in its heading.
+internal fun airDateFact(airDate: String?, labels: String?): String? =
+    if (EpisodeLabel.airDate(labels, airDate) == null) detailDate(airDate) else null
+
 private fun EpisodeGap.airing(): String {
     val date = episode.airDate.orEmpty().take(10)
     val label = runCatching { LocalDate.parse(date).format(dateFormat) }.getOrDefault(date)
@@ -102,7 +118,9 @@ internal fun EpisodeGap.availability(labels: String?): String {
 
 private fun MissingRun.label() = "S$seasonNumber E${first.episodeNumber}–E${last.episodeNumber}"
 
-internal fun MissingRun.preview() = label() to "${gaps.size} missing episodes"
+internal data class EpisodePreviewText(val heading: String, val description: String, val facts: String = "")
+
+internal fun MissingRun.preview() = EpisodePreviewText(label(), "${gaps.size} missing episodes")
 
 @Composable
 internal fun UnavailableCard(
