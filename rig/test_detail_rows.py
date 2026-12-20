@@ -34,6 +34,17 @@ class Rows(SlowLink):
             data = dict(state="available", provider="local", revision="1", item_collections=link.enabled)
         elif path.endswith("/catalog/items/crossing"):
             data = dict(other, cast=[], crew=[], versions=[], subtitles=[])
+        elif path in (f"/api/v2/catalog/items/{link.movie}", f"/api/v2/catalog/items/{link.series}"):
+            data = api(link.origin, self.path.removeprefix("/api/v2/"), headers=link.headers)
+            data.update(crew=[dict(name="  Mira West ", job="Director"), dict(name="Mira West", job="director"),
+                              dict(name="Lee Park", job="Screenplay"), dict(name="Lee Park", job="Story")],
+                        studios=["Stone Bridge", " "], countries=["Canada"], genres=["Drama", "Mystery", "Adventure"],
+                        tagline="Across the valley.")
+            if path.endswith(link.series):
+                data.update(networks=["Beacon"], first_air_date="2022-01-15", last_air_date="2025-11-18",
+                            release_date="2022-01-15")
+            else:
+                data.update(release_date="2024-06-18")
         elif path.endswith("/box-set"):
             data = dict(box_set=dict(id="71", title="Journeys", library_id=link.library,
                                      movie_count=2, played_count=0, items=[film, other])) if link.movie in path else {}
@@ -78,7 +89,7 @@ class Rows(SlowLink):
 
 def exercise(root, link):
     password, headers, link.movie, link.series = setup(link.origin)
-    link.profile = headers["X-Profile-Id"]
+    link.headers, link.profile = headers, headers["X-Profile-Id"]
     link.libraries = api(link.origin, "user/libraries", headers=headers)["items"]
     link.library = next(lib["id"] for lib in link.libraries if lib["type"] == "movies")
     link.reads, link.opened = [], []
@@ -103,6 +114,22 @@ def exercise(root, link):
         wait_screen(.25)
         text = rendered_text(rig.shot(name), threshold="48%")
         assert heading in text and "reader only" not in text and "hidden" not in text, text
+        return text
+
+    def facts(kind):
+        actions("Down")
+        wait_screen(.35)
+        text = image(kind + "-facts", "details")
+        assert text.count("mira west") == text.count("lee park") == 1, text
+        assert all(word in text for word in ("stone bridge", "canada", "adventure")), text
+        if kind == "series":
+            assert "beacon" in text and text.count("jan 15") == 1 and "nov 18" in text and "released" not in text, text
+        else:
+            assert "jun 18" in text and "2024" in text, text
+        actions("Select")
+        image(kind + "-about", "across the valley")
+        actions("Back Up")
+        print(f"PASS {kind} Details shows distinct credits, dates and genres, opens About and returns to recommendations")
 
     def collection(buttons, personal):
         mark = len(read_log())
@@ -161,13 +188,16 @@ def exercise(root, link):
     actions("Back Down Down Down")
     image("recommendations", "more like this")
     print("PASS a delayed collection leaves newer title navigation intact")
+    facts("movie")
 
     link.reverse = False
     page("Select", "Series")
     actions("Down Down Down Down")
     image("recommended-series", "recommended")
+    facts("series")
     page("Select", "Crossing")
-    page("Back", "Film")
+    page("Down Down Select", "Film")
+    print("PASS titles without facts keep focus on the last recommendation")
     page("Select", "Series")
     page("Down Down Down Down Right Select", "Film")
     print("PASS a recommendation chain returns directly to the original page and restores the reordered title")

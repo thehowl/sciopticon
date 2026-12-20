@@ -1,5 +1,8 @@
 package org.siloserver.silo.linux.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -21,6 +25,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -30,12 +35,58 @@ import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
+import org.siloserver.silo.linux.ui.TvPanelShape
 import org.siloserver.silo.linux.ui.TvPillButton
 import org.siloserver.silo.model.catalog.EpisodeRange
 import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.catalog.isAudiobookItemType
 import org.siloserver.silo.model.catalog.titleRatings
 import org.siloserver.silo.model.settings.EpisodeSpoilers
+
+// The title header already shows the year. Use it as a fallback only on the full About page.
+internal fun ItemDetail.detailFacts(includeYear: Boolean = false) = buildList {
+    fun fact(label: String, text: String?) {
+        if (!text.isNullOrBlank()) add(label to text)
+    }
+    fun List<String>.names() = map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString()
+    fun credits(vararg jobs: String) = crew.filter { member ->
+        jobs.any { it.equals(member.job?.trim(), ignoreCase = true) }
+    }.map { it.name }.names()
+    val fallback = year.takeIf { includeYear && it > 0 }?.toString()
+    val released = detailDate(releaseDate)
+    if (type == "episode") {
+        fact("Aired", detailDate(airDate) ?: released ?: fallback)
+    } else {
+        val first = detailDate(firstAirDate)
+        fact("Released", if (first == null) released ?: fallback else released?.takeUnless { it == first })
+        fact("First aired", first)
+        fact("Last aired", detailDate(lastAirDate)?.takeUnless { it == first })
+    }
+    fact("Directed by", credits("Director"))
+    fact("Written by", credits("Writer", "Screenplay", "Story", "Teleplay"))
+    fact("Studios", studios.names())
+    fact("Networks", networks.names())
+    fact("Countries", countries.names())
+    fact("Genres", genres.names())
+}
+
+@Composable
+internal fun DetailFacts(facts: List<Pair<String, String>>, focused: Boolean, modifier: Modifier, onRead: () -> Unit) {
+    Column(modifier.padding(top = 18.dp).widthIn(max = 920.dp).clip(TvPanelShape)
+        .background(if (focused) TvColors.SurfaceElevated else TvColors.Scrim)
+        .then(if (focused) Modifier.border(2.dp, TvColors.FocusedContainer, TvPanelShape) else Modifier)
+        .clickable(onClick = onRead).padding(horizontal = 24.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Details", color = TvColors.OnSurface, style = MaterialTheme.typography.titleLarge)
+        facts.forEach { (label, text) ->
+            Row(Modifier.fillMaxWidth()) {
+                Text(label, Modifier.width(182.dp), color = TvColors.SecondaryText, style = MaterialTheme.typography.titleMedium)
+                Text(text, color = TvColors.OnSurface, style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
 
 @Composable
 internal fun TitleInformation(item: ItemDetail, onBack: () -> Unit) {
@@ -47,20 +98,8 @@ internal fun TitleInformation(item: ItemDetail, onBack: () -> Unit) {
         fun fact(label: String, text: String?) {
             if (!text.isNullOrBlank()) add(label to text)
         }
-        fun credits(vararg jobs: String) = item.crew.filter { member ->
-            jobs.any { it.equals(member.job, ignoreCase = true) }
-        }.map { it.name }.distinct().joinToString()
         fact("Original title", item.originalTitle?.takeUnless { it == item.title })
-        val year = item.year.takeIf { it > 0 }?.toString()
-        val released = detailDate(item.releaseDate)
-        if (item.type == "episode") {
-            fact("Aired", detailDate(item.airDate) ?: released ?: year)
-        } else {
-            val first = detailDate(item.firstAirDate)
-            fact("Released", if (first == null) released ?: year else released?.takeUnless { it == first })
-            fact("First aired", first)
-            fact("Last aired", detailDate(item.lastAirDate)?.takeUnless { it == first })
-        }
+        addAll(item.detailFacts(includeYear = true))
         if (progress != null) {
             fact("Duration", progress.total?.let { formatPlayerTime((it * 1000).toLong()) })
             val tracks = progress.timeline?.tracks.orEmpty()
@@ -76,16 +115,10 @@ internal fun TitleInformation(item: ItemDetail, onBack: () -> Unit) {
             fact("Series", item.bookSeriesLine())
             fact("Publisher", book.publisher)
         }
-        fact("Directed by", credits("Director"))
-        fact("Written by", credits("Writer", "Screenplay", "Story", "Teleplay"))
-        fact("Genres", item.genres.joinToString())
         fact("Content rating", item.contentRating)
         if (showAdvisoryAge) fact("Suggested age", item.advisoryAgeBadgeLabel())
         fact("Ratings", item.titleRatings().joinToString("    ·    ") { "${it.name} ${it.display}" })
         fact("Language", item.originalLanguage?.takeIf { it.isNotBlank() }?.let(::language))
-        fact("Studios", item.studios.joinToString())
-        fact("Networks", item.networks.joinToString())
-        fact("Countries", item.countries.joinToString())
     }
     val description = if (hide) null else listOfNotNull(
         item.tagline?.let { if ("tagline" in item.machineTranslatedFields) "Translated by AI  ·  $it" else it },

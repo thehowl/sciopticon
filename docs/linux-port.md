@@ -213,8 +213,10 @@ Added desktop platform actuals/sources:
     Only movies and series with a known profile mark
     and an available server capability offer **Not interested**. A confirmed
     mark hides a recommendation while keeping the title in ordinary rows.
-  - **More → About this title** opens a scrollable description, credits,
-    ratings and release information. Moving up from the title actions
+  - **Details** at the bottom of a movie, series or episode page shows
+    available credits, studios, networks, countries, genres and dates.
+    Selecting it or choosing **More → About this title** opens a scrollable
+    description, credits, ratings and release information. Moving up from the title actions
     focuses the description only when the text overflows. Selecting it
     opens the same information. Audiobooks have a direct **About**
     action. Episode descriptions follow the profile's spoiler preferences.

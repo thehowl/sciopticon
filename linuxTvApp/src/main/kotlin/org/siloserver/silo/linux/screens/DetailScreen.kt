@@ -117,7 +117,7 @@ import org.siloserver.silo.playback.lastPlayedEdition
 import org.siloserver.silo.repository.port.MembershipPort
 import org.siloserver.silo.viewmodel.WatchPartyItem
 
-private enum class DetailZone { Overview, Actions, Cast, Seasons, Episodes, Posters }
+private enum class DetailZone { Overview, Actions, Cast, Seasons, Episodes, Posters, Facts }
 
 private class DetailAction(
     val label: String,
@@ -262,7 +262,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         val restore = restoreEpisode?.takeIf { it.season == selectedSeasonNumber }
         val rowId = EpisodeRange.rowIdFor(episodes, restore?.contentId)
         if (episodes.any { it.contentId == rowId }) {
-            if (zone != DetailZone.Cast && zone != DetailZone.Posters) zone = DetailZone.Episodes
+            if (zone != DetailZone.Cast && zone != DetailZone.Posters && zone != DetailZone.Facts) zone = DetailZone.Episodes
             episodeKey = rowId
             partId = restore?.contentId
             choseEpisode = true
@@ -368,6 +368,9 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     val rows = if (bookProgress != null && item != null) {
         remember(item, similar) { item.bookRows(bookProgress, similar) }
     } else rememberDetailRows(appState, item, libraryId, reload, similar)
+    val facts = remember(item) {
+        item?.takeIf { it.type in listOf("movie", "series", "episode") }?.detailFacts().orEmpty()
+    }
     var posterFocus by remember { mutableStateOf<DetailPosterFocus?>(null) }
     val lastPoster = remember { mutableMapOf<DetailRow, String>() }
     fun enterRow(row: DetailPosterRow, key: String? = lastPoster[row.kind]) {
@@ -381,7 +384,8 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         enterRow(row, row.keys[index])
         row.open(appState, route, index, play) { trailer = it }
     }
-    LaunchedEffect(rows) {
+    LaunchedEffect(rows, facts) {
+        if (zone == DetailZone.Facts && facts.isEmpty()) zone = DetailZone.Actions
         route.returnPoster?.let { target ->
             rows.firstOrNull { it.kind == target.row }?.let {
                 route.returnPoster = null
@@ -399,6 +403,19 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         if (setRow != null) appState.trace("movie-box-set:count=${setRow.items.size - 1}")
     }
     val cast = remember(item?.cast) { item?.cast.orEmpty().sortedBy { it.order } }
+    fun browseDown(index: Int = 0) {
+        if (index in rows.indices) enterRow(rows[index])
+        else if (facts.isNotEmpty()) zone = DetailZone.Facts
+    }
+    fun browseUp(index: Int) {
+        if (index in rows.indices) enterRow(rows[index])
+        else zone = when {
+            cards.isNotEmpty() -> DetailZone.Episodes
+            seasons.isNotEmpty() -> DetailZone.Seasons
+            cast.isNotEmpty() -> DetailZone.Cast
+            else -> DetailZone.Actions
+        }
+    }
     val related = remember(item?.crew, rows) {
         val groups = rows.flatMap { it.collections }.map { card ->
             ShelfLink(Shelf.Collection(card.id, card.title, card.libraryIdInt, card.isUserCollection),
@@ -682,7 +699,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 TvAction.Down -> when {
                     cast.isNotEmpty() -> zone = DetailZone.Cast
                     seasons.isNotEmpty() -> zone = DetailZone.Seasons
-                    rows.isNotEmpty() -> enterRow(rows.first())
+                    else -> browseDown()
                 }
                 TvAction.Select -> selectAction(focusedAction)
                 TvAction.PlayPause -> selectAction(0)
@@ -694,7 +711,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 TvAction.Up -> zone = DetailZone.Actions
                 TvAction.Down -> when {
                     seasons.isNotEmpty() -> zone = DetailZone.Seasons
-                    rows.isNotEmpty() -> enterRow(rows.first())
+                    else -> browseDown()
                 }
                 TvAction.Select -> selectCast(castIndex)
                 else -> Unit
@@ -704,26 +721,26 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 val row = rows.getOrNull(r) ?: return@RegisterTvInput
                 val index = row.index(posterFocus?.key, contentId)
                 when (action) {
-                    TvAction.Up -> when {
-                        r > 0 -> enterRow(rows[r - 1])
-                        cards.isNotEmpty() -> zone = DetailZone.Episodes
-                        seasons.isNotEmpty() -> zone = DetailZone.Seasons
-                        cast.isNotEmpty() -> zone = DetailZone.Cast
-                        else -> zone = DetailZone.Actions
-                    }
-                    TvAction.Down -> if (r < rows.lastIndex) enterRow(rows[r + 1])
+                    TvAction.Up -> browseUp(r - 1)
+                    TvAction.Down -> browseDown(r + 1)
                     TvAction.Left -> if (index > 0) enterRow(row, row.keys[index - 1])
                     TvAction.Right -> if (index < row.keys.lastIndex) enterRow(row, row.keys[index + 1])
                     TvAction.Select, TvAction.PlayPause -> openPoster(row, index, action == TvAction.PlayPause)
                     else -> Unit
                 }
             }
+            DetailZone.Facts -> when (action) {
+                TvAction.Up -> browseUp(rows.lastIndex)
+                TvAction.Select -> information = true
+                TvAction.PlayPause -> selectAction(0)
+                else -> Unit
+            }
             DetailZone.Seasons -> when (action) {
                 TvAction.Left -> selectSeason(seasonIndex - 1)
                 TvAction.Right -> selectSeason(seasonIndex + 1)
                 TvAction.Up -> zone = if (cast.isEmpty()) DetailZone.Actions else DetailZone.Cast
                 TvAction.Down, TvAction.Select -> when {
-                    action == TvAction.Down && cards.isEmpty() && !episodesLoading && rows.isNotEmpty() -> enterRow(rows.first())
+                    action == TvAction.Down && cards.isEmpty() && !episodesLoading && (rows.isNotEmpty() || facts.isNotEmpty()) -> browseDown()
                     episodesError != null -> reload++
                     cards.isNotEmpty() || episodesLoading -> {
                         choseEpisode = true
@@ -743,7 +760,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                     TvAction.Left -> moveEpisode(index, -1)
                     TvAction.Right -> moveEpisode(index, 1)
                     TvAction.Up -> zone = DetailZone.Seasons
-                    TvAction.Down -> if (rows.isNotEmpty()) enterRow(rows.first())
+                    TvAction.Down -> browseDown()
                     TvAction.SeekBack, TvAction.SeekForward -> episode?.partTabs(partId, spoilers)?.let {
                         partId = it.adjacentPart(action)
                     }
@@ -805,6 +822,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 castIndex = castIndex,
                 onSelectCast = ::selectCast,
                 rows = rows,
+                facts = facts,
                 posterFocus = posterFocus.takeIf { zone == DetailZone.Posters },
                 onSelectPoster = ::openPoster,
                 seasonIndex = seasonIndex,
@@ -1051,6 +1069,7 @@ private fun DetailHero(
     castIndex: Int,
     onSelectCast: (Int) -> Unit,
     rows: List<DetailPosterRow>,
+    facts: List<Pair<String, String>>,
     posterFocus: DetailPosterFocus?,
     onSelectPoster: (DetailPosterRow, Int) -> Unit,
     seasonIndex: Int,
@@ -1117,12 +1136,17 @@ private fun DetailHero(
                 SciopticonLogo(dimmed = true)
                 val descriptionHint = if (zone == DetailZone.Actions && truncated) "{Up} Description      " else ""
                 val activeRow = rows.firstOrNull { it.kind == posterFocus?.row }
-                val browseHint = if (rows.isNotEmpty() && (zone == DetailZone.Episodes ||
-                    zone == DetailZone.Actions && !isSeries && cast.isEmpty())) "{Down} Browse      " else ""
+                val browseHint = when {
+                    zone != DetailZone.Episodes && !(zone == DetailZone.Actions && !isSeries && cast.isEmpty()) -> ""
+                    rows.isNotEmpty() -> "{Down} Browse      "
+                    facts.isNotEmpty() -> "{Down} Details      "
+                    else -> ""
+                }
                 PromptText(
                     descriptionHint + browseHint + when {
                         actions.isEmpty() -> "{Back} Back"
                         zone == DetailZone.Overview -> "{Select} Read more      {Down} Actions      {Back} Back"
+                        zone == DetailZone.Facts -> "{Select} About this title      {Back} Back"
                         zone == DetailZone.Episodes -> when (cards.getOrNull(episodeIndex)) {
                             null -> "{Up} Seasons      {Back} Back"
                             is EpisodeRailEntry.Stack -> "{Select} Expand      {Back} Back"
@@ -1144,11 +1168,13 @@ private fun DetailHero(
             val previewEntry = if (zone == DetailZone.Episodes) cards.getOrNull(episodeIndex) else null
             val scroll = rememberScrollState()
             val heights = remember { mutableStateMapOf<DetailRow, Int>() }
+            var factsHeight by remember(facts) { mutableIntStateOf(0) }
             if (previewEntry == null) {
                 // Anchor the selected row even if other rows arrive later or the display changes.
                 val selected = rows.indexOfFirst { it.kind == posterFocus?.row }
-                val below = rows.drop(selected + 1).sumOf { heights[it.kind] ?: 0 }
+                val below = rows.drop(selected + 1).sumOf { heights[it.kind] ?: 0 } + factsHeight
                 val target = when {
+                    zone == DetailZone.Facts -> scroll.maxValue
                     selected >= 0 -> {
                         val height = heights[rows[selected].kind] ?: 0
                         scroll.maxValue - below + (scroll.viewportSize - height) / 2
@@ -1383,6 +1409,9 @@ private fun DetailHero(
                     DetailPosters(row, item.contentId, hero, previewUrl, selected, Modifier.onSizeChanged { heights[row.kind] = it.height }) {
                         onSelectPoster(row, it)
                     }
+                }
+                if (previewEntry == null && facts.isNotEmpty()) {
+                    DetailFacts(facts, zone == DetailZone.Facts, Modifier.onSizeChanged { factsHeight = it.height }, onRead)
                 }
             }
         }

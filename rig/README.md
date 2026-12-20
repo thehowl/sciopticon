@@ -76,7 +76,7 @@ python3 rig/test_embedded_subtitles.py # mpv and a server with embedded_subtitle
 python3 rig/test_burned_subtitles.py   # VobSub burn-in and returning to Off (Tesseract with English data)
 python3 rig/test_search.py    # translation, people, filmographies and requests (Tesseract with English data)
 python3 rig/test_box_sets.py  # box-set actions, progress and playback (Tesseract with English data)
-python3 rig/test_detail_rows.py  # collection previews and recommendation navigation (Tesseract with English data)
+python3 rig/test_detail_rows.py  # collections, recommendations, title facts and focus restoration (Tesseract with English data)
 python3 rig/test_book_rows.py  # audiobook parts, related books, narrations and focus restoration (Tesseract with English data)
 python3 rig/test_request_search.py  # Requests feedback, retry and audiobook results (Tesseract with English data)
 python3 rig/test_voice_search.py    # voice input and cancellation (Tesseract with English data)
