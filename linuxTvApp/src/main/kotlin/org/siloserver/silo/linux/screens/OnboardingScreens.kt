@@ -66,11 +66,13 @@ import org.siloserver.silo.model.auth.SignInOptions
 import org.siloserver.silo.model.profile.CreateProfileRequest
 import org.siloserver.silo.model.profile.Profile
 import org.siloserver.silo.model.profile.householdPrimary
+import org.siloserver.silo.model.server.CachedProfile
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.apiv2.ApiV2Probe
 import org.siloserver.silo.network.apiv2.ApiV2ProbeResult
 import org.siloserver.silo.network.canonicalHttpOrigin
 import org.siloserver.silo.network.requiresApproval
+import org.siloserver.silo.repository.toCached
 
 private fun normalizeServerInput(raw: String): String {
     var value = raw.trim()
@@ -731,9 +733,9 @@ fun LoginScreen(appState: SiloAppState, route: AppRoute.Login) {
 @Composable
 private fun ProfileTile(
     appState: SiloAppState,
-    profile: Profile,
+    profile: CachedProfile,
     isFocused: Boolean,
-    onOverflow: (Boolean) -> Unit,
+    onOverflow: (Boolean) -> Unit = {},
 ) {
     val focusedScale by androidx.compose.animation.core.animateFloatAsState(
         if (isFocused) 1.06f else 1f, label = "profileScale",
@@ -826,6 +828,7 @@ private fun RememberProfile(app: SiloAppState, profile: Profile) {
             else -> Unit
         }
     }
+    LaunchedEffect(Unit) { app.trace("profile-offer") }
     OnboardingScaffold("Remember this profile?", app.serverRegistry.activeEntry.value?.displayName) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -849,14 +852,22 @@ fun ProfilesScreen(appState: SiloAppState) {
         RememberProfile(appState, chosen)
         return
     }
-    val profiles = appState.profiles
     val loading = appState.profilesLoading
     val error = appState.profilesError
-    var focused by remember { mutableStateOf(0) }
+    val account by appState.serverRegistry.activeAccount.collectAsState()
+    val signedIn = account?.username?.takeIf { it.isNotBlank() }?.let { "Signed in as $it" }
+    // Saved tiles are a preview only. A successful response is required
+    // before picking a viewer or changing the household.
+    val profiles = if (error == null) appState.profiles else emptyList()
     var actionError by remember { mutableStateOf<String?>(null) }
     var selecting by remember { mutableStateOf(false) }
     val columns = profiles.size.coerceIn(1, 5)
-    var lastViewer by remember { mutableIntStateOf(0) }
+    // Keep the viewer across reordering and Retry. Footer actions follow
+    // the grid, so their indices are relative to the end of the list.
+    var viewerId by remember { mutableStateOf<String?>(null) }
+    var button by remember(profiles.isEmpty()) { mutableIntStateOf(if (profiles.isEmpty()) 0 else -1) }
+    fun lastViewer() = profiles.indexOfFirst { it.id == viewerId }.coerceAtLeast(0)
+    fun focusIndex() = if (button >= 0) profiles.size + button else lastViewer()
     val clippedNames = remember(profiles) { mutableStateMapOf<String, Boolean>() }
     val footer = listOf("Manage profiles", "Accounts", "Add…", "Sign out")
     val totalItems = if (profiles.isEmpty()) 3 else profiles.size + footer.size
@@ -865,10 +876,7 @@ fun ProfilesScreen(appState: SiloAppState) {
     var creating by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
 
-    LaunchedEffect(totalItems) { focused = focused.coerceIn(0, totalItems - 1) }
-
     if (adding) {
-        val account by appState.serverRegistry.activeAccount.collectAsState()
         val atLimit = account?.maxProfiles?.let { profiles.size >= it } == true
         val choices = buildList {
             if (!atLimit && profiles.householdPrimary() != null) {
@@ -885,7 +893,8 @@ fun ProfilesScreen(appState: SiloAppState) {
     }
 
     fun activate(index: Int) {
-        if (selecting || loading) return
+        if (selecting || loading || appState.profilesLoading || appState.profilesError != error ||
+            (error == null && appState.profiles != profiles)) return
         if (profiles.isEmpty() && index == 0) {
             if (error == null) creating = true else appState.retryProfiles()
             return
@@ -914,31 +923,43 @@ fun ProfilesScreen(appState: SiloAppState) {
     }
 
     RegisterTvInput { action ->
-        if (pinProfile != null || selecting) return@RegisterTvInput
-        if (focused in profiles.indices) lastViewer = focused
-        val previous = focused
+        if (appState.pendingPinProfile != null || selecting || appState.activeProfile != chosen) return@RegisterTvInput
+        // A direction and selection can arrive before Compose draws another frame.
+        val focused = focusIndex()
+        var next = focused
         when (action) {
-            TvAction.Left -> focused = (focused - 1).coerceAtLeast(0)
-            TvAction.Right -> focused = (focused + 1).coerceAtMost(totalItems - 1)
+            TvAction.Left -> next = (focused - 1).coerceAtLeast(0)
+            TvAction.Right -> next = (focused + 1).coerceAtMost(totalItems - 1)
             TvAction.Up -> when {
-                profiles.isEmpty() -> focused = (focused - 1).coerceAtLeast(0)
-                focused >= profiles.size -> focused = lastViewer.coerceAtMost(profiles.lastIndex)
-                focused >= columns -> focused -= columns
+                profiles.isEmpty() -> next = (focused - 1).coerceAtLeast(0)
+                focused >= profiles.size -> next = lastViewer()
+                focused >= columns -> next -= columns
             }
             TvAction.Down -> when {
-                profiles.isEmpty() -> focused = (focused + 1).coerceAtMost(totalItems - 1)
+                profiles.isEmpty() -> next = (focused + 1).coerceAtMost(totalItems - 1)
                 focused / columns < profiles.lastIndex / columns ->
-                    focused = (focused + columns).coerceAtMost(profiles.lastIndex)
-                focused in profiles.indices -> focused = profiles.size
+                    next = (focused + columns).coerceAtMost(profiles.lastIndex)
+                focused in profiles.indices -> next = profiles.size
             }
             TvAction.Select -> activate(focused)
             TvAction.Options -> if (!loading && profiles.isNotEmpty()) adding = true
             TvAction.Back -> if (!appState.back()) appState.navigate(AppRoute.Accounts)
             else -> Unit
         }
-        if (focused != previous) actionError = null
+        if (next != focused) {
+            button = if (next in profiles.indices) -1 else next - profiles.size
+            profiles.getOrNull(next)?.let { viewerId = it.id }
+            actionError = null
+        }
     }
 
+    LaunchedEffect(profiles, loading, pinProfile) {
+        if (!loading && profiles.isNotEmpty() && pinProfile == null) {
+            viewerId = profiles[lastViewer()].id
+            appState.trace("profile-picker:count=${profiles.size}")
+        }
+    }
+    val focused = focusIndex()
     Box(Modifier.fillMaxSize().background(TvColors.Background).padding(horizontal = 56.dp, vertical = 40.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -959,11 +980,22 @@ fun ProfilesScreen(appState: SiloAppState) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
+                val saved = account?.takeIf { error != null && !it.needsSignIn }?.cachedProfiles.orEmpty()
+                if (saved.isNotEmpty()) {
+                    Text("Saved profiles", color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall)
+                    if (signedIn != null) Text(signedIn, color = TvColors.SecondaryText,
+                        style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        saved.take(5).forEach { ProfileTile(appState, it, isFocused = false) }
+                    }
+                    if (saved.size > 5) Text("And ${saved.size - 5} more", color = TvColors.SecondaryText)
+                }
                 Text(
                     error ?: actionError ?: if (selecting) "Creating profile…" else "Create your first profile",
                     color = TvColors.OnSurface,
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = if (saved.isEmpty()) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyLarge,
                     textAlign = TextAlign.Center,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     TvActionButton(if (error == null) "Add profile" else "Retry", focused = focused == 0, primary = true) { activate(0) }
@@ -982,7 +1014,7 @@ fun ProfilesScreen(appState: SiloAppState) {
                     selecting -> "Loading profile…"
                     selected != null && clippedNames[selected.id] == true -> selected.name
                     appState.verifyingAgain -> "Silo needs you to choose a profile again."
-                    else -> "Choose a profile to continue"
+                    else -> signedIn ?: "Choose a profile to continue"
                 }
                 Text(
                     actionError ?: description,
@@ -1002,7 +1034,7 @@ fun ProfilesScreen(appState: SiloAppState) {
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                         rows[row].forEachIndexed { column, profile ->
                             ProfileTile(
-                                appState, profile, focused == row * columns + column && pinProfile == null,
+                                appState, profile.toCached(), focused == row * columns + column && pinProfile == null,
                                 onOverflow = { clippedNames[profile.id] = it },
                             )
                         }
@@ -1012,7 +1044,7 @@ fun ProfilesScreen(appState: SiloAppState) {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     footer.forEachIndexed { index, label ->
                         val i = profiles.size + index
-                        TvPillButton(label, focused == i, onClick = { focused = i; activate(i) })
+                        TvPillButton(label, focused == i, onClick = { button = index; activate(i) })
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -1053,6 +1085,17 @@ fun ProfilesScreen(appState: SiloAppState) {
     if (pinProfile != null) {
         var checking by remember { mutableStateOf<Job?>(null) }
         var attempt by remember { mutableIntStateOf(0) }
+        fun cancelPin() {
+            checking?.cancel()
+            selecting = false
+            actionError = null
+            appState.pendingPinProfile = null
+        }
+        LaunchedEffect(profiles, loading, error) {
+            if (loading || error != null || appState.pendingPinProfile == null) return@LaunchedEffect
+            val updated = profiles.find { it.id == pinProfile.id && it.hasPin }
+            if (updated == null) cancelPin() else appState.pendingPinProfile = updated
+        }
         ProfilePinPad(appState, pinProfile, "Enter your four-digit PIN.", actionError, attempt,
             onSubmit = { pin ->
                 selecting = true
@@ -1063,12 +1106,7 @@ fun ProfilesScreen(appState: SiloAppState) {
                     attempt++
                 }
             },
-            onCancel = {
-                checking?.cancel()
-                selecting = false
-                actionError = null
-                appState.pendingPinProfile = null
-            },
+            onCancel = ::cancelPin,
         )
     }
 }

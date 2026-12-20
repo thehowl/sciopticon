@@ -68,6 +68,7 @@ python3 rig/test_party_next.py  # paused countdown and Change title (requires pa
 python3 rig/test_accounts.py  # invitations, temporary passwords and profile pictures
 python3 rig/test_profile_verification.py  # profile PIN changes while browsing, playing and away
 python3 rig/test_profile_keypad.py  # controller PIN verification, cancellation and retry
+python3 rig/test_profile_picker.py  # household changes and saved profiles on Xvfb (Tesseract, python3-xlib)
 python3 rig/test_profile_launch.py  # remember prompt, one viewer, PIN and multiple accounts
 python3 rig/test_last_viewer.py  # quit partway through an account switch and relaunch
 python3 rig/test_profile_return.py  # minimize on Xvfb; requires python3-xlib and JDK 21+
@@ -310,6 +311,11 @@ and settles on the verified viewer’s next playback.
 The keypad suite enters a leading zero, mixes keyboard and controller input
 and cancels a delayed reply. It checks that an incorrect PIN preserves focus
 and that managing a household requires the primary profile’s PIN.
+
+The picker suite deletes a neighboring profile, renames the viewer during
+PIN entry and checks each login’s saved household when Silo returns 503.
+It checks focus after Retry and removes a viewer while the keypad is open
+to verify that the remaining profile still requires an explicit choice.
 
 The profile launch suite exits during the first startup choice, declines to
 remember a viewer and restarts with a lone viewer, a new PIN, a second

@@ -143,6 +143,11 @@ Added desktop platform actuals/sources:
     If you quit at another account’s profile picker or a new server’s
     sign-in screen, **Open last profile** returns to the viewer who last
     reached Home. A new PIN or a removed profile requires a fresh choice.
+  - **Who's watching?** shows the signed-in account and checks for household
+    changes when you return. Renaming a viewer keeps their selection and
+    any PIN digits already entered. If Silo cannot load the household, the
+    picker previews saved profiles for this login. **Retry** checks with
+    Silo before opening one.
   - **Ask every time** and the one- and twelve-hour options also apply
     when you minimize Sciopticon or Gamescope switches to another game.
     The Steam keyboard, the overlay and ordinary focus changes keep your

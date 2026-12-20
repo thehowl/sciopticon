@@ -8,7 +8,7 @@ from pathlib import Path
 import test_linux_tv as rig
 from test_accounts import connect, fill
 from test_device_login import actions
-from test_linux_tv import drive, read_log, wait_log, wait_screen
+from test_linux_tv import drive, read_log, wait_log
 from test_server_features import api, server
 from test_titles import media, setup
 
@@ -50,7 +50,7 @@ def exercise(root, base):
     drive.tap("START", .4)
     actions("Down Select Select")
     wait_log("navigate:Profiles")
-    wait_screen(.5)
+    wait_log("profile-picker:count=1")
     rig.shot("explicit-picker")
     mark = len(read_log())
     actions("Select")
@@ -61,7 +61,7 @@ def exercise(root, base):
     api(base, "profiles/" + headers["X-Profile-Id"], dict(pin=pin), headers, method="PATCH")
     restart()
     wait_log("profile-prompt:EveryTime")
-    wait_screen(.6)
+    wait_log("profile-picker:count=1")
     assert "shell:entered:" not in read_log()
     rig.shot("only-viewer-locked")
     actions("Select")
@@ -72,6 +72,7 @@ def exercise(root, base):
     if not os.environ.get("RIG_GAMESCOPE"):
         mark = rig.minimize_app()
         wait_log("profile-prompt:EveryTime", after=mark)
+        wait_log("profile-picker:count=1", after=mark)
         actions("Select")
         assert "shell:entered:" not in read_log()[mark:]
         rig.enter_text(pin)
@@ -84,7 +85,7 @@ def exercise(root, base):
     api(base, "profiles", dict(name="Guest"), headers)
     restart()
     wait_log("profile-prompt:EveryTime")
-    wait_screen(.6)
+    wait_log("profile-picker:count=2")
     assert "shell:entered:" not in read_log()
     actions("Right Select")
     wait_log("profile-selected:Guest")

@@ -906,10 +906,11 @@ class SiloAppState(
                     profilesLoading = false
                     if (result.isPasswordChangeRequired()) onAuthenticated(passwordChangeRequired = true)
                     else if (result.code == 401) profilesError = "Couldn't check your login. Try again."
+                    else if (result.code >= 500) profilesError = "Silo couldn't load profiles. Try again."
                     else profilesError = result.displayError("Couldn't load profiles.")
                 }
                 is ApiResult.NetworkError -> {
-                    profilesError = result.displayError("Couldn't reach the server.")
+                    profilesError = "Couldn't reach Silo. Check your connection and try again."
                     profilesLoading = false
                 }
             }
@@ -930,8 +931,16 @@ class SiloAppState(
                     return@launch
                 }
                 val verify = profileRepository.verifyPin(profile.id, pin)
+                // A foreground read can finish after the PIN check. Only
+                // commit a viewer who is still in the refreshed household.
+                if (profilesLoading) profilesJob?.join()
                 ensureActive()
-                if (route != AppRoute.Profiles || pendingPinProfile != profile) return@launch
+                if (route != AppRoute.Profiles || pendingPinProfile?.id != profile.id) return@launch
+                if (profilesError != null) {
+                    onError("Couldn't check profiles. Cancel and choose Retry.")
+                    return@launch
+                }
+                if (profiles.none { it.id == profile.id && it.hasPin }) return@launch
                 when (verify) {
                     is ApiResult.Success -> {
                         profileToken = verify.data.authorizedProfileToken()
@@ -952,7 +961,7 @@ class SiloAppState(
                 pendingPinProfile = null
             }
             when (profileRepository.selectProfile(profile.id, profileToken, expected)) {
-                ProfileCommitResult.Committed -> profileSelected(profile)
+                ProfileCommitResult.Committed -> profileSelected(profiles.find { it.id == profile.id } ?: profile)
                 ProfileCommitResult.ScopeChanged -> onError("The session changed. Try again.")
             }
         }
@@ -962,7 +971,7 @@ class SiloAppState(
         if (activeProfile != null && activeProfile?.id != profile.id) clearBrowseState()
         activeProfile = profile
         trace("profile-selected:" + profile.name)
-        if (startup.offerPending) trace("profile-offer") else enterShell()
+        if (!startup.offerPending) enterShell()
     }
 
     fun enterShell(tab: ShellTab = ShellTab.Home) {
@@ -1023,6 +1032,14 @@ class SiloAppState(
     }
 
     internal fun returnedToForeground() {
+        if (route == AppRoute.Profiles && !(activeProfile != null && startup.offerPending)) {
+            // Once the picker is open, a refresh must not apply the lone
+            // viewer shortcut again. A failed startup read still needs it.
+            if (!profilesLoading) {
+                if (profilesError != null) retryProfiles() else loadProfiles()
+            }
+            return
+        }
         if (activeProfile == null || route is AppRoute.Player || route == AppRoute.Returning) return
         scope.launch { requestsFeature.refreshAfterReturnToForeground() }
         if (!browsing) return

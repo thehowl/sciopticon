@@ -8,7 +8,7 @@ from pathlib import Path
 import test_linux_tv as rig
 from test_accounts import connect, fill
 from test_device_login import actions
-from test_linux_tv import drive, read_log, wait_log, wait_screen
+from test_linux_tv import drive, read_log, wait_log
 from test_server_features import api, server
 from test_titles import media, setup
 
@@ -39,7 +39,7 @@ def exercise(root, base):
             fill("sam", other)
             actions("Select")
         wait_log("authenticated", after=mark)
-        wait_screen(.65)
+        wait_log("profile-picker:count=2", after=mark)
         assert "shell:entered:" not in read_log()[mark:]
         rig.stop_app()
 
@@ -47,7 +47,7 @@ def exercise(root, base):
     fill("owner", password)
     actions("Select")
     wait_log("authenticated")
-    wait_screen(.6)
+    wait_log("profile-picker:count=2")
     actions("Right Select")
     wait_log("profile-offer")
     actions("Select")
@@ -70,7 +70,7 @@ def exercise(root, base):
     api(base, "profiles/" + guest["id"], dict(pin=pin), headers, method="PATCH")
     rig.start_app(None)
     wait_log("profile-verification:picker")
-    wait_screen(.6)
+    wait_log("profile-picker:count=2")
     assert "shell:entered:" not in read_log()
     actions("Right Select")
     rig.enter_text(pin)
@@ -84,7 +84,7 @@ def exercise(root, base):
 
     leave_at_picker(same=True)
     rig.start_app(None)
-    wait_screen(.7)
+    wait_log("profile-picker:count=2")
     assert "shell:entered:" not in read_log()
     actions("Right Select")
     rig.enter_text(pin)
@@ -95,7 +95,7 @@ def exercise(root, base):
     api(base, "profiles/" + guest["id"], headers=headers, method="DELETE")
     rig.start_app(None)
     wait_log("profile-verification:picker", 6)
-    wait_screen(.8)
+    wait_log("profile-picker:count=1")
     assert "shell:entered:" not in read_log()
     rig.shot("missing-viewer")
     actions("Select")
