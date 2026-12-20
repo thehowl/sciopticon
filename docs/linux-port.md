@@ -238,6 +238,12 @@ Added desktop platform actuals/sources:
     Selection follows the person's ID or the request's media type and TMDB
     ID on return. Optional box sets have a bounded wait before the first
     page of titles appears.
+  - Box sets show movies in release order. **Play** starts the first
+    unwatched movie, resumes it when possible and starts the set over
+    once all movies are watched. Each poster has the library's title
+    actions. Confirmed changes update the watched count, the next movie
+    and the matching Search card. Returning from a movie page follows
+    its poster even if the order changes.
   - Voice search appears on the search field when `SCIOPTICON_VOICE_MODEL`
     points to a readable local model and `pw-record` and `whisper-cli` are
     available on `PATH`. Follow the hold prompt, speak when **Listening**

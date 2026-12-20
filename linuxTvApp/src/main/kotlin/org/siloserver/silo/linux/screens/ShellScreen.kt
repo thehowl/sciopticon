@@ -1011,7 +1011,7 @@ private fun AlphabetRow(selected: Int, focused: Int?, initials: CatalogLettersV2
 private val alphabet = listOf("All", "#") + ('A'..'Z').map { it.toString() }
 
 @Composable
-private fun GridCardActions(app: SiloAppState, item: BrowseItem, close: () -> Unit, changed: (BrowseItem) -> Unit = {}) {
+internal fun GridCardActions(app: SiloAppState, item: BrowseItem, close: () -> Unit, changed: (BrowseItem) -> Unit = {}) {
     CardActions(app, item.contentId, item.type, item.title, item.userState, close) { state ->
         val watchedChanged = state.played != (item.userState?.played == true)
         fun BrowseItem.updated() = if (contentId != item.contentId) this else

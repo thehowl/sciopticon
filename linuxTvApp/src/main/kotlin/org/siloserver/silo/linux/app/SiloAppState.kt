@@ -126,29 +126,32 @@ sealed interface AppRoute {
     }
     sealed class Shelf(val title: String, val libraryId: Int?) : AppRoute {
         var focus by mutableStateOf(0)
-        var returnContentId: String? = null
+        sealed class Grid(title: String, library: Int?) : Shelf(title, library) {
+            var returnContentId: String? = null
+        }
         class Section(
             val id: String, title: String, library: Int? = null, val detailLibrary: Int? = library,
             val mediaScope: String? = null,
             val profileItems: List<BrowseItem>? = null,
             val sectionType: String,
             val progressMode: MediaMode? = null,
-        ) : Shelf(title, library)
+        ) : Grid(title, library)
         class Collection(
             val id: String, title: String, library: Int?, val personal: Boolean, val mediaScope: String? = null,
-        ) : Shelf(title, library) {
+        ) : Grid(title, library) {
             val source = if (personal) "user_collection" else "library_collection"
             var filter = LibraryFilter()
         }
         class BoxSet(val id: String, title: String, val library: String) : Shelf(title, library.toIntOrNull()) {
-            var playFocused by mutableStateOf(true)
+            // Null puts focus on Play, including when returning from the next movie.
+            var movieId by mutableStateOf<String?>(null)
         }
-        class Person(val id: Long, name: String) : Shelf(name, null) {
+        class Person(val id: Long, name: String) : Grid(name, null) {
             var mediaType by mutableStateOf<String?>(null)
             var works: Set<String>? = null
         }
-        class Books(val index: BookIndex, name: String) : Shelf(name, index.libraryId)
-        class Similar(title: String, val items: List<BrowseItem>) : Shelf("More like $title", null)
+        class Books(val index: BookIndex, name: String) : Grid(name, index.libraryId)
+        class Similar(title: String, val items: List<BrowseItem>) : Grid("More like $title", null)
     }
     data object Starting : AppRoute
     data object ServerSetup : AppRoute
@@ -340,6 +343,7 @@ fun UiText.toDisplayString(): String = when (this) {
         SharedString.BoxSetYears -> args.joinToString("–") { (it as UiText).toDisplayString() }
         SharedString.BoxSetContinue -> "Continue ${args.first()}"
         SharedString.BoxSetPlay -> "Play ${args.first()}"
+        SharedString.BoxSetLoadFailed -> "Couldn't load this box set."
         SharedString.HomeEditorLoadFailed -> "Couldn't load the Home layout."
         SharedString.HomeEditorSaveFailed -> "Couldn't save the Home layout. Check the rows and try again."
         SharedString.SettingSaveFailed -> "Couldn’t save this change. Check the rows and try again."
@@ -400,6 +404,7 @@ class SiloAppState(
     val profileRepository: ProfileRepository = koin.get()
     internal val profileApi: ProfileApi = koin.get()
     val catalogRepository: CatalogRepository = koin.get()
+    internal val accessChanges: org.siloserver.silo.network.AccessChangeSignals = koin.get()
     val calendarRepository: CalendarRepository = koin.get()
     var calendarReturn: CalendarReturn? = null
     val personalDataRepository: PersonalDataRepository = koin.get()
