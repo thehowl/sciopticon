@@ -37,6 +37,7 @@ internal enum class MediaGlyph(data: String) {
     Bookmark("M5 21 V5 Q5 3 7 3 H17 Q19 3 19 5 V21 L12 16 Z"),
     Heart("M12 21 C9 18 2 14 2 8.5 C2 3 8 1 12 6 C16 1 22 3 22 8.5 C22 14 15 18 12 21 Z"),
     Star("M12 2 L15 8.6 L22 9.5 L16.8 14.5 L18.2 21.5 L12 18 L5.8 21.5 L7.2 14.5 L2 9.5 L9 8.6 Z"),
+    ArrowForward("M4 12 H20 M13 5 L20 12 L13 19"),
     SeekBack("M11 1 L8 4 L11 7 M8 4 H12 A9 9 0 1 1 4 9"),
     SeekForward("M13 1 L16 4 L13 7 M16 4 H12 A9 9 0 1 0 20 9");
 

@@ -77,6 +77,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.siloserver.silo.linux.app.LocalCards
+import org.siloserver.silo.linux.app.LocalStrings
 import org.siloserver.silo.linux.ui.overlays.CardOverlayVariant
 import org.siloserver.silo.linux.ui.overlays.CardOverlays
 import org.siloserver.silo.overlays.OverlayData
@@ -279,6 +280,34 @@ private fun WatchStatus(status: CardWatchStatus, unit: Dp) {
 }
 
 @Composable
+private fun rowWidth(wide: Boolean) = (if (wide) 276.dp else 164.dp) * LocalCards.current.posterSize.posterScale
+
+/** Match the neighboring artwork without suggesting another playable title. */
+@Composable
+internal fun ExploreAllCard(wide: Boolean, book: Boolean, focused: Boolean, onClick: () -> Unit) {
+    val ratio = when {
+        wide -> 16f / 9f
+        book -> 1f
+        else -> 2f / 3f
+    }
+    val scale by animateFloatAsState(if (!focused) 1f else if (wide) 1.055f else 1.065f, label = "exploreScale")
+    Column(
+        Modifier.width(rowWidth(wide)).aspectRatio(ratio)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(TvCardShape).background(if (focused) TvColors.SelectedContainer else TvColors.SubtleSurface)
+            .border(if (focused) 3.dp else 1.dp, if (focused) Color.White else TvColors.Outline, TvCardShape)
+            .clickable(onClick = onClick).padding(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+    ) {
+        MediaIcon(MediaGlyph.ArrowForward, Color.White, Modifier.size(44.dp)
+            .background(Color.White.copy(alpha = if (focused) .24f else .14f), TvPillShape).padding(10.dp), fill = 0f)
+        Text(LocalStrings.current["rows_exploreAll"], color = TvColors.OnSurface, textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
 fun PosterCard(
     title: String,
     image: ArtworkRef?,
@@ -290,7 +319,7 @@ fun PosterCard(
     airTime: String? = null,
     status: CardWatchStatus = CardWatchStatus.None,
     overlays: OverlayData? = null,
-    width: Dp = 164.dp * LocalCards.current.posterSize.posterScale,
+    width: Dp = rowWidth(wide = false),
     fallbackLabel: String = title,
     mediaType: String? = null,
     onClick: () -> Unit = {},
@@ -377,7 +406,7 @@ fun BackdropCard(
     watched: Boolean = false,
     overlays: OverlayData? = null,
     unavailable: String? = null,
-    width: Dp = 276.dp * LocalCards.current.posterSize.posterScale,
+    width: Dp = rowWidth(wide = true),
     fallbackLabel: String = title,
     showPlayIcon: Boolean = false,
     previewUrl: String? = null,

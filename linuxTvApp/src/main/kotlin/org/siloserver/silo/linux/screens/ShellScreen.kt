@@ -86,6 +86,7 @@ import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.input.VoiceSearch
 import org.siloserver.silo.linux.ui.BackdropCard
 import org.siloserver.silo.linux.ui.EmptyView
+import org.siloserver.silo.linux.ui.ExploreAllCard
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.MediaIcon
@@ -1002,10 +1003,8 @@ private fun SectionRow(
             }
             if (home && section.offersExploreAll) item {
                 val focused = focusedHere && column == section.items.size
-                val type = section.items.lastOrNull()?.type
-                if (progressRow && !isAudiobookItemType(type)) BackdropCard("Explore all", null, focused, onClick = { open(section.items.size) })
-                else PosterCard("Explore all", null, focused, mediaType = type,
-                    onClick = { open(section.items.size) })
+                val book = isAudiobookItemType(section.items.lastOrNull()?.type)
+                ExploreAllCard(progressRow && !book, book, focused) { open(section.items.size) }
             }
         }
     }
