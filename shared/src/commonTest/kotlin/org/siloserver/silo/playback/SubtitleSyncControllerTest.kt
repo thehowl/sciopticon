@@ -31,6 +31,7 @@ class SubtitleSyncControllerTest {
         var capability = SubtitleSyncCapability(state = "available", autoSync = true, external = true, allowed = true)
         val states = linkedMapOf<String, SubtitleSyncState>()
         val reads = mutableListOf<String>()
+        var listError: ApiResult.Error? = null
         var readError: ApiResult.Error? = null
         var startError: ApiResult.Error? = null
         /** When set, a start request waits for it before answering. */
@@ -40,7 +41,7 @@ class SubtitleSyncControllerTest {
         var jobs = 0
 
         override suspend fun syncCapability() = ApiResult.Success(capability)
-        override suspend fun listSync(mediaFileId: Int) = ApiResult.Success(states.values.toList())
+        override suspend fun listSync(mediaFileId: Int) = listError ?: ApiResult.Success(states.values.toList())
         override suspend fun readSync(mediaFileId: Int, key: String): ApiResult<SubtitleSyncState> {
             reads += key
             readError?.let { return it }
@@ -72,6 +73,26 @@ class SubtitleSyncControllerTest {
 
     private fun TestScope.controller(source: FakeSource, changes: MutableList<String>) =
         SubtitleSyncController(source, backgroundScope, onTimingChanged = { changes += it }, pollIntervalMs = 3_000, pollLimitMs = 9_000)
+
+    @Test
+    fun openingTimingCanFindTracksMissingFromTheInventoryAndRetryAFailedList() = runTest {
+        val source = FakeSource().apply { states[stored] = storedState() }
+        val sync = controller(source, mutableListOf())
+        sync.bind(1, emptySet())
+        runCurrent()
+        assertTrue(sync.state.value.entries.isEmpty())
+        source.listError = ApiResult.Error(503, "unavailable", "")
+        sync.reload()
+        assertTrue(sync.state.value.loading)
+        runCurrent()
+        assertFalse(sync.state.value.loading)
+        assertTrue(sync.state.value.listFailed)
+        source.listError = null
+        sync.reload()
+        runCurrent()
+        assertFalse(sync.state.value.listFailed)
+        assertEquals(setOf(stored), sync.state.value.entries.keys)
+    }
 
     @Test
     fun loadsTheFileAndOffersSidecarsOnlyWhenTheServerCanSyncThem() = runTest {

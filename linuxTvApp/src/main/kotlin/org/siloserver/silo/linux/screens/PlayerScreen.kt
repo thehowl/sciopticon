@@ -196,6 +196,7 @@ internal fun PlayerScreen(
     val canRenew = remember(request) { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
     val buffering = remember { DesktopBuffering(appState, scope) }
+    val sync = remember { PlayerSubtitleSync(appState, scope) }
     val sizing = remember { mutableStateOf(appState.viewing.videoSizing) }
     val subtitleDelay = remember { mutableStateOf<Long?>(null) }
     // Keep the last VLC frame on screen across a paused track/quality change.
@@ -206,7 +207,7 @@ internal fun PlayerScreen(
     key(attempt) {
         PlayerAttempt(
             appState, request, replacement, paused, playerWindow.takeIf { useNative }, listening, starts, canRenew, frame, remote,
-            buffering, sizing, subtitleDelay,
+            buffering, sizing, subtitleDelay, sync,
             fallback = { session ->
                 useNative = false
                 replacement = session
@@ -266,6 +267,7 @@ private fun PlayerAttempt(
     buffering: DesktopBuffering,
     sizing: MutableState<VideoSizing>,
     subtitleDelay: MutableState<Long?>,
+    sync: PlayerSubtitleSync,
     fallback: (DesktopPlaybackSession) -> Unit,
     remount: (DesktopPlaybackSession, Boolean, AppRoute.Player) -> Unit,
     restart: (AppRoute.Player, Boolean) -> Unit,
@@ -291,6 +293,7 @@ private fun PlayerAttempt(
     var pausedSeek by remember { mutableStateOf(startPaused && route.party == null) }
     fun subtitleDelayMs() = subtitleDelay.value ?: appState.viewing.subtitleDelayMs
     var subtitleOrigin by remember { mutableStateOf(0L) }
+    var subtitleUrl by remember { mutableStateOf<String?>(null) }
     var durationMs by remember { mutableStateOf(0L) }
     var bufferedMs by remember { mutableStateOf<LongRange?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -744,7 +747,7 @@ private fun PlayerAttempt(
         }
         listenForPlaybackCommands(appState, current.sessionId, ::leavePlayback, ::command) { event ->
             val session = activeSession ?: return@listenForPlaybackCommands
-            if (!stopped && !changing) activeSession = session.withServerEvent(event) {
+            if (!stopped && !changing) activeSession = session.withServerEvent(event, sync.controller.takeIf { soloVideo }) {
                 replacePlan(session, session.request.qualityPreference, session.plan.selectedTracks, refresh = true)
             }
         }
@@ -943,7 +946,9 @@ private fun PlayerAttempt(
                             subtitleOrigin = if (vlcHls) offsetMs else (shift * 1000).toLong()
                             val format = if (shifted) "vtt" else artifact.format
                             appState.trace("subtitle-artifact:format=$format:shifted=$shifted")
-                            if (!video.addSubtitle(relay.subtitleUrl(url.toString()), subtitleOrigin + subtitleDelayMs())) {
+                            val localUrl = relay.subtitleUrl(url.toString())
+                            subtitleUrl = localUrl
+                            if (!video.addSubtitle(localUrl, subtitleOrigin + subtitleDelayMs())) {
                                 appState.trace("subtitle-mount-failed")
                             }
                         }
@@ -1230,6 +1235,9 @@ private fun PlayerAttempt(
     }
 
     val session = activeSession
+    val syncNotice = sync.follow(session?.takeIf { soloVideo && !ended && error == null }, engine, subtitleUrl) {
+        subtitleOrigin + subtitleDelayMs()
+    }
     fun updateShuffle(advance: Boolean, starts: Int = 0) {
         if (shuffle == null || session == null || shuffling) return
         shuffling = true
@@ -1348,6 +1356,7 @@ private fun PlayerAttempt(
             } else if (options && engine != null && !ended) {
                 PlaybackOptions(
                     appState, session, engine, remote, listening, autoplay, positionMs, subtitleDelayMs(),
+                    sync = sync.controller,
                     durationMs = durationMs,
                     bufferedMs = bufferedMs,
                     previews = previews,
@@ -1431,7 +1440,12 @@ private fun PlayerAttempt(
                 SeekPreview(appState, previews, previewPart, preview, session.itemDurationMs ?: durationMs,
                     Modifier.align(Alignment.BottomCenter).padding(horizontal = 48.dp).padding(bottom = 174.dp))
             }
-            if (audio == null && !controlsVisible && !showNext && !ended && !changing && !options) {
+            if (syncNotice != null && !options && !showNext && !ended && !changing &&
+                notice == null && remote?.pending == null
+            ) {
+                SubtitleSyncCard(syncNotice, Modifier.align(Alignment.TopEnd)
+                    .padding(top = if (controlsVisible) 100.dp else 34.dp, end = 48.dp))
+            } else if (audio == null && !controlsVisible && !showNext && !ended && !changing && !options) {
                 listening.countdown()?.let { remaining ->
                     Row(Modifier.align(Alignment.TopEnd).padding(top = 34.dp, end = 48.dp)
                         .background(TvColors.Scrim, RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 7.dp),

@@ -89,6 +89,7 @@ python3 rig/test_badges.py    # profile isolation and badge placement at 1280×8
 python3 rig/test_buffering.py # throttle video, verify a lower plan and restore
 python3 rig/test_connection.py # automatic test, redirects and four-stream comparison
 python3 rig/test_subtitle_style.py  # saved preferences and rendered subtitle color
+python3 rig/test_subtitle_sync.py   # server timing, live updates and cue changes (Tesseract with English data)
 
 # Optional: SDL3 physical and Steam virtual gamepad icons, hotplug, overlay focus and mixed entry (python3-evdev, libXtst, xprop).
 # Starts its own Xvfb to keep the simulated keypresses private.
@@ -322,6 +323,13 @@ phone and check that changing subtitles keeps the new audio and pause state.
 The embedded subtitle suite samples a positioned ASS sign before, during
 and after opening the playback menu. It checks that closing the menu brings
 the sign back on the same paused frame without a seek or decoder restart.
+
+The subtitle sync suite needs a server with external subtitle sync enabled.
+It controls the worker’s responses and disables the playback socket for
+one session to exercise polling. Timing edits, caption delivery and playback
+use a disposable Silo server. A second session uses live notifications.
+The suite checks the progress and result text, rendered cues, a rejected
+reload, local delay, subtitles Off and confirmation before a shared reset.
 
 Useful environment switches:
 

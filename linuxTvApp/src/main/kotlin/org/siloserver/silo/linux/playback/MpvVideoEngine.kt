@@ -295,6 +295,22 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
         return command("sub-add", url, "select")
     }
 
+    // A previous sub-add can finish after the caller stopped waiting. A
+    // different sid alone doesn't identify the revision that just loaded.
+    internal fun selectedSubtitleIs(url: String): Boolean {
+        val selected = value("sid") ?: return false
+        return properties["track-list"]?.jsonArray?.any { item ->
+            val row = item.jsonObject
+            row["type"]?.jsonPrimitive?.content == "sub" &&
+                row["id"]?.jsonPrimitive?.content == selected &&
+                row["external-filename"]?.jsonPrimitive?.content == url
+        } == true
+    }
+
+    internal fun removeSubtitle(id: Int) {
+        command("sub-remove", id)
+    }
+
     var subtitlePosition: SubtitlePositionPreset
         get() = style.position
         set(value) { applySubtitleStyle(style.copy(position = value)) }

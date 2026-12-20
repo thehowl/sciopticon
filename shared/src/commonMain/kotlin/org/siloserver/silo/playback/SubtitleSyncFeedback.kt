@@ -55,6 +55,8 @@ data class SubtitleSyncFeedbackInput(
     val activeLoadedRevision: Int = 0,
     /** The entry of the track on screen. */
     val active: SubtitleSyncEntry? = null,
+    /** The decoder rejected this revision of the active track. */
+    val reloadError: UiText? = null,
 )
 
 data class SubtitleSyncFeedbackState(
@@ -146,13 +148,16 @@ fun SubtitleSyncFeedbackState.step(input: SubtitleSyncFeedbackInput): SubtitleSy
     fun show(notice: SubtitleSyncNotice?) {
         if (next.notice != notice) next = next.copy(notice = notice)
     }
-    fun loadedAfter(key: String, revision: Int) = key == input.activeKey && input.activeLoadedRevision > revision
+    fun loadedAfter(key: String, revision: Int) = key == input.activeKey &&
+        input.activeLoadedRevision > revision && input.activeLoadedRevision == input.activeRevision
 
     val watched = input.watched
     if (watched != null) {
         val job = watched.job
         if (job.id !in next.startRevision) {
-            next = next.copy(startRevision = next.startRevision + (job.id to watched.revision))
+            // A cached result can arrive before the request returns a job ID.
+            val start = if (watched.key == input.activeKey) input.activeLoadedRevision else watched.revision
+            next = next.copy(startRevision = next.startRevision + (job.id to start))
         }
         if (job.inProgress) {
             show(
@@ -192,13 +197,21 @@ fun SubtitleSyncFeedbackState.step(input: SubtitleSyncFeedbackInput): SubtitleSy
         }
     }
 
+    val activeKey = input.activeKey
+    if (activeKey != null && input.reloadError != null &&
+        (before?.reloadError == null || before.activeRevision != input.activeRevision ||
+            before.activeKey != activeKey || next.applying?.key == activeKey)
+    ) {
+        next = next.copy(applying = null, foreign = null)
+        show(SubtitleSyncNotice("reload:$activeKey:${input.activeRevision}", SubtitleSyncNotice.Tone.Warning, input.reloadError))
+        return next
+    }
     next.applying?.let { applying ->
         if (applying.key != input.activeKey || loadedAfter(applying.key, applying.startRevision)) {
             next = next.finishApplying()
         }
     }
 
-    val activeKey = input.activeKey
     if (activeKey != null && before?.activeKey == activeKey && input.activeRevision > before.activeRevision) {
         val active = input.active
         val job = active?.state?.sync
@@ -260,8 +273,8 @@ fun SubtitleSyncUiState.feedbackInput(
 /**
  * Turns subtitle sync state into one notice at a time for the viewer (see
  * [step]). Finished notices leave on their own; "Applying new timing" gives
- * way to its success after [applyTimeoutMs] even when the reload never
- * reports.
+ * way to success after [applyTimeoutMs] if the server issued no new cues.
+ * When a new revision is pending, the decoder must confirm or reject it.
  */
 class SubtitleSyncFeedbackTracker(
     private val scope: CoroutineScope,
@@ -292,7 +305,10 @@ class SubtitleSyncFeedbackTracker(
             applyTimer = applying?.let {
                 scope.launch {
                     delay(applyTimeoutMs)
-                    if (state.applying == applying) set(state.finishApplying())
+                    val input = state.input ?: return@launch
+                    if (state.applying == applying && input.activeLoadedRevision == input.activeRevision) {
+                        set(state.finishApplying())
+                    }
                 }
             }
         }

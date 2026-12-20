@@ -119,6 +119,48 @@ class SubtitleSyncFeedbackTest {
     }
 
     @Test
+    fun aRejectedReloadDoesNotAnnounceSuccessOnTimeout() = runTest {
+        val tracker = SubtitleSyncFeedbackTracker(backgroundScope)
+        tracker.update(input(entry(job(SubtitleSyncJob.RUNNING, 0.5))))
+        val synced = input(entry(job(SubtitleSyncJob.SYNCED), corrected), revision = 1)
+        tracker.update(synced)
+        assertEquals("Applying new timing…", tracker.notice.value?.title?.english())
+        val error = UiText.Raw("Reload tracks")
+        tracker.update(synced.copy(reloadError = error))
+        assertEquals(SubtitleSyncNotice.Tone.Warning, tracker.notice.value?.tone)
+        advanceTimeBy(SubtitleSyncFeedbackTracker.APPLY_TIMEOUT_MS + 1)
+        assertEquals(error, tracker.notice.value?.title)
+        advanceTimeBy(SubtitleSyncFeedbackTracker.WARNING_VISIBLE_MS)
+        assertNull(tracker.notice.value)
+    }
+
+    @Test
+    fun aLateStartResponseCannotTurnARejectedReloadIntoSuccess() = runTest {
+        val tracker = SubtitleSyncFeedbackTracker(backgroundScope)
+        val result = job(SubtitleSyncJob.SYNCED)
+        val error = UiText.Raw("Reload tracks")
+        tracker.update(input(entry(null)))
+        tracker.update(input(entry(result, corrected, watched = false), revision = 1).copy(reloadError = error))
+        // The socket delivered the result, then the POST identified it as ours.
+        tracker.update(input(entry(result, corrected), revision = 1).copy(reloadError = error))
+        assertEquals(error, tracker.notice.value?.title)
+        advanceTimeBy(SubtitleSyncFeedbackTracker.APPLY_TIMEOUT_MS + 1)
+        assertEquals(error, tracker.notice.value?.title)
+    }
+
+    @Test
+    fun aFastResultWaitsForTheLatestRequestedCues() = runTest {
+        val tracker = SubtitleSyncFeedbackTracker(backgroundScope)
+        val synced = entry(job(SubtitleSyncJob.SYNCED), corrected)
+        tracker.update(input(synced, revision = 1))
+        tracker.update(input(synced, revision = 2, loaded = 1))
+        advanceTimeBy(SubtitleSyncFeedbackTracker.APPLY_TIMEOUT_MS + 1)
+        assertEquals(SubtitleSyncNotice.Tone.Progress, tracker.notice.value?.tone)
+        tracker.update(input(synced, revision = 2, loaded = 2))
+        assertEquals(SubtitleSyncNotice.Tone.Success, tracker.notice.value?.tone)
+    }
+
+    @Test
     fun finishedCardsLeaveOnTheirOwnAndApplyingGivesUpWaiting() = runTest {
         val tracker = SubtitleSyncFeedbackTracker(backgroundScope)
         tracker.update(input(entry(job(SubtitleSyncJob.RUNNING, 0.5))))

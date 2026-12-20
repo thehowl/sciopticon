@@ -57,14 +57,21 @@ data class SubtitleSyncUiState(
     val externalAvailable: Boolean = false,
     /** Entries by sync key. */
     val entries: Map<String, SubtitleSyncEntry> = emptyMap(),
+    val loading: Boolean = false,
+    /** A failed read must not look like a file with no syncable tracks. */
+    val listFailed: Boolean = false,
 ) {
     fun canSync(entry: SubtitleSyncEntry): Boolean =
         available && !entry.unsupported && (!entry.state.isSidecar || externalAvailable)
 }
 
+/** Older servers pin a stored subtitle's ID on its URL without publishing a sync key. */
+fun PlayerSubtitleInfo.timingKey(): String? =
+    syncKey?.takeIf(String::isNotBlank) ?: storedSubtitleId()?.let(SubtitleSyncState::storedKey)
+
 /** The sync status line for a row of the subtitle menu, or null when it has none. */
 fun SubtitleSyncUiState.statusLabelFor(track: PlayerSubtitleInfo?): UiText? =
-    track?.syncKey?.let(entries::get)?.statusLabel
+    track?.timingKey()?.let(entries::get)?.statusLabel
 
 /**
  * The timing section the player shows for its selected subtitle: "Sync to
@@ -129,8 +136,8 @@ fun SubtitleSyncUiState.timingActionsFor(key: String?): SubtitleTimingActions? {
 
 /** The sync key of the subtitle a selection plays, or null when it has none. */
 fun List<PlayerSubtitleInfo>.syncKeyFor(identity: SubtitleIdentity?): String? = when (identity) {
-    is SubtitleIdentity.ServerSidecar -> firstOrNull { it.index == identity.serverIndex }?.syncKey
-    is SubtitleIdentity.Downloaded -> firstOrNull { it.downloadId == identity.downloadId }?.syncKey
+    is SubtitleIdentity.ServerSidecar -> firstOrNull { it.index == identity.serverIndex }?.timingKey()
+    is SubtitleIdentity.Downloaded -> firstOrNull { it.storedSubtitleId() == identity.downloadId }?.timingKey()
     else -> null
 }
 
@@ -146,10 +153,7 @@ fun List<PlayerSubtitleInfo>.activeSyncKey(selected: SubtitleIdentity?, mounted:
  * True when [rows] include the subtitle named by [key]: by its inventory sync
  * key, or, for a row from a server that publishes none, by its stored ID.
  */
-fun List<PlayerSubtitleInfo>.includesSyncKey(key: String): Boolean = any { row ->
-    row.syncKey == key ||
-        (row.syncKey == null && row.storedSubtitleId()?.let(SubtitleSyncState::storedKey) == key)
-}
+fun List<PlayerSubtitleInfo>.includesSyncKey(key: String): Boolean = any { it.timingKey() == key }
 
 /**
  * Tracks the timing and latest sync job of the playing file's syncable
@@ -218,14 +222,13 @@ class SubtitleSyncController(
         if (gained) reload()
     }
 
-    /** Re-reads the capability and the file's syncable subtitles, re-arming expired polls. */
+    /** An explicit refresh can also discover tracks absent from the playback inventory. */
     fun reload() {
         val fileId = mediaFileId ?: return
-        if (syncKeys.isEmpty() && _state.value.entries.isEmpty()) return
         val owner = generation
         polledMs.clear()
         _state.update { current ->
-            current.copy(entries = current.entries.mapValues { (_, entry) -> entry.copy(pollExpired = false) })
+            current.copy(loading = true, entries = current.entries.mapValues { (_, entry) -> entry.copy(pollExpired = false) })
         }
         loadJob?.cancel()
         loadJob = scope.launch {
@@ -240,6 +243,7 @@ class SubtitleSyncController(
                 }
             }
             listed?.forEach { observe(it, sent) }
+            _state.update { it.copy(loading = false, listFailed = listed == null) }
             startPolling()
         }
     }

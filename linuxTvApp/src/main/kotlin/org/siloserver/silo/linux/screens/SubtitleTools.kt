@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -14,11 +16,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.siloserver.silo.common.ui.LanguageNames
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
+import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
@@ -30,11 +34,13 @@ import org.siloserver.silo.model.subtitles.SubtitleAiStatus
 import org.siloserver.silo.model.subtitles.SubtitleDownloadRequest
 import org.siloserver.silo.model.subtitles.SubtitleResult
 import org.siloserver.silo.model.subtitles.SubtitleSearchRequest
-import org.siloserver.silo.model.subtitles.SubtitleSyncState
 import org.siloserver.silo.model.subtitles.SubtitleTranslateRequest
 import org.siloserver.silo.model.subtitles.subtitleSearchAvailabilityAfter
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.getOrNull
+import org.siloserver.silo.playback.SubtitleSyncController
+import org.siloserver.silo.playback.SubtitleTimingActions
+import org.siloserver.silo.playback.timingActionsFor
 
 private enum class SubtitlePage(val title: String) {
     Tools("Subtitle tools"), Language("Language"), Results("Search results"),
@@ -46,6 +52,7 @@ internal fun SubtitleTools(
     app: SiloAppState,
     session: DesktopPlaybackSession,
     positionMs: Long,
+    controller: SubtitleSyncController,
     refreshTracks: () -> Unit,
     dismiss: () -> Unit,
 ) {
@@ -58,10 +65,9 @@ internal fun SubtitleTools(
     var checked by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf(false) }
     var ai by remember { mutableStateOf(SubtitleAiStatus()) }
-    var sync by remember { mutableStateOf(false) }
+    val timing by controller.state.collectAsState()
     var results by remember { mutableStateOf(emptyList<SubtitleResult>()) }
     var jobs by remember { mutableStateOf(emptyList<SubtitleAiJob>()) }
-    var timings by remember { mutableStateOf(emptyList<SubtitleSyncState>()) }
     var prompt by remember { mutableStateOf<TvOption?>(null) }
     var hint by remember { mutableStateOf("Checking server…") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -85,12 +91,12 @@ internal fun SubtitleTools(
     LaunchedEffect(file) {
         val providers = async { withTimeoutOrNull(SUBTITLE_PROVIDER_STATUS_TIMEOUT_MS) { repo.providerStatus() } }
         val generation = async { repo.aiStatus().getOrNull() }
-        val timing = async { repo.syncCapability().getOrNull() }
+        controller.reload()
         val status = providers.await()
         val capabilities = generation.await()
         search = subtitleSearchAvailabilityAfter(status, previous = null)
         ai = capabilities ?: SubtitleAiStatus()
-        sync = timing.await()?.available == true
+        val sync = controller.state.first { !it.loading }.available
         checked = true
         hint = when {
             status !is ApiResult.Success || capabilities == null -> "Some subtitle services could not be checked."
@@ -107,7 +113,7 @@ internal fun SubtitleTools(
         return null
     }
 
-    // Poll only while viewing jobs. Leaving the menu never cancels a server job.
+    // AI job polling belongs to the menu. Subtitle sync follows the playing file.
     LaunchedEffect(page, saving && page != SubtitlePage.Results) {
         if (saving) return@LaunchedEffect
         while (true) {
@@ -125,10 +131,15 @@ internal fun SubtitleTools(
                     if (jobs.all { it.isTerminal }) return@LaunchedEffect
                 }
                 SubtitlePage.Timing -> {
-                    timings = read(repo.listSync(file)) ?: return@LaunchedEffect
-                    app.trace("subtitle-sync:tracks=${timings.size}")
-                    hint = if (timings.isEmpty()) "No external subtitles to sync." else "Timing changes apply to everyone using this file."
-                    if (timings.none { it.sync?.inProgress == true }) return@LaunchedEffect
+                    if (timing.listFailed) controller.reload()
+                    val loaded = controller.state.first { !it.loading }
+                    app.trace("subtitle-sync:tracks=${loaded.entries.size}")
+                    hint = when {
+                        loaded.listFailed -> "Couldn’t load timing. {Back} Try again"
+                        loaded.entries.isEmpty() -> "No external subtitles to sync."
+                        else -> "Timing changes apply to everyone using this file."
+                    }
+                    return@LaunchedEffect
                 }
                 else -> return@LaunchedEffect
             }
@@ -136,7 +147,7 @@ internal fun SubtitleTools(
         }
     }
 
-    fun save(action: suspend () -> ApiResult<*>, success: () -> Unit) {
+    fun <T> save(action: suspend () -> ApiResult<T>, success: (T) -> Unit) {
         if (saving) return
         saving = true
         error = null
@@ -144,7 +155,7 @@ internal fun SubtitleTools(
         scope.launch {
             val result = action()
             saving = false
-            if (result is ApiResult.Success) success() else error = result.displayError("Couldn't save subtitles.")
+            if (result is ApiResult.Success) success(result.data) else error = result.displayError("Couldn't save subtitles.")
         }
     }
 
@@ -163,6 +174,8 @@ internal fun SubtitleTools(
     }
 
     val reload = TvOption("Reload tracks", refreshTracks)
+    val focus = remember(page) { mutableIntStateOf(0) }
+    var timingDetail: String? = null
     val options = buildList {
         when (page) {
             SubtitlePage.Tools -> {
@@ -178,7 +191,7 @@ internal fun SubtitleTools(
                 }
                 if (ai.transcribeEnabled) add(TvOption("Transcribe audio") { open(SubtitlePage.Audio) })
                 if (ai.enabled || ai.transcribeEnabled) add(TvOption("AI jobs") { open(SubtitlePage.Jobs, "Loading jobs…") })
-                if (sync) add(TvOption("Sync on server") { open(SubtitlePage.Timing, "Loading timing…") })
+                if (checked && timing.available) add(TvOption("Sync on server") { open(SubtitlePage.Timing, "Loading timing…") })
                 if (checked) add(reload)
             }
             SubtitlePage.Language -> LanguageNames.dropdownOptions.forEach { (code, label) ->
@@ -194,6 +207,7 @@ internal fun SubtitleTools(
                         val request = SubtitleDownloadRequest(file, result.provider, result.id, result.language,
                             result.releaseName, result.format, result.score, result.hearingImpaired)
                         save({ repo.download(request) }) {
+                            controller.remember(it.subtitle)
                             open(SubtitlePage.Tools, "Downloaded. Reload tracks to select the new subtitle.")
                         }
                     }
@@ -235,18 +249,38 @@ internal fun SubtitleTools(
                 add(reload)
             }
             SubtitlePage.Timing -> {
-                timings.forEach { track ->
+                if (!timing.listFailed) timing.entries.values.forEach { entry ->
+                    val track = entry.state
                     val label = track.label.ifBlank { LanguageNames.displayName(track.language) }
-                    val status = track.sync?.status ?: "${track.timing.offsetMs} ms"
+                    val actions = timing.timingActionsFor(track.key)
+                    val enabled = actions?.takeIf { it.actionsEnabled && !it.forbidden }
+                    if (size == focus.intValue && actions != null && !entry.pollExpired) {
+                        val detail = if (actions.forbidden) SubtitleTimingActions.FORBIDDEN_MESSAGE
+                            else actions.error ?: actions.phaseLabel ?: actions.result?.text ?: actions.note
+                        timingDetail = detail?.toDisplayString()
+                    }
+                    val status = when {
+                        entry.busy -> "Saving…"
+                        entry.forbidden -> "Not allowed"
+                        entry.error != null -> "Couldn’t save"
+                        entry.pollExpired -> "Reopen subtitle tools to check progress"
+                        !timing.canSync(entry) -> "Sync unavailable"
+                        else -> entry.statusLabel?.toDisplayString() ?: "Original timing"
+                    }
                     add(TvOption("$label    ·    $status") {
-                        if (track.sync?.inProgress != true) prompt = TvOption("Sync $label for everyone?") {
-                            save({ repo.startSync(file, track.key) }) { hint = "Checking sync…" }
+                        if (enabled?.canSync == true) {
+                            prompt = TvOption("Sync $label for everyone?") {
+                                prompt = null
+                                controller.requestSync(track.key)
+                            }
                         }
                     })
-                    if (!track.timing.isIdentity && track.sync?.inProgress != true) {
+                    if (enabled?.canReset == true) {
                         add(TvOption("Reset timing    ·    $label") {
                             prompt = TvOption("Reset $label for everyone?") {
-                                save({ repo.resetTiming(file, track.key) }) { hint = "Refreshing timing…" }
+                                prompt = null
+                                focus.intValue-- // The reset action disappears while saving.
+                                controller.resetTiming(track.key)
                             }
                         })
                     }
@@ -262,7 +296,8 @@ internal fun SubtitleTools(
             if (confirm != null) {
                 TvOptionList("Confirm", listOf(TvOption("Cancel", ::back), TvOption("Confirm", confirm.select)), ::back, confirm.label)
             } else {
-                TvOptionList(page.title, options, ::back, hint.ifBlank { "{Select} Select     {Back} Back" }, error, saving)
+                TvOptionList(page.title, options, ::back, timingDetail ?: hint.ifBlank { "{Select} Select     {Back} Back" },
+                    error, saving, focus = focus)
             }
         }
     }

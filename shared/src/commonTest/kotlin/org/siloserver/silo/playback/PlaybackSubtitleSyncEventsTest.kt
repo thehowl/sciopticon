@@ -4,7 +4,9 @@ import kotlinx.serialization.json.JsonObject
 import org.siloserver.silo.model.playback.PlaybackSubtitleInventoryItemV3
 import org.siloserver.silo.model.playback.PlayerSubtitleInfo
 import org.siloserver.silo.model.playback.SubtitleIdentity
+import org.siloserver.silo.model.playback.SubtitleMediaIdentity
 import org.siloserver.silo.model.subtitles.SubtitleSyncJob
+import org.siloserver.silo.model.subtitles.SubtitleSyncState
 import org.siloserver.silo.model.subtitles.SubtitleTiming
 import org.siloserver.silo.network.SiloJson
 import kotlin.test.Test
@@ -72,10 +74,17 @@ class PlaybackSubtitleSyncEventsTest {
     @Test
     fun aStoredKeyFindsARowFromAServerThatPublishesNoKey() {
         val row = PlayerSubtitleInfo(index = 3, source = "downloaded", url = "/stream/s/subtitles/3.vtt?downloaded_subtitle_id=9")
+        val entry = SubtitleSyncEntry(SubtitleSyncState("stored-9", timing = SubtitleTiming(500)))
+        val state = SubtitleSyncUiState(entries = mapOf("stored-9" to entry))
         assertTrue(listOf(row).includesSyncKey("stored-9"))
         assertFalse(listOf(row).includesSyncKey("stored-90"))
+        val download = SubtitleIdentity.Downloaded(9, SubtitleMediaIdentity(language = "en", forced = false))
+        assertEquals("stored-9", listOf(row).syncKeyFor(download))
+        assertEquals("stored-9", listOf(row).syncKeyFor(SubtitleIdentity.ServerSidecar(3)))
+        assertEquals(entry.statusLabel, state.statusLabelFor(row))
         // A row with a key is matched by its key only.
         assertFalse(listOf(row.copy(syncKey = "stored-10")).includesSyncKey("stored-9"))
+        assertNull(state.statusLabelFor(row.copy(syncKey = "stored-10")))
     }
 
     @Test

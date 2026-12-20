@@ -6,13 +6,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import org.siloserver.silo.domain.player.MarkerTimeline
 import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.model.subtitles.SubtitleSyncState
 import org.siloserver.silo.network.PlaybackRealtimeEvent
 import org.siloserver.silo.playback.PlaybackAction
+import org.siloserver.silo.playback.SubtitleSyncController
 import org.siloserver.silo.playback.affects
 import org.siloserver.silo.playback.applyAuthoritativeSubtitleReadyTrack
 import org.siloserver.silo.playback.decidePlaybackAction
 import org.siloserver.silo.playback.decodeMarkersUpdate
 import org.siloserver.silo.playback.decodePlaybackSubtitleReady
+import org.siloserver.silo.playback.decodePlaybackSubtitleSyncUpdated
 import org.siloserver.silo.playback.decodePlaybackSubtitleTimingChanged
 
 /** A control connection belongs to exactly one video session. Playback can outlive a lost socket. */
@@ -68,6 +71,7 @@ internal suspend fun listenForPlaybackCommands(
 // playing another version. Only change the rows for the effective file.
 internal fun DesktopPlaybackSession.withServerEvent(
     event: PlaybackRealtimeEvent.ServerEvent,
+    sync: SubtitleSyncController?,
     reload: () -> Unit,
 ): DesktopPlaybackSession {
     if (event.sessionId != sessionId) return this
@@ -95,9 +99,19 @@ internal fun DesktopPlaybackSession.withServerEvent(
             }
             return copy(plan = plan.copy(subtitle = subs.copy(inventory = inventory)))
         }
+        "subtitle_sync_updated" -> {
+            val update = decodePlaybackSubtitleSyncUpdated(event) ?: return this
+            if (matches(update.sessionId, update.mediaFileId)) sync?.syncUpdated(update)
+        }
         "subtitle_timing_changed" -> {
             val update = decodePlaybackSubtitleTimingChanged(event)
-            if (subs.artifact == null || !matches(update.sessionId, update.mediaFileId)) return this
+            if (!matches(update.sessionId, update.mediaFileId)) return this
+            val key = update.syncKey?.takeIf { it.isNotBlank() } ?: update.subtitleId?.let(SubtitleSyncState::storedKey)
+            if (sync != null && key != null) {
+                sync.timingChanged(key)
+                return this
+            }
+            if (subs.artifact == null) return this
             val active = subs.inventory.firstOrNull { it.trackId == plan.selectedTracks.subtitle?.id } ?: return this
             if (update.affects(listOf(active.subtitleInfo()))) reload()
         }

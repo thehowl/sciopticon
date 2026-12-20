@@ -660,6 +660,14 @@ Added desktop platform actuals/sources:
     the shared subtitle repository for provider search, downloads to the
     server, synchronization, AI jobs and cancellation. The language picker
     uses the same ISO code mapping as the Android clients.
+    **Subtitles → Find and manage subtitles → Sync on server** asks for
+    confirmation before syncing or resetting a track for everyone. The
+    player follows progress after the menu closes, including automatic
+    sync after a download. It uses live session updates and polls running
+    jobs if updates stop. When timing changes, mpv and VLC reload the
+    selected external captions without restarting video or changing the
+    viewer’s delay. Subtitles set to **Off** stay off. If the decoder
+    cannot load a correction, use **Reload tracks** in subtitle tools.
   - Rig tests launch with `SCIOPTICON_MUTE_AUDIO=1`: VLC uses a dummy audio sink
     and mpv uses a null audio output. Normal launches keep audio.
 

@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.siloserver.silo.domain.player.IntroSkipMode
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
@@ -60,6 +62,8 @@ import org.siloserver.silo.linux.ui.TvPanelShape
 import org.siloserver.silo.model.playback.PlaybackSubtitleModeV3
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
 import org.siloserver.silo.model.settings.PlaybackSettingsKeys
+import org.siloserver.silo.playback.SubtitleSyncController
+import org.siloserver.silo.playback.statusLabelFor
 import org.siloserver.silo.playback.trickplay.TrickplayPreviews
 import org.siloserver.silo.player.DolbyVisionDetection
 import java.util.Locale
@@ -128,6 +132,7 @@ internal fun PlaybackOptions(
     autoplay: Boolean,
     positionMs: Long,
     subtitleDelayMs: Long,
+    sync: SubtitleSyncController,
     durationMs: Long,
     bufferedMs: LongRange?,
     previews: TrickplayPreviews<PreviewTile>?,
@@ -231,7 +236,7 @@ internal fun PlaybackOptions(
         return
     }
     if (tools) {
-        SubtitleTools(app, session, positionMs, onRefresh) { tools = false }
+        SubtitleTools(app, session, positionMs, sync, onRefresh) { tools = false }
         return
     }
     val remaining = listening.countdown()
@@ -351,9 +356,12 @@ internal fun PlaybackOptions(
             }
         }
         "Subtitles" -> buildList {
+            val syncState by sync.state.collectAsState()
             add(Choice("Off", subtitleId == null) { selectSubtitle(null) })
-            media.subtitles.forEach { track ->
-                add(Choice(track.title, track.id == subtitleId, track.detail) { selectSubtitle(track) })
+            media.subtitles.forEachIndexed { i, track ->
+                val status = syncState.statusLabelFor(media.inventory.getOrNull(i))?.toDisplayString()
+                val detail = listOfNotNull(track.detail?.takeIf { it.isNotBlank() }, status).joinToString("\n")
+                add(Choice(track.title, track.id == subtitleId, detail) { selectSubtitle(track) })
             }
             if (media.canDelay) {
                 add(Choice("Earlier (−100 ms)") { onDelay((subtitleDelayMs - 100).coerceIn(-10000, 10000)) })
@@ -511,7 +519,7 @@ internal fun PlaybackOptions(
                         if (!choice.detail.isNullOrBlank()) {
                             Text(choice.detail, modifier = Modifier.widthIn(max = 212.dp),
                                 style = MaterialTheme.typography.bodySmall, color = color.copy(alpha = 0.75f),
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                maxLines = if (page == "Subtitles") 2 else 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (page != "Playback" && page != "Media info") {
                             if (choice.selected) MediaIcon(MediaGlyph.Check, color, Modifier.size(18.dp), "Selected")
