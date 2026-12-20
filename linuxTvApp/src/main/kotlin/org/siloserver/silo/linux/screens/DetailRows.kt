@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -20,6 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.onStart
+import org.siloserver.silo.audiobook.AudioPlaybackTrack
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.DetailPosterFocus
 import org.siloserver.silo.linux.app.DetailRow
@@ -27,7 +30,10 @@ import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.titleCount
 import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.ui.BackdropCard
+import org.siloserver.silo.linux.ui.MediaGlyph
+import org.siloserver.silo.linux.ui.MediaIcon
 import org.siloserver.silo.linux.ui.PosterCard
+import org.siloserver.silo.linux.ui.TvActionButton
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.artworkRef
 import org.siloserver.silo.model.catalog.ArtworkRef
@@ -56,9 +62,12 @@ internal class DetailPosterRow(
     val items: List<BrowseItem> = emptyList(),
     val collections: List<SectionCollectionCard> = emptyList(),
     val extras: List<TrailerRailEntry> = emptyList(),
+    val parts: List<AudioPlaybackTrack> = emptyList(),
+    val narrators: Map<String, String> = emptyMap(),
 ) {
     val boxSet = items.lastOrNull()?.boxSetCard
-    val keys = items.map { it.contentId } + collections.map { "\u0000${it.rowKey}" } + extras.map { it.key }
+    val keys = items.map { it.contentId } + collections.map { "\u0000${it.rowKey}" } +
+        extras.map { it.key } + parts.map { it.fileId.toString() }
 
     fun index(key: String?, current: String): Int = keys.indexOf(key).takeIf { it >= 0 }
         ?: keys.indexOf(current).coerceAtLeast(0)
@@ -66,11 +75,13 @@ internal class DetailPosterRow(
     fun prompt(index: Int, current: String): String {
         val item = items.getOrNull(index)
         return when {
+            parts.isNotEmpty() -> "{Select} Play part"
             extras.isNotEmpty() -> if (extras[index] is TrailerRailEntry.Remote) "{Select} YouTube options" else "{Select} Play"
             item?.contentId == current -> "{PlayPause} Play"
             items.isEmpty() -> "{Select} View collection"
             item == null || item.boxSetCard != null -> "{Select} Explore all"
             item.type == "movie" -> "{Select} View movie      {PlayPause} Play"
+            isAudiobookItemType(item.type) -> "{Select} View book      {PlayPause} Play"
             else -> "{Select} View title      {PlayPause} Play"
         }
     }
@@ -84,6 +95,8 @@ internal class DetailPosterRow(
         if (item?.contentId == route.contentId && !play) return
         route.returnPoster = DetailPosterFocus(kind, keys[index])
         when {
+            parts.isNotEmpty() -> app.openPlayer(route.contentId, route.libraryId,
+                startPosition = parts[index].startOffsetSeconds, titleHint = route.titleHint)
             extra is TrailerRailEntry.Local -> app.playExtra(extra, route.libraryId)
             item == null -> app.openCollection(collections[index - items.size])
             kind == DetailRow.Similar && !play -> app.openDetail(item.contentId, null, item.title, item.type,
@@ -159,7 +172,8 @@ internal fun DetailPosters(
     row: DetailPosterRow, current: String, artwork: ArtworkRef?, previewUrl: String?,
     selected: Int?, modifier: Modifier, open: (Int) -> Unit,
 ) {
-    val offset = ((selected ?: 0) - 1).coerceAtLeast(0)
+    // Two long narration labels can be wider than the viewport.
+    val offset = if (row.kind == DetailRow.Narrations) selected ?: 0 else ((selected ?: 0) - 1).coerceAtLeast(0)
     val state = rememberLazyListState(offset)
     LaunchedEffect(selected, row.keys) {
         if (selected != null) state.animateScrollToItem(offset)
@@ -169,8 +183,15 @@ internal fun DetailPosters(
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         LazyRow(state = state, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            itemsIndexed(row.parts, key = { _, part -> part.fileId }) { i, part ->
+                TvActionButton(part.partLabel(), selected == i,
+                    icon = { MediaIcon(MediaGlyph.Play, it, Modifier.size(24.dp)) }) { open(i) }
+            }
             itemsIndexed(row.items, key = { _, item -> item.contentId }) { i, item ->
-                if (item.boxSetCard != null) {
+                if (row.kind == DetailRow.Narrations) {
+                    TvActionButton(row.bookLabel(item), selected == i, Modifier.widthIn(max = 680.dp),
+                        icon = { MediaIcon(MediaGlyph.Headphones, it, Modifier.size(24.dp)) }) { open(i) }
+                } else if (item.boxSetCard != null) {
                     PosterCard("Explore all", item.posterUrl.artworkRef(item.posterThumbhash), selected == i,
                         caption = item.caption(), fallbackLabel = item.title, onClick = { open(i) })
                 } else TitlePoster(item, selected == i, item.contentId == current) { open(i) }

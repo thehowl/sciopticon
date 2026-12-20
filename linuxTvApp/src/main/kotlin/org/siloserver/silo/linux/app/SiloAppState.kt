@@ -97,7 +97,7 @@ data class LibraryFilter(
 data class ShelfLink(val page: AppRoute.Shelf, val poster: String?, val caption: String?, val thumbhash: String? = null)
 data class BookIndex(val libraryId: Int, val field: String)
 data class CalendarReturn(val calendar: CalendarViewModel, val contentId: String, val index: Int)
-internal enum class DetailRow { BoxSet, Collections, Extras, Similar }
+internal enum class DetailRow { BoxSet, Collections, Extras, Parts, BookSeries, Narrations, Author, Similar }
 internal data class DetailPosterFocus(val row: DetailRow, val key: String)
 internal data class SectionFocus(
     val sectionId: String,

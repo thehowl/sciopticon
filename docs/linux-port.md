@@ -304,9 +304,11 @@ Added desktop platform actuals/sources:
     listen it shows the current chapter, time into it and time left in the
     book. **Chapters** on the book page and in **Explore book** both open
     on the saved chapter. Selecting one plays it from the start; **Resume**
-    continues at the saved position. **Explore book** also links to other
-    narrations, recommendations and parts. Multipart chapter lists on the
-    book page identify each part. **Parts** shows file names and start times;
+    continues at the saved position. Below the actions, browse other books
+    in the series, alternate narrations, more by the author and recommendations.
+    The page returns to the chosen cover even if the order changes.
+    **Parts** starts each file at its position in the whole book. **Explore book**
+    offers the same groups and includes file names and start times under **Parts**;
     highlighting a file shows its length and available audio details.
     The player stitches parts with the shared timeline. Marking a book finished or
     unfinished asks for confirmation before clearing its resume point.

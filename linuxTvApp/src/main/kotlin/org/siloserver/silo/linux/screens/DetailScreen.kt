@@ -365,7 +365,9 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             }
         }
     }
-    val rows = rememberDetailRows(appState, item, libraryId, reload, similar)
+    val rows = if (bookProgress != null && item != null) {
+        remember(item, similar) { item.bookRows(bookProgress, similar) }
+    } else rememberDetailRows(appState, item, libraryId, reload, similar)
     var posterFocus by remember { mutableStateOf<DetailPosterFocus?>(null) }
     val lastPoster = remember { mutableMapOf<DetailRow, String>() }
     fun enterRow(row: DetailPosterRow, key: String? = lastPoster[row.kind]) {
@@ -629,7 +631,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         return
     }
     if ((titleOptions || chaptersOpen) && bookProgress != null && item != null) {
-        BookContents(appState, route, item, similar, bookProgress, chaptersOpen) {
+        BookContents(appState, route, item, rows, similar == null, bookProgress, chaptersOpen) {
             chaptersOpen = false
             titleOptions = false
         }

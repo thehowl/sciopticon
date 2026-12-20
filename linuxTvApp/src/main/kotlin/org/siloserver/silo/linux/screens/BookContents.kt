@@ -23,8 +23,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.siloserver.silo.audiobook.AudiobookDetailFormatting
+import org.siloserver.silo.audiobook.AudioPlaybackTrack
 import org.siloserver.silo.audiobook.buildAudiobookTimeline
 import org.siloserver.silo.linux.app.AppRoute
+import org.siloserver.silo.linux.app.DetailRow
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.playback.resumeSeconds
 import org.siloserver.silo.linux.ui.TvColors
@@ -114,28 +116,52 @@ internal fun BookStatus(progress: BookProgress) {
     }
 }
 
+internal fun AudioPlaybackTrack.partLabel(file: FileVersion? = null): String {
+    val name = file?.fileName?.trim()?.takeIf { it.isNotEmpty() }
+    val start = formatPlayerTime((startOffsetSeconds * 1000).toLong())
+    val label = listOfNotNull("Part ${index + 1}", name).joinToString("  ·  ")
+    return "$label    ·    $start"
+}
+
+/** Use the same books, in the same order, on the title page and in Explore book. */
+internal fun ItemDetail.bookRows(progress: BookProgress, similar: List<BrowseItem>?) = buildList {
+    fun neighbor(id: String, title: String) = id.isNotBlank() && id != contentId && title.isNotBlank()
+    fun List<BrowseItem>.neighbors() = filter { neighbor(it.contentId, it.title) }.distinctBy { it.contentId }
+    fun List<MediaRelatedItem>.cards() = map {
+        BrowseItem(it.contentId, "audiobook", it.title, it.year ?: 0, posterUrl = it.posterUrl)
+    }.neighbors()
+
+    progress.timeline?.takeUnless { it.isSingle }?.let {
+        add(DetailPosterRow(DetailRow.Parts, "Parts", parts = it.tracks))
+    }
+    audiobook?.series?.let { series ->
+        val books = series.entries.cards()
+        if (books.isNotEmpty()) add(DetailPosterRow(DetailRow.BookSeries, series.name.ifBlank { "In this series" }, books))
+    }
+    val narrations = audiobook?.otherNarrations.orEmpty().filter { neighbor(it.contentId, it.title) }.distinctBy { it.contentId }
+    if (narrations.isNotEmpty()) {
+        add(DetailPosterRow(DetailRow.Narrations, "Other narrations",
+            items = narrations.map { BrowseItem(it.contentId, "audiobook", it.title, it.year ?: 0) },
+            narrators = narrations.associate { it.contentId to AudiobookDetailFormatting.naturalJoin(it.narrators) }))
+    }
+    val author = audiobook?.related?.alsoByAuthor.orEmpty().cards()
+    if (author.isNotEmpty()) add(DetailPosterRow(DetailRow.Author, "More by this author", author))
+    val related = audiobook?.related?.similar.orEmpty().cards().ifEmpty { similar.orEmpty().neighbors() }
+    if (related.isNotEmpty()) add(DetailPosterRow(DetailRow.Similar, "More like this", related))
+}
+
+internal fun DetailPosterRow.bookLabel(book: BrowseItem) = listOfNotNull(
+    narrators[book.contentId]?.takeIf { it.isNotBlank() }, book.title, book.caption(),
+).joinToString("    ·    ")
+
 @Composable
 internal fun BookContents(
-    app: SiloAppState, route: AppRoute.Detail, item: ItemDetail, similar: List<BrowseItem>?,
+    app: SiloAppState, route: AppRoute.Detail, item: ItemDetail, rows: List<DetailPosterRow>, loadingSimilar: Boolean,
     progress: BookProgress, chaptersOnly: Boolean, back: () -> Unit,
 ) {
-    val book = item.audiobook
     val timeline = progress.timeline
-    val sections = remember(item, similar) {
-        buildMap {
-            fun addBooks(label: String, entries: List<MediaRelatedItem>) {
-                val books = entries.filter { it.contentId.isNotBlank() && it.contentId != item.contentId }.distinctBy { it.contentId }
-                if (books.isNotEmpty()) put(label, books)
-            }
-            book?.series?.let { addBooks("In this series", it.entries) }
-            addBooks("Other narrations", book?.otherNarrations.orEmpty().map {
-                MediaRelatedItem(it.contentId, AudiobookDetailFormatting.naturalJoin(it.narrators).ifBlank { it.title }, it.year)
-            })
-            addBooks("More by this author", book?.related?.alsoByAuthor.orEmpty())
-            addBooks("More like this", book?.related?.similar.orEmpty().ifEmpty {
-                similar.orEmpty().map { MediaRelatedItem(it.contentId, it.title, it.year, it.posterUrl) }
-            })
-        }
+    val sections = remember(rows) {
+        rows.filter { it.items.isNotEmpty() }.associateBy { if (it.kind == DetailRow.BookSeries) "In this series" else it.title }
     }
     var page by remember { mutableStateOf(if (chaptersOnly) "Chapters" else route.returnBookList) }
     val focus = remember { mutableIntStateOf(route.returnBookMenu) }
@@ -146,7 +172,7 @@ internal fun BookContents(
         return
     }
     val title = page
-    val books = sections[title]
+    val section = sections[title]
     val partFiles = if (title == "Parts") remember(item) { item.versions.associateBy { it.fileId } } else emptyMap()
     fun play(seconds: Double) {
         // Pass a whole-book offset. The player resolves the part and its local time.
@@ -161,16 +187,11 @@ internal fun BookContents(
             }
         } else if (title == "Parts") {
             timeline?.tracks?.forEach { part ->
-                val file = partFiles[part.fileId]
-                val name = file?.fileName?.trim()?.takeIf { it.isNotEmpty() }
-                val label = "Part ${part.index + 1}" + name?.let { "  ·  $it" }.orEmpty()
-                val start = formatPlayerTime((part.startOffsetSeconds * 1000).toLong())
-                add(TvOption("$label    ·    $start") { play(part.startOffsetSeconds) })
+                add(TvOption(part.partLabel(partFiles[part.fileId])) { play(part.startOffsetSeconds) })
             }
-        } else if (books != null) {
-            books.forEachIndexed { index, entry ->
-                val year = entry.year?.takeIf { it > 0 }?.let { "    ·    $it" }.orEmpty()
-                add(TvOption(entry.title + year) {
+        } else if (section != null) {
+            section.items.forEachIndexed { index, entry ->
+                add(TvOption(section.bookLabel(entry)) {
                     route.returnBookList = title
                     route.returnBookMenu = focus.intValue
                     route.returnBookIndex = index
@@ -180,7 +201,7 @@ internal fun BookContents(
         } else if (title == null) {
             if (timeline != null && timeline.chapters.isNotEmpty()) add(TvOption("Chapters    ·    ${timeline.chapters.size}") { page = "Chapters" })
             if (timeline != null && !timeline.isSingle) add(TvOption("Parts    ·    ${timeline.tracks.size}") { page = "Parts" })
-            sections.forEach { (name, entries) -> add(TvOption("$name    ·    ${entries.size}") { page = name }) }
+            sections.forEach { (name, row) -> add(TvOption("$name    ·    ${row.items.size}") { page = name }) }
             add(TvOption("About") { about = true })
         }
     }
@@ -202,7 +223,7 @@ internal fun BookContents(
     LaunchedEffect(title, options.size) {
         app.trace("book-contents:page=${title ?: "Book"}:count=${options.size}:focus=${selection.intValue}")
     }
-    val heading = if (title == "In this series") book?.series?.name?.ifBlank { null } ?: title else title
+    val heading = section?.title ?: title
     val part = if (title == "Parts") timeline?.tracks?.getOrNull(selection.intValue) else null
     val hint = when {
         part != null -> {
@@ -214,14 +235,14 @@ internal fun BookContents(
             ).joinToString("  ·  ")
             "$details\n{Select} Play part     {Back} Back"
         }
-        title == "More like this" && books == null && similar == null -> "Looking for similar books…"
+        title == "More like this" && section == null && loadingSimilar -> "Looking for similar books…"
         title != null && options.isEmpty() -> "No books are available here."
         else -> "{Select} Select     {Back} Back"
     }
     // The position counter should count only chapters or parts, as it does in the player.
-    val rows = if (title == "Chapters" || title == "Parts") options else options + TvOption("Back", ::close)
-    TvOptionList(heading ?: item.bookTitle(), rows, ::close, hint, focus = selection, preview = {
-        val poster = if (books == null) item.posterUrl else books.getOrNull(selection.intValue)?.posterUrl
+    val choices = if (title == "Chapters" || title == "Parts") options else options + TvOption("Back", ::close)
+    TvOptionList(heading ?: item.bookTitle(), choices, ::close, hint, focus = selection, preview = {
+        val poster = if (section == null) item.posterUrl else section.items.getOrNull(selection.intValue)?.posterUrl
         BookCover(poster, size = 260.dp)
     })
 }
