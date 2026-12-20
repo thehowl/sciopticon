@@ -123,6 +123,11 @@ class Feed(http.server.BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             reply = json.dumps(front.combined).encode()
+        elif path.endswith("/unavailable-episodes"):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            data = dict(state="available") if "/capabilities/" in path else dict(items=front.unavailable)
+            reply = json.dumps(data).encode()
         elif path == "/api/v2/events/ws-ticket" or path.startswith("/api/v2/notifications") or path == "/api/v2/calendar":
             assert self.headers.get("Authorization")
             if path.endswith("/ws-ticket"):
@@ -170,6 +175,7 @@ def exercise(root, password, headers, movie, series):
     episodes = api(front.origin, f"catalog/series/{series}/seasons/1/episodes", headers=headers)
     front.episodes = [ep["content_id"] for ep in episodes["items"]]
     front.combined = None
+    front.unavailable = []
     front.deliver, front.connected, front.closed = threading.Event(), threading.Event(), threading.Event()
     front.reads, front.weeks = [], []
     front.image = front.paged = front.marked = front.reversed = False
@@ -260,9 +266,9 @@ def exercise(root, password, headers, movie, series):
     finale = dict(first, content_id="other", episode_number=12, title="Finale",
                   overview="The story ends.", episode_number_end=None, spanned_episodes=[], air_date="2024-05-10")
 
-    def preview(name, *words):
+    def preview(name, *words, threshold="62%"):
         wait_screen(.4)
-        text = rendered_text(rig.shot(name))
+        text = rendered_text(rig.shot(name), threshold=threshold)
         assert all(w in text for w in words), (name, text)
         return text
 
@@ -330,6 +336,11 @@ def exercise(root, password, headers, movie, series):
     front.show.update(episode_labels="air_date", title="Coastal Journeys: A Long Voyage Around the Islands and Beyond")
     first["user_data"] = None
     finale["user_data"] = dict(played=True)
+    front.unavailable = [
+        dict(finale, content_id=f"gap-{i}", episode_number=i, files=[], title=f"Journey {i}",
+             overview="Secret destination", air_date=f"2024-06-{i}" if i < 17 else "2099-07-14")
+        for i in range(13, 18)
+    ]
     rig.start_app(None)
     wait_log("home-loaded:")
     wait_log("overviews=true")
@@ -356,6 +367,19 @@ def exercise(root, password, headers, movie, series):
     text = preview("date-details", "may 10", "finale", "story ends")
     assert text.count("may 10") == 1 and "aired" not in text, text
     print("PASS advisory age follows the profile; air-date labels appear once in the preview and description")
+    mark = len(read_log())
+    actions("Back Back Right")
+    wait_log("episode-unavailable:Stack:index=2", after=mark)
+    preview("missing-run", "4 missing episodes", threshold="50%")
+    actions("Select")
+    preview("expanded-run", "collapse", "4 missing episodes", threshold="50%")
+    actions("Right")
+    wait_log("episode-unavailable:Gap:index=3", after=mark)
+    assert "secret" not in preview("missing", "jun 13", "journey 13", "missing", threshold="50%")
+    actions("Left Select Right")
+    assert "secret" not in preview("upcoming", "jul 14", "journey 17", "upcoming", threshold="50%")
+    assert "player-started:" not in read_log()[mark:]
+    print("PASS missing episodes expand and collapse; unavailable previews keep their dates and hide spoilers")
 
 
 if __name__ == "__main__":
