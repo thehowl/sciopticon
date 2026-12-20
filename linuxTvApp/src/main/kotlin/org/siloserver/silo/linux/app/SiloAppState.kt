@@ -91,6 +91,7 @@ import org.siloserver.silo.repository.SubtitlesRepository
 import org.siloserver.silo.repository.SectionRepository
 import org.siloserver.silo.viewmodel.HomeViewModel
 import org.siloserver.silo.viewmodel.CalendarViewModel
+import org.siloserver.silo.viewmodel.ProgressDismissals
 
 enum class ShellTab { Home, Movies, Shows, Audio, ForYou, Calendar, Search }
 
@@ -136,6 +137,9 @@ sealed interface AppRoute {
         val source = collection?.source ?: if (library == null) title.lowercase() else null
         val filterId = library?.id?.toString() ?: requireNotNull(source)
         var focus by mutableStateOf(0)
+        var recommended by mutableStateOf(false)
+        internal var rowFocus by mutableStateOf<SectionFocus?>(null)
+        internal var dismissals: ProgressDismissals? = null
     }
     class Extras(val libraryId: Int?, val entries: List<TrailerRailEntry>) : AppRoute {
         var focus = 0

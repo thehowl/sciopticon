@@ -60,16 +60,20 @@ class Catalog(http.server.BaseHTTPRequestHandler):
             assert query["collection_id"] == ["42"]
             return dict(items=[film], window_cursor="start", page=dict(has_more=False), total=1, total_exact=True)
         if path.endswith(f"/library/{front.library}/sections"):
+            front.layouts += 1
             new = dict(id="77", section_type="recently_added", title="New video",
                        items=[series], item_limit=1, total_count=2)
             custom = dict(id="78", section_type="custom_filter", title="My choices",
                           items=[], total_count=2, customized=True)
-            posters = dict(id="79", section_type="collection_posters", title="Spotlight", items=[], collections=[
+            posters = dict(id="79", section_type="collection_posters", title="Spotlight", featured=True, items=[], collections=[
                 dict(id="31", source="library", title="Highlights", library_id=front.library),
                 dict(id="31", source="unknown", title="Invalid"),
                 dict(id="33", source="library", title="Another library", library_id="9001"),
                 dict(id="31", source="user", title="Weekend"),
             ])
+            if front.swap:
+                posters["collections"].reverse()
+                return dict(sections=[posters, new, custom])
             return dict(sections=[new, custom, posters])
         if path.endswith(f"/library/{front.library}/sections/78/items"):
             return dict(id="78", section_type="custom_filter", title="My choices",
@@ -230,6 +234,7 @@ def exercise(root, password, headers, movie, series):
     front.library = next(item["id"] for item in api(front.origin, "user/libraries", headers=headers)["items"]
                          if item["type"] == "movies")
     front.collection_reads = []
+    front.layouts = 0
     front.swap = False
     front.reverse = False
     front.allow_people = threading.Event()
@@ -511,6 +516,30 @@ def exercise(root, password, headers, movie, series):
         actions("Back")
         drive.tap("Y", .45)
         wait_log(loaded, after=mark)
+        layouts = front.layouts
+        recommended = f"recommended:{kind}:rows=3:items=2:collections=2"
+        drive.tap("X", .5)
+        wait_log(recommended, 5, after=mark)
+        assert front.layouts == layouts  # Use the rows already fetched for library options.
+        rig.shot("recommended-" + tab)
+        drive.tap("Y", .45)
+        wait_log("card-actions:" + kind, after=read_log().rindex(recommended))
+        choose("Back Select", "detail-loaded:type=" + kind)
+        choose("Back", recommended)
+        choose("Right Select", "shelf-loaded:New video:count=1")
+        choose("Back", recommended)
+        choose("Down Right Select", "shelf-loaded:My choices:count=1")
+        choose("Back", recommended)
+        for swap in (True, False):
+            choose("Down Right Select" if swap else "Select", "shelf-loaded:Weekend:count=1")
+            assert front.collection_reads[-1] == (kind, "user_collection", "31")
+            front.swap = swap
+            choose("Back", recommended)
+        choose("Left Select", "shelf-loaded:Highlights:count=1")
+        assert front.collection_reads[-1] == (kind, "library_collection", "31")
+        choose("Back", recommended)
+        actions("Back")
+        print("PASS Recommended keeps", tab, "scoped across detail, Explore all, custom rows and reordered collections")
         choose("Down " * 6 + "Select", "shelf-loaded:New video:count=1")
         rig.shot("section-" + tab)
         if kind == "movie":

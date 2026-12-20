@@ -253,6 +253,12 @@ Added desktop platform actuals/sources:
     returns a letter index. The index follows the same scope, order and
     filters. Position reads use the catalog window cursor; adjacent pages
     continue forward as usual. Prefix filtering also works on older servers.
+    **Recommended** in library options shows the profile's rows together
+    with previews, playback and title actions. It uses the same rows the
+    menu already loaded. Returning from a title or a full row follows the
+    selected card, even when Silo has reordered the rows. An acknowledged
+    progress dismissal stays hidden until the server catches up or the
+    playback position changes. The grid retains its own sort and filters.
     Mixed libraries keep Movies and Shows separate in sections and collections.
     Section pages use the shared `SectionBrowseViewModel` to follow the original
     order and skip pages with no matching titles. Collection filters leave

@@ -107,7 +107,8 @@ python3 rig/test_reconnect.py   # partial outages and automatic and manual recon
 python3 rig/test_session_expiry.py  # saved login renewal and account switching on Xvfb
 python3 rig/test_up_next.py   # previews, spoilers and autoplay (Tesseract with English data)
 python3 rig/test_up_next_countdown.py  # early autoplay, pause, rewind and dismissal (Python 3.13+)
-python3 rig/test_library_rows.py  # profile-specific Home and library rows
+python3 rig/test_library_rows.py  # profile row order and visibility in Recommended (Tesseract)
+python3 rig/test_recommended.py   # library playback, progress dismissal and access changes (Xvfb, Tesseract)
 python3 rig/test_legacy_taps.py  # local audiobook skips and explicit import after upgrade
 python3 rig/test_badges.py    # profile isolation and badge placement at 1280×800
 python3 rig/test_buffering.py # throttle video, verify a lower plan and restore
@@ -279,9 +280,15 @@ the selected film to a different position in both Home and Discover,
 then verifies that selecting it still opens that film. A mixed library
 checks the Movies and Shows views of a two-page section, a profile override,
 collection posters with overlapping personal and library IDs, and a named
-collection group sorted after the ungrouped collections. Personal collections
-are reordered between visits to check focus, empty groups and the ungrouped
-list.
+collection group sorted after the ungrouped collections. Recommended shares
+the menu's read, opens scoped titles and full rows, and follows a collection
+when both its row and its position change. Personal collections are reordered
+between visits to check focus, empty groups and the ungrouped list.
+
+The Recommended suite uses real playback and a synthetic library layout.
+It checks cancellation, stale progress after dismissal, a new position,
+temporary failure, loss of access, retry, an empty library and a profile
+hiding the library while a card menu is open.
 
 The box-set suite adds a synthetic collection to two real movies on a
 disposable Silo. It checks Favorites, Watchlist, a refused watched change,

@@ -8,9 +8,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalWindowInfo
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -35,6 +40,7 @@ import org.siloserver.silo.linux.app.titleCount
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.ui.OptionPanel
+import org.siloserver.silo.linux.ui.TvActionButton
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.linux.ui.TvTextEntry
@@ -51,8 +57,11 @@ import org.siloserver.silo.model.shuffle.isShuffleLibraryType
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.AuthScopeSnapshot
 import org.siloserver.silo.network.SiloJson
+import org.siloserver.silo.network.isAccessRefusal
 import org.siloserver.silo.network.apiv2.CatalogFacetMatchesV2
 import org.siloserver.silo.repository.SectionRepository
+import org.siloserver.silo.viewmodel.ProgressDismissals
+import org.siloserver.silo.viewmodel.RecommendationMembershipRead
 
 private fun LibraryCollection.link(library: Int?, mediaScope: String?): ShelfLink {
     val page = AppRoute.Shelf.Collection(id, name, library, kind == "user_collections", mediaScope)
@@ -91,19 +100,22 @@ private suspend fun SectionRepository.visibleRows(
                 }
                 if (row.isCollectionRow) {
                     // This page opens server collections in the selected library's scope.
-                    val cards = row.collections.filter { it.isUserCollection || it.libraryIdInt == library }
+                    val cards = row.collections.filter { it.isUserCollection || it.libraryIdInt == library }.distinctBy { it.rowKey }
                     return@withPermit row.copy(collections = cards).takeIf { it.hasCards }
                 }
                 if (row.items.isEmpty()) return@withPermit null
-                val visible = row.items.filter { matchesLibraryMediaScope(it.type, mediaScope) && !isEbookLikeLibraryType(it.type) }
-                if (visible.isNotEmpty()) return@withPermit row.copy(items = visible)
-                if (mediaScope == null || row.customized || row.isCustom) return@withPermit null
+                if (mediaScope == null || row.customized || row.isCustom || row.featured) {
+                    val visible = row.items.filter { matchesLibraryMediaScope(it.type, mediaScope) && !isEbookLikeLibraryType(it.type) }
+                    return@withPermit row.copy(items = visible).takeIf { it.hasCards }
+                }
                 // A section source rejects type overlays. A matching title
                 // may first appear after the inline slice, several pages in.
                 val refill = scopeLibrarySection(row, mediaScope) { cursor ->
+                    currentCoroutineContext().ensureActive()
                     getLibrarySectionCatalogItems(library, row.id, owner, cursor)
                 }
-                row.takeIf { refill.section.hasCards || refill.incomplete }
+                if (refill.incomplete) onError("Some rows may be incomplete.")
+                refill.section.takeIf { it.hasCards || refill.incomplete }
             }
         }
     }.awaitAll().filterNotNull()
@@ -113,7 +125,7 @@ internal fun List<SectionItem>.profileCards(mediaScope: String?): List<BrowseIte
     filter { matchesLibraryMediaScope(it.type, mediaScope) && !isEbookLikeLibraryType(it.type) }
         .map { SiloJson.decodeFromJsonElement<BrowseItem>(SiloJson.encodeToJsonElement(it)) }
 
-private fun ResolvedSection.destination(library: Int, mediaScope: String?): AppRoute {
+internal fun ResolvedSection.destination(library: Int, mediaScope: String?): AppRoute {
     if (isCollectionRow) {
         return AppRoute.Links(title, collections.map {
             it.toLibraryCollection().link(library, mediaScope)
@@ -124,10 +136,29 @@ private fun ResolvedSection.destination(library: Int, mediaScope: String?): AppR
     return AppRoute.Shelf.Section(id, title, library, mediaScope = mediaScope, profileItems = profileItems, sectionType = sectionType)
 }
 
+internal class LibraryRows(
+    val owner: AuthScopeSnapshot,
+    private val source: List<ResolvedSection>,
+    val membership: RecommendationMembershipRead,
+    private val dismissals: ProgressDismissals,
+) {
+    var sections by mutableStateOf(dismissals.applyTo(source))
+        private set
+
+    fun dismissed(item: SectionItem) {
+        dismissals.confirm(item)
+        sections = dismissals.applyTo(source)
+    }
+}
+
 @Composable
 internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     val library = route.library
     val collection = route.collection
+    if (library != null && collection == null && app.librariesFor(app.selectedTab).none { it.id == library.id }) {
+        LaunchedEffect(route) { app.back() }
+        return
+    }
     val audio = isAudiobookLikeLibraryType(library?.type)
     val scope = when (app.selectedTab) {
         ShellTab.Movies -> "movie"
@@ -137,32 +168,89 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     val mediaScope = if (collection != null) collection.mediaScope else scope.takeIf { library?.type == "mixed" }
     var filter by remember { mutableStateOf(collection?.filter ?: app.libraryFilter(route.filterId)) }
     var facets by remember { mutableStateOf(CatalogFiltersResponse()) }
-    var sections by remember { mutableStateOf(emptyList<ResolvedSection>()) }
+    var layout by remember { mutableStateOf<LibraryRows?>(null) }
+    var rowError by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var loadedOptions by remember { mutableStateOf(false) }
     var collections by remember { mutableStateOf(emptyList<AppRoute.Links>()) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var optionsError by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf(0) }
     LaunchedEffect(route, retry) {
-        error = null
+        loadedOptions = false
+        optionsError = null
         val filters = app.catalogRepository.getFilters(library?.id.takeIf { collection == null }, includeTechnical = !audio,
             source = route.source, collectionId = collection?.id)
-        if (filters is ApiResult.Success) facets = filters.data else error = filters.displayError()
+        if (filters is ApiResult.Success) facets = filters.data else optionsError = filters.displayError()
         if (collection != null) {
-            app.trace("collection-options:${collection.source}:ok=${error == null}")
+            app.trace("collection-options:${collection.source}:ok=${optionsError == null}")
             return@LaunchedEffect
         }
         if (library == null) {
-            app.trace("personal-filters:${route.source}:ok=${error == null}")
+            app.trace("personal-filters:${route.source}:ok=${optionsError == null}")
             return@LaunchedEffect
         }
-        val owner = app.sectionRepository.captureLibrarySectionAuthority() ?: return@LaunchedEffect
-        val rows = app.sectionRepository.getLibrarySections(library.id, owner)
-        if (rows is ApiResult.Success) {
-            sections = app.sectionRepository.visibleRows(rows.data.sections, library.id, mediaScope, owner) { error = it }
-        } else error = rows.displayError()
         val groups = app.sectionRepository.getLibraryCollectionsGrouped(library.id)
-        if (groups is ApiResult.Success) collections = groups.data.menus(library.id, mediaScope) else error = groups.displayError()
-        val count = collections.sumOf { it.cards.size }
-        app.trace("library-options:sections=${sections.size}:collections=$count:filters=${filter.facets.activeFacetCount}")
+        if (groups is ApiResult.Success) collections = groups.data.menus(library.id, mediaScope) else optionsError = groups.displayError()
+        loadedOptions = true
+    }
+    val sections = layout?.sections.orEmpty()
+    val error = rowError ?: optionsError
+    if (library != null && collection == null) {
+        val focused = LocalWindowInfo.current.isWindowFocused
+        var refresh by remember { mutableIntStateOf(0) }
+        // The list and Recommended share one read, including missing rows and
+        // mixed-library refills. Keep focus and confirmed removals across navigation.
+        LaunchedEffect(route, retry, refresh, focused) {
+            if (!focused) return@LaunchedEffect
+            app.awaitPlaybackStop()
+            val repo = app.sectionRepository
+            val memberships = app.mediaActions.memberships
+            app.homeRealtime.refreshSignals.onStart { emit(Unit) }.collectLatest {
+                loading = true
+                rowError = null
+                val owner = repo.captureLibrarySectionAuthority()
+                if (layout?.owner != owner) layout = null
+                if (route.dismissals?.generation != owner?.identityGeneration) route.dismissals = null
+                if (owner == null) {
+                    rowError = "Choose a profile to see this library."
+                    loading = false
+                    return@collectLatest
+                }
+                var witnesses = memberships.readWitnesses()
+                val rows = repo.getLibrarySections(library.id, owner) { witnesses = emptySet() }
+                currentCoroutineContext().ensureActive()
+                if (rows is ApiResult.Success) {
+                    var partial: String? = null
+                    val visible = repo.visibleRows(rows.data.sections, library.id, mediaScope, owner) { partial = it }
+                    if (repo.isLibrarySectionAuthorityCurrent(owner)) {
+                        currentCoroutineContext().ensureActive()
+                        val read = RecommendationMembershipRead(owner.identityGeneration, witnesses)
+                        val dismissals = route.dismissals ?: ProgressDismissals(owner.identityGeneration).also { route.dismissals = it }
+                        layout = LibraryRows(owner, visible, read, dismissals)
+                        rowError = partial
+                    } else layout = null
+                } else {
+                    if (rows.isAccessRefusal() || !repo.isLibrarySectionAuthorityCurrent(owner)) {
+                        layout = null
+                        route.dismissals = null
+                    }
+                    rowError = if (rows.isAccessRefusal()) "This library is unavailable to this profile."
+                        else rows.displayError()
+                }
+                loading = false
+            }
+        }
+        LaunchedEffect(loading, loadedOptions) {
+            if (!loading && loadedOptions) {
+                val count = collections.sumOf { it.cards.size }
+                app.trace("library-options:sections=${sections.size}:collections=$count:filters=${filter.facets.activeFacetCount}")
+            }
+        }
+        if (route.recommended) {
+            LibraryRecommendations(app, route, mediaScope, layout, loading, rowError,
+                onDismissed = { layout?.dismissed(it) }, refresh = { refresh++ })
+            return
+        }
     }
     var editing by remember { mutableStateOf(false) }
     val relevance = if (library == null) CatalogSortRelevance.Any else CatalogSortRelevance.forLibrary(library.type, scope)
@@ -261,6 +349,11 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         save(value)
         app.back()
     }
+    fun recommended() {
+        if (library == null || collection != null || shuffle.starting) return
+        save(filter)
+        route.recommended = true
+    }
     fun select(i: Int) {
         if (shuffle.starting) return
         route.focus = i
@@ -303,6 +396,7 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
             TvAction.Left -> step(selected, -1)
             TvAction.Right -> step(selected, 1)
             TvAction.Select -> select(selected)
+            TvAction.PlayPause -> recommended()
             TvAction.Back -> finish()
             else -> Unit
         }
@@ -321,6 +415,10 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
             i == firstSection && sections.isNotEmpty() -> "Sections"
             i == firstCollection && collections.isNotEmpty() -> "Collections"
             else -> null
+        }
+    }, preview = {
+        if (library != null && collection == null) {
+            TvActionButton("{PlayPause} Recommended", focused = false, onClick = ::recommended)
         }
     })
 }

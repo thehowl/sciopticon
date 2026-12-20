@@ -3,6 +3,7 @@ package org.siloserver.silo.viewmodel
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.isEpisodeItemType
 import org.siloserver.silo.model.section.PLAYBACK_SECTION_TYPES
+import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.section.SectionItem
 
 /**
@@ -31,6 +32,28 @@ class HomeDismissal private constructor(val surface: String, val anchor: String,
                 return HomeDismissal("next_up", it, "Remove from Next Up")
             }
             return null
+        }
+    }
+}
+
+/** For one library and viewer. Keep an acknowledged removal through stale reads only. */
+class ProgressDismissals(val generation: Long) {
+    private val confirmed = mutableMapOf<String, SectionItem>()
+
+    fun confirm(item: SectionItem) {
+        confirmed[item.contentId] = item
+    }
+
+    fun applyTo(rows: List<ResolvedSection>): List<ResolvedSection> {
+        if (confirmed.isEmpty()) return rows
+        val observed = rows.filter { it.sectionType in HomeDismissal.sectionTypes }.flatMap { it.items }
+        confirmed.values.removeAll { old ->
+            observed.none { it.contentId == old.contentId && it.progressUpdatedAt == old.progressUpdatedAt && it.seriesId == old.seriesId }
+        }
+        if (confirmed.isEmpty()) return rows
+        val shows = confirmed.values.mapNotNull { it.droppedSeriesId() }.toSet()
+        return rows.removingFromProgressRows {
+            it.contentId in confirmed || it.contentId in shows || it.seriesId in shows
         }
     }
 }

@@ -133,6 +133,7 @@ private fun ControllerGuide(onBack: () -> Unit) {
         "{PlayPause}" to "Play the highlighted title, pause or resume. In Calendar, jump to today.",
         "Hold {PlayPause}" to "While watching solo video, play at 2×. Release to return to your chosen speed.",
         "{Options}" to "Open title or library options, choose tracks for a version or skip a marked segment.",
+        "{Options}  {PlayPause}" to "In a library, open Recommended to browse its rows together.",
         "{Options}  {Left}{Right}" to "In Calendar, switch to week navigation, then move between weeks.",
         "{Menu}" to "Open the profile menu. During playback, open options and pause solo video.",
         "{Left}  {Right}" to "Tap to skip. Hold to preview the timeline, then release to seek.",

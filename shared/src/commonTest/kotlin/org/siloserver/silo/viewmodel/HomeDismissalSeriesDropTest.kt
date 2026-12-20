@@ -24,6 +24,7 @@ import org.siloserver.silo.domain.MediaActionsCoordinator
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.section.SectionItem
+import org.siloserver.silo.model.section.SectionsResponse
 import org.siloserver.silo.network.AuthScopeSnapshot
 import org.siloserver.silo.network.SiloJson
 import org.siloserver.silo.network.TokenManager
@@ -123,6 +124,39 @@ class HomeDismissalSeriesDropTest {
         assertEquals("e", ep.copy(seriesId = null).progressDismissalKey)
         assertEquals("book", ep.copy(type = "audiobook", contentId = "book").progressDismissalKey)
         assertEquals("movie", ep.copy(type = "movie", contentId = "movie").progressDismissalKey)
+    }
+
+    @Test
+    fun libraryDismissalSurvivesStaleRowsUntilProgressChanges() {
+        val sections = SiloJson.decodeFromString<SectionsResponse>(home).sections
+        val progress = sections[1]
+        val episode = progress.items.first()
+        val dismissals = ProgressDismissals(owner.identityGeneration)
+        dismissals.confirm(episode)
+        repeat(2) {
+            val visible = dismissals.applyTo(sections)
+            assertEquals(listOf("ep-a1", "book-1", "movie-1"), visible[0].items.map { it.contentId })
+            assertEquals(listOf("book-2"), visible[1].items.map { it.contentId })
+            assertEquals(listOf("ep-c2"), visible[2].items.map { it.contentId })
+            assertEquals(sections.last(), visible.last())
+        }
+        val updated = sections.toMutableList()
+        updated[1] = progress.copy(items = listOf(episode.copy(progressUpdatedAt = "later")))
+        assertEquals(updated, dismissals.applyTo(updated))
+        assertEquals(sections, dismissals.applyTo(sections))
+    }
+
+    @Test
+    fun aBookDismissalLeavesOtherVolumesAndExpiresOnceTheServerDropsIt() {
+        val book = SectionItem("one", "audiobook", "First", seriesId = "saga", progressUpdatedAt = stamp)
+        val second = book.copy(contentId = "two")
+        val row = ResolvedSection("reading", "in_progress", "Reading", items = listOf(book, second), totalCount = 2)
+        val dismissals = ProgressDismissals(owner.identityGeneration)
+        dismissals.confirm(book)
+        val kept = listOf(row.copy(items = listOf(second), totalCount = 1))
+        assertEquals(kept, dismissals.applyTo(listOf(row)))
+        assertEquals(kept, dismissals.applyTo(kept))
+        assertEquals(listOf(row), dismissals.applyTo(listOf(row)))
     }
 
     private fun scenario(dismiss: String, expectedRequest: String, expectedRows: Map<String, List<String>>) = runTest(dispatcher) {

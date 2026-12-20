@@ -544,7 +544,7 @@ private fun ResolvedSection.singleEpisode(seriesId: String?): SectionItem? {
 
 // Both server ranking and a playback update can move the selected card.
 // Keep the nearest slot as a fallback when a row or title actually disappears.
-private fun List<ResolvedSection>.select(row: Int, column: Int, home: Boolean): SectionFocus {
+internal fun List<ResolvedSection>.select(row: Int, column: Int, home: Boolean): SectionFocus {
     val section = this[row]
     val last = if (home) section.lastCard else section.items.lastIndex
     val col = column.coerceIn(0, last)
@@ -556,13 +556,13 @@ private fun List<ResolvedSection>.select(row: Int, column: Int, home: Boolean): 
 
 // Horizontal navigation can explicitly select Explore all. Moving to a
 // shorter row or losing a title should land on the nearest actual card.
-private fun List<ResolvedSection>.nearestCard(row: Int, column: Int, home: Boolean): SectionFocus {
+internal fun List<ResolvedSection>.nearestCard(row: Int, column: Int, home: Boolean): SectionFocus {
     val section = this[row]
     val last = if (section.isCollectionRow) section.collections.lastIndex else section.items.lastIndex
     return select(row, minOf(column, last), home)
 }
 
-private fun List<ResolvedSection>.restore(saved: SectionFocus?, home: Boolean): SectionFocus? {
+internal fun List<ResolvedSection>.restore(saved: SectionFocus?, home: Boolean): SectionFocus? {
     if (isEmpty()) return null
     if (saved == null) return select(0, 0, home)
     val row = indexOfFirst { it.id == saved.sectionId }
@@ -604,7 +604,7 @@ private fun SiloAppState.explore(section: ResolvedSection, rows: List<ResolvedSe
         detailLibrary = section.libraryIdInt, sectionType = section.sectionType, progressMode = mode))
 }
 
-private fun SiloAppState.openHomeCard(item: SectionItem, libraryId: Int?) {
+internal fun SiloAppState.openHomeCard(item: SectionItem, libraryId: Int?) {
     if (item.type == "episode") openEpisode(item.contentId, libraryId, item.seriesId, item.seasonNumber,
         item.seriesTitle, item.seriesId?.let { detailSeed(item, it) })
     else openDetail(item.contentId, libraryId, item.title, item.type, detailSeed(item, item.contentId))
@@ -751,7 +751,7 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
 }
 
 @Composable
-private fun SectionPreview(
+internal fun SectionPreview(
     app: SiloAppState,
     rows: List<ResolvedSection>,
     focus: SectionFocus,
@@ -885,7 +885,7 @@ private fun SectionPreview(
 }
 
 @Composable
-private fun SectionRows(
+internal fun SectionRows(
     sections: List<ResolvedSection>,
     focus: SectionFocus,
     home: Boolean,
