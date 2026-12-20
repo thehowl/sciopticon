@@ -414,8 +414,11 @@ Added desktop platform actuals/sources:
     `catalog.show_advisory_age`, the viewer can show suggested ages
     alongside content ratings and in **About this title**. This follows
     the active profile and leaves access restrictions unchanged.
-  - Configurable title art and opt-in theme music. On supported servers,
-    catalog descriptions can be translated on demand or automatically.
+  - Configurable title art and opt-in theme music. **Playback and spoilers
+    → Theme music** offers **Off**, **Once** and **Loop**. **Use profile
+    setting** restores both the playback and repeat choices on this device.
+    On supported servers, catalog descriptions can be translated on
+    demand or automatically.
     Movie and series pages show **Trailers and extras** both in a row
     and under **More**. Local extras show available stills and durations,
     and start at zero with their own file ID. YouTube cards use the
@@ -667,9 +670,12 @@ Added desktop platform actuals/sources:
     hide descriptions and prevent fetching hidden stills. The viewer can
     change autoplay in Up Next. Navigation cancels the five-second countdown;
     changing the preference after playback ends leaves it cancelled.
-    When a server advertises `playback.next_up_enabled`, the
-    profile or a device override can close regular episodes at the end.
-    Turning it off leaves manual access, shuffle and room playback intact.
+    In **Playback and spoilers → Next episode**, **Auto-play** starts
+    the next episode after the countdown and **Ask** waits for a choice.
+    Servers with `playback.next_up_enabled` also offer **Off**, which
+    closes regular episodes at the end. You can still open Up Next, use
+    shuffle or turn autoplay back on in the player. **Use profile setting**
+    restores both settings for this device. Watch Party keeps its own queue.
     On Deck draws other titles from the current profile's Home
     rows. Moving up from the shelf returns to the choices, then to the
     video with its previous pause state. Choosing another title ends the

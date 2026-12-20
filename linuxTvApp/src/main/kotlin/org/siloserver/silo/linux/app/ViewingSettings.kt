@@ -27,6 +27,7 @@ import org.siloserver.silo.model.settings.CardPresentation
 import org.siloserver.silo.model.settings.EffectiveSettingValue
 import org.siloserver.silo.model.settings.EpisodeSpoilerPrefs
 import org.siloserver.silo.model.settings.EpisodeSpoilers
+import org.siloserver.silo.model.settings.NextEpisodeMode
 import org.siloserver.silo.model.settings.PlaybackSettingsKeys as Keys
 import org.siloserver.silo.model.settings.PlaybackSpeedRange
 import org.siloserver.silo.model.settings.QualityPresets
@@ -38,6 +39,7 @@ import org.siloserver.silo.model.settings.SettingKeys
 import org.siloserver.silo.model.settings.SubtitleAppearance
 import org.siloserver.silo.model.settings.SubtitleBackgroundStylePreset
 import org.siloserver.silo.model.settings.SubtitleBrightness
+import org.siloserver.silo.model.settings.ThemeMusicMode
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.api.OverlayConfigResponse
 import org.siloserver.silo.repository.SettingsRepository
@@ -62,7 +64,7 @@ internal class ViewingSettings(
         SettingKeys.PLAYBACK_SHOW_FORCED_SUBTITLES, Keys.SubtitleAppearance,
         Keys.PreferredQuality, Keys.MaxBitrateKbps, SettingKeys.CATALOG_METADATA_LANGUAGE,
         SettingKeys.UI_CARD_PRESENTATION, TitleArtController.KEY,
-        Keys.ThemeMusicEnabled, Keys.ThemeMusicLoop, Keys.PlaybackSpeed, Keys.SleepTimerDefaultMinutes, Keys.SubtitleSyncMs,
+        Keys.PlaybackSpeed, Keys.SleepTimerDefaultMinutes, Keys.SubtitleSyncMs,
     ) + EpisodeSpoilers.KEYS
     private var values by mutableStateOf(emptyMap<String, EffectiveSettingValue>())
     private val badgeKeys = listOf(SettingKeys.UI_CARD_OVERLAYS, SettingKeys.UI_CARD_OVERLAYS_ENABLED)
@@ -188,17 +190,19 @@ internal class ViewingSettings(
     val intro get() = IntroSkipMode.fromWire(value(Keys.IntroSkipMode)) ?: IntroSkipMode.Default
     val skipRecap get() = value(Keys.AutoSkipRecap).toBoolean()
     val skipCredits get() = value(Keys.AutoSkipCredits).toBoolean()
-    val themeMusic get() = value(Keys.ThemeMusicEnabled).toBoolean()
-    val loopThemes get() = value(Keys.ThemeMusicLoop).toBoolean()
+    val themeMusic get() = ThemeMusicMode.from(value(Keys.ThemeMusicEnabled).toBoolean(), value(Keys.ThemeMusicLoop).toBoolean())
     val videoSizing get() = VideoSizing.entries.find { it.wire == value(Keys.VideoGravity) } ?: VideoSizing.Fit
     val videoSpeed get() = PlaybackSpeedRange.normalize(value(Keys.PlaybackSpeed)?.toDoubleOrNull() ?: 1.0)
     val timerMinutes get() = value(Keys.SleepTimerDefaultMinutes)?.toIntOrNull()?.coerceIn(0, 240) ?: 30
     val subtitleDelayMs get() = value(Keys.SubtitleSyncMs)?.toLongOrNull()?.coerceIn(-10000, 10000) ?: 0L
-    val showNextUp get() = value(Keys.NextUpEnabled)?.toBooleanStrictOrNull() ?: true
     val nextPrompt get() = value(Keys.NextUpPromptSeconds)?.toIntOrNull()?.coerceIn(0, 120) ?: 30
     // Keep an untouched Sciopticon installation opt-in. Honor an explicit server preference.
-    val autoplay get() = if (values[Keys.AutoPlayNext]?.scope == null) localAutoplay
-        else value(Keys.AutoPlayNext).toBoolean()
+    val nextEpisode get() = NextEpisodeMode.from(
+        nextUpEnabled = value(Keys.NextUpEnabled)?.toBooleanStrictOrNull() ?: true,
+        autoPlayNext = if (values[Keys.AutoPlayNext]?.scope == null) localAutoplay else value(Keys.AutoPlayNext).toBoolean(),
+    )
+    val autoplay get() = nextEpisode.autoPlayNext
+    val showNextUp get() = nextEpisode.nextUpEnabled
     // Keep unrevealed stills off screen until this profile's first read finishes.
     val spoilers get() = if (values.isEmpty() && (busy || error != null)) EpisodeSpoilerPrefs(true, true) else EpisodeSpoilerPrefs(
         hideImages = value(SettingKeys.CATALOG_HIDE_UNWATCHED_EPISODE_IMAGES).toBoolean(),
@@ -270,14 +274,33 @@ internal class ViewingSettings(
         app.trace("audio-tab:$showAudio")
     }
 
-    fun setAutoplay(on: Boolean) {
-        if (supports(Keys.AutoPlayNext)) save(Keys.AutoPlayNext, JsonPrimitive(on))
-        else if (!busy) {
-            localAutoplay = on
-            app.preferences.edit().putBoolean(autoplayKey, on).apply()
-            app.trace("autoplay:$on")
+    fun setAutoplay(on: Boolean) = setNextEpisode(if (on) NextEpisodeMode.AutoPlay else NextEpisodeMode.Ask)
+
+    fun setNextEpisode(mode: NextEpisodeMode) {
+        if (!supports(Keys.AutoPlayNext)) {
+            if (busy) return
+            localAutoplay = mode.autoPlayNext
+            app.preferences.edit().putBoolean(autoplayKey, localAutoplay).apply()
+            app.trace("autoplay:$localAutoplay")
+            return
         }
+        // Set autoplay before opening Up Next so a partial change to Ask
+        // can't start a countdown using the previous autoplay value.
+        resolve(null, null, deviceChanges = buildMap {
+            put(Keys.AutoPlayNext, JsonPrimitive(mode.autoPlayNext))
+            if (supports(Keys.NextUpEnabled)) put(Keys.NextUpEnabled, JsonPrimitive(mode.nextUpEnabled))
+        })
     }
+
+    fun setThemeMusic(mode: ThemeMusicMode) = resolve(null, null, deviceChanges = mapOf(
+        Keys.ThemeMusicLoop to JsonPrimitive(mode.loop),
+        Keys.ThemeMusicEnabled to JsonPrimitive(mode.enabled),
+    ))
+
+    fun modeOverridden(key: String) = Keys.deviceOverrideGroup(key).any(::overridden)
+
+    fun clearMode(key: String) = resolve(null, null,
+        deviceChanges = Keys.deviceOverrideGroup(key).filter(::overridden).associateWith { null })
 
     fun saveLimit(count: Int) {
         autoplayLimit = count
@@ -477,7 +500,8 @@ internal class ViewingSettings(
                 val manifest = if (refresh) app.settingsApi.contractKeys() else null
                 if (!isActive) return@launch
                 val extras = (badgeKeys + mode + Keys.SubtitleBrightness + SettingKeys.CATALOG_SHOW_ADVISORY_AGE +
-                    Keys.AutoSkipRecap + Keys.NextUpEnabled + Keys.VideoGravity + SeekIntervals.KEYS).filter { id ->
+                    Keys.AutoSkipRecap + Keys.NextUpEnabled + Keys.ThemeMusicEnabled + Keys.ThemeMusicLoop +
+                    Keys.VideoGravity + SeekIntervals.KEYS).filter { id ->
                     if (manifest is ApiResult.Success) id in manifest.data else supports(id)
                 }
                 val available = mode in extras
@@ -522,6 +546,11 @@ internal class ViewingSettings(
                             else "Future edits will stay here, but the current style couldn’t be copied in full."
                         }
                         app.trace("subtitle-scope:profile=$profileSubtitles:confirmed=$confirmed")
+                    } else if (deviceChanges.values.any { it != null }) {
+                        val confirmed = deviceChanges.all { (id, expected) -> overridden(id) && values[id]?.value == expected }
+                        app.trace("mode-save:confirmed=$confirmed")
+                        if (!confirmed) error = "Couldn't confirm the new setting. Try again."
+                        else if (Keys.AutoPlayNext in deviceChanges) app.trace("autoplay:$autoplay")
                     } else if (deviceChanges.isNotEmpty()) {
                         val confirmed = deviceChanges.keys.all { supports(it) && !overridden(it) }
                         app.trace("playback-reset:requested=${deviceChanges.size}:confirmed=$confirmed")
@@ -534,7 +563,6 @@ internal class ViewingSettings(
                     app.trace("buffering-mode:${bufferingMode.wireValue}:supported=$available")
                     app.trace("playback-defaults:speed=$videoSpeed:timer=$timerMinutes:subtitle_ms=$subtitleDelayMs:sizing=$videoSizing")
                     titleArt = values[TitleArtController.KEY]?.let(TitleArtController.Companion::preferenceOf) ?: TitleArtPreference()
-                    if (key == Keys.AutoPlayNext) app.trace("autoplay:$autoplay")
                     app.trace("viewing-settings:count=${values.size}:intro=${intro.wireValue}:credits=$skipCredits" +
                         ":next=$nextPrompt:autoplay=$autoplay:images=${spoilers.hideImages}:overviews=${spoilers.hideOverviews}" +
                         ":resolution=$resolution:bitrate=$bitrate:recap=$skipRecap:next_up=$showNextUp")

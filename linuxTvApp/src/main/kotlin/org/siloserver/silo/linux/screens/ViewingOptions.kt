@@ -16,9 +16,11 @@ import org.siloserver.silo.linux.playback.VideoSizing
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
 import org.siloserver.silo.model.playback.formatPlaybackQualityBitrate
+import org.siloserver.silo.model.settings.NextEpisodeMode
 import org.siloserver.silo.model.settings.PlaybackSettingsKeys as Keys
 import org.siloserver.silo.model.settings.QualityChoices
 import org.siloserver.silo.model.settings.SettingKeys
+import org.siloserver.silo.model.settings.ThemeMusicMode
 
 private fun BufferingQualityMode.label() = when (this) {
     BufferingQualityMode.NEVER -> "Never"
@@ -32,6 +34,7 @@ internal fun IntroSkipMode.label() = when (this) {
     IntroSkipMode.ALWAYS -> "Skip automatically"
 }
 
+private fun NextEpisodeMode.label() = if (this == NextEpisodeMode.AutoPlay) "Auto-play" else name
 private fun seconds(value: Int, zero: String) = if (value == 0) zero else "$value seconds"
 private fun limit(value: Int) = if (value == 0) "Never" else "After $value autoplay starts"
 private val intervals = mapOf(
@@ -110,20 +113,31 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
             "Restore playback defaults for this profile here. Subtitles, theme music and other devices stay as they are.")
         return
     }
-    if (key == Keys.NextUpEnabled) {
+    if (key == Keys.AutoPlayNext || key == Keys.ThemeMusicEnabled) {
+        val episodes = key == Keys.AutoPlayNext
+        val canDisable = settings.supports(Keys.NextUpEnabled)
+        val selected = if (episodes) settings.nextEpisode.ordinal else settings.themeMusic.ordinal
         val choices = buildList {
-            for (show in listOf(true, false)) {
-                val label = if (show) "On" else "Off"
-                add(TvOption(label + if (show == settings.showNextUp) "    ·    Selected" else "") {
-                    settings.save(key, JsonPrimitive(show))
+            fun option(label: String, save: () -> Unit) {
+                add(TvOption(label + if (size == selected) "    ·    Selected" else "") {
+                    save()
                     picker = null
                 })
             }
-            if (settings.overridden(key)) add(TvOption("Use profile setting") { settings.save(key, null); picker = null })
+            if (episodes) {
+                for (mode in NextEpisodeMode.entries) {
+                    if (mode != NextEpisodeMode.Off || canDisable) option(mode.label()) { settings.setNextEpisode(mode) }
+                }
+            } else {
+                for (mode in ThemeMusicMode.entries) option(mode.name) { settings.setThemeMusic(mode) }
+            }
+            if (settings.modeOverridden(key)) option("Use profile setting") { settings.clearMode(key) }
         }
-        TvOptionList("Up Next for episodes", choices, { picker = null },
-            "Off closes the player at the end of an episode. You can still open Up Next yourself. Shuffle keeps its queue.",
-            focus = remember { mutableIntStateOf(if (settings.showNextUp) 0 else 1) })
+        val hint = if (episodes) "Auto-play starts the next episode after a countdown. Ask waits for you to choose." +
+            if (canDisable) " Off closes the player when an episode ends. You can still open Up Next yourself." else ""
+        else "Choose whether a title’s theme plays once or repeats while you’re on its page."
+        TvOptionList(if (episodes) "Next episode" else "Theme music", choices, { picker = null }, hint,
+            focus = remember(key) { mutableIntStateOf(selected) })
         return
     }
     if (key == Keys.VideoGravity) {
@@ -255,11 +269,8 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         choice(Keys.IntroSkipMode, "Intros", settings.intro.label())
         toggle(Keys.AutoSkipRecap, "Skip recaps", settings.skipRecap)
         toggle(Keys.AutoSkipCredits, "Skip credits", settings.skipCredits)
-        choice(Keys.NextUpEnabled, "Up Next for episodes", enabled(settings.showNextUp))
-        val autoplay = if (settings.showNextUp) "Play next automatically" else "Autoplay in shuffle"
-        add(TvOption("$autoplay    ·    ${enabled(settings.autoplay)}", settings.overridden(Keys.AutoPlayNext)) {
-            settings.setAutoplay(!settings.autoplay)
-        })
+        add(TvOption("Next episode    ·    ${settings.nextEpisode.label()}",
+            settings.modeOverridden(Keys.AutoPlayNext)) { picker = Keys.AutoPlayNext })
         if (settings.showNextUp) choice(Keys.NextUpPromptSeconds, "Up Next timing", seconds(settings.nextPrompt, "At the end"))
         add(TvOption("Resume rewind    ·    ${seconds(settings.rewind, "Off")}") { picker = Keys.ResumeRewindSeconds })
 
@@ -282,21 +293,16 @@ internal fun ViewingOptions(app: SiloAppState, onBack: () -> Unit) {
         if (savedTaps.isNotEmpty()) add(TvOption("Use saved audiobook skips…") { importing = ChangeStep.Confirm })
 
         headings[size] = "Profile defaults"
-        if (settings.overridden(Keys.AutoPlayNext)) add(TvOption("Use profile autoplay") { settings.save(Keys.AutoPlayNext, null) })
         if (settings.overridden(Keys.AutoSkipRecap)) add(TvOption("Use profile recap setting") {
             settings.save(Keys.AutoSkipRecap, null)
         })
         if (settings.overridden(Keys.AutoSkipCredits)) add(TvOption("Use profile credits setting") { settings.save(Keys.AutoSkipCredits, null) })
 
-        headings[size] = "Theme music"
-        toggle(Keys.ThemeMusicEnabled, "Theme music on detail pages", settings.themeMusic)
-        if (settings.themeMusic) toggle(Keys.ThemeMusicLoop, "Repeat theme music", settings.loopThemes)
-        if (settings.overridden(Keys.ThemeMusicEnabled)) add(TvOption("Use profile theme music setting") {
-            settings.save(Keys.ThemeMusicEnabled, null)
-        })
-        if (settings.overridden(Keys.ThemeMusicLoop)) add(TvOption("Use profile repeat setting") {
-            settings.save(Keys.ThemeMusicLoop, null)
-        })
+        if (settings.supports(Keys.ThemeMusicEnabled) && settings.supports(Keys.ThemeMusicLoop)) {
+            headings[size] = "Title pages"
+            add(TvOption("Theme music    ·    ${settings.themeMusic.name}",
+                settings.modeOverridden(Keys.ThemeMusicEnabled)) { picker = Keys.ThemeMusicEnabled })
+        }
 
         headings[size] = "Advanced video"
         choice(Keys.BufferingQualityMode, "Lower quality if video stutters", settings.bufferingMode.label())

@@ -31,13 +31,17 @@ class OlderSettings(SlowLink):
             return
         if target.path == "/api/v2/settings/values/effective":
             keys = parse_qs(target.query).get("keys", [])
-            if any(key.startswith(("player.video_skip_", "player.audiobook_skip_")) for key in keys):
+            optional = ("player.video_skip_", "player.audiobook_skip_", "ui.theme_music_", "playback.next_up_enabled")
+            if any(key.startswith(optional) for key in keys):
                 self.server.unsupported = True
                 self.send_error(400)
                 return
         super().do_GET()
 
     def change(self):
+        if not self.server.upgraded and "/settings/values/playback.next_up_enabled" in self.path:
+            self.server.unsupported = True
+            return self.send_error(400)
         if "/settings/values/player.audiobook_skip_" in self.path:
             target = urlsplit(self.path)
             self.server.writes.append((target.path.rsplit("/", 1)[-1], parse_qs(target.query).get("scope")))
@@ -51,8 +55,22 @@ class OlderSettings(SlowLink):
 
 def exercise(link):
     headers = setup(f"http://127.0.0.1:{link.server_port}")
-    assert not link.unsupported, "A query included a skip key missing from the manifest"
+    assert not link.unsupported, "A query included an optional key missing from the manifest"
     wait_log("viewing-settings:")
+    drive.tap("START", .4)
+    actions("Down Select")
+    wait_log("navigate:Settings")
+    actions("Down " * 6 + "Select Down Down Select")
+    rig.shot("legacy-next-episode")
+    actions("Up Select")
+    wait_log("autoplay:true")
+    actions("Select Down Select")
+    wait_log("autoplay:false")
+    actions("Select Down Select")
+    wait_log("playback-reset:requested=1:confirmed=true")
+    assert not link.unsupported
+    actions("Back Back")
+    print("PASS the legacy Next episode control saves Auto-play and Ask using only the supported setting")
     drive.tap("RB", .5)
     drive.tap("RB", .5)
     wait_log("library-loaded:Audio:")
@@ -95,8 +113,7 @@ def exercise(link):
     wait_log("navigate:Settings")
     actions("Down " * 6 + "Select")
     wait_log("viewing-options")
-    optional = keys & {"playback.auto_skip_recap", "playback.next_up_enabled"}
-    actions("Down " * (14 + len(optional)) + "Select")
+    actions("Down " * (14 + int("playback.auto_skip_recap" in keys)) + "Select")
     rig.shot("import-confirm")
     actions("Select")
     assert not link.writes, "Saved skips were sent before confirmation"

@@ -98,6 +98,7 @@ python3 rig/test_remote_episode.py  # approved phone and reordered episode track
 python3 rig/test_remote_launch.py   # launch from a phone during standby or solo video (Python 3.13+)
 python3 rig/test_speed_hold.py      # temporary 2× and restoration of the previous rate (Python 3.13+)
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
+python3 rig/test_playback_modes.py  # Next episode and Theme music on a disposable household
 python3 rig/test_foreground.py  # library visibility, viewing preferences and profile changes on Xvfb
 python3 rig/test_reconnect.py   # partial outages and automatic and manual reconnect on Xvfb
 python3 rig/test_session_expiry.py  # saved login renewal and account switching on Xvfb
@@ -409,6 +410,12 @@ The viewing suite covers a profile switch, saved and temporary library
 filters, clearing a device override, saved rewind time, cycling intro
 preferences after an undo, early Up Next and resetting playback without
 clearing profile spoiler settings.
+
+The playback modes suite checks an interrupted two-setting save, restoration
+of profile defaults and a second device. It turns autoplay on during a
+paused episode and checks that Off closes the player at the end. A generated
+`theme.mp3` exercises Once, Loop and Off on movie and series pages.
+
 The foreground suite changes library visibility, spoilers and the household
 list on a disposable server while the window is inactive. It checks which
 library stays selected and the saved profile count during an outage. It

@@ -50,9 +50,7 @@ def exercise(root, base, password, headers, movie, series):
     wait_log(":recap=true", 5)
     actions("Down Select")
     wait_log("intro=always:credits=true", 5)
-    if has_next_up:
-        actions("Down")
-    actions("Down Select")
+    actions("Down Select Up Select")
     wait_log("autoplay:true", 5)
     actions("Down Select Up Up Up Select")
     wait_log(":next=5:autoplay=true", 5)
@@ -72,7 +70,7 @@ def exercise(root, base, password, headers, movie, series):
     actions("Down Select" + " Down" * 9 + " Select")
     wait_log("resolution=1080p:bitrate=6000", 5)
     rig.shot("device-settings")
-    actions("Down " * 9 + "Select Up Up Select")
+    actions("Down " * 8 + "Select Up Up Select")
     wait_log("buffering-mode:never:supported=true")
     if has_sizing:
         actions("Down Select Down Select")
@@ -212,7 +210,7 @@ def exercise(root, base, password, headers, movie, series):
     wait_log("viewing-options", after=mark)
     actions("Select Down Down Down Select")
     wait_log("intro=ask:credits=true", after=mark)
-    actions("Down " * (10 if has_next_up else 9) + "Select Up Up Up Select")
+    actions("Down " * 9 + "Select Up Up Up Select")
     wait_log("resolution=auto:bitrate=6000", after=mark)
     # An inherited ceiling and an explicitly uncapped device are distinct.
     key = "playback.max_bitrate_kbps"
@@ -229,7 +227,7 @@ def exercise(root, base, password, headers, movie, series):
     print("PASS No limit uncaps only this device and Use profile setting restores the inherited bitrate")
     print("PASS resolution and bitrate overrides clear independently")
     mark = len(read_log())
-    actions("Down " * 6 + "Select")
+    actions("Down " * 5 + "Select")
     wait_log(":recap=false", after=mark)
     print("PASS removing the recap override restores the profile default")
     actions("Back Back")
@@ -296,7 +294,7 @@ def exercise(root, base, password, headers, movie, series):
     actions("Down " * 6 + "Select")
     wait_log("viewing-options", after=mark)
     if has_next_up:
-        actions("Down " * 3 + "Select Down Select")
+        actions("Down " * 3 + "Select Down Down Select")
         wait_log(":next_up=false", after=mark)
     # Reset is just above Refresh and Back, regardless of optional settings.
     actions("Down " * 25 + "Up Up Select")

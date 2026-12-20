@@ -456,7 +456,7 @@ internal fun PlaybackOptions(
                 }
             }
             val shuffle = (app.route as? AppRoute.Player)?.shuffle != null
-            if (remote != null && (shuffle || (session.episode != null && app.viewing.showNextUp))) {
+            if (remote != null && (shuffle || session.episode != null)) {
                 preference(PlaybackSettingsKeys.AutoPlayNext, "Play next automatically: " + if (autoplay) "On" else "Off") {
                     onAutoplay(!autoplay)
                 }

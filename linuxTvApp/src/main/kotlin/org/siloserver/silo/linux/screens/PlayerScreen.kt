@@ -1456,7 +1456,7 @@ private fun PlayerAttempt(
                 PlaybackChoices(
                     session = session,
                     ended = ended,
-                    autoplaySettings = viewing.takeIf { automaticNextUp() && !sleepExpired },
+                    autoplaySettings = viewing.takeUnless { sleepExpired },
                     next = next,
                     onNext = ::playNext,
                     onDeck = onDeck,

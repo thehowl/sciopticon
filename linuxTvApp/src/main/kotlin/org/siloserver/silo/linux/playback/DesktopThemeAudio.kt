@@ -39,11 +39,10 @@ internal fun rememberThemeMusic(app: SiloAppState, window: Window?): ThemeMusicC
         ThemeMusicCoordinator(app.scope, player, capability = { app.themeApi.capability().getOrNull()?.isAvailable })
     }
     DisposableEffect(music) { onDispose { music.reset() } }
-    val enabled = app.viewing.themeMusic
-    val loop = app.viewing.loopThemes
+    val mode = app.viewing.themeMusic
     val playing = app.route is AppRoute.Player || app.route is AppRoute.Party
-    LaunchedEffect(music, enabled, loop, playing) {
-        music.setPreferences(enabled, loop)
+    LaunchedEffect(music, mode, playing) {
+        music.setPreferences(mode.enabled, mode.loop)
         if (playing) music.interrupt()
     }
     return music
