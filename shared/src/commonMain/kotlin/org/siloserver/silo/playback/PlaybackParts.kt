@@ -1,6 +1,7 @@
 package org.siloserver.silo.playback
 
 import org.siloserver.silo.model.catalog.FileVersion
+import org.siloserver.silo.model.catalog.PlaybackVariant
 
 private val SEQUENTIAL_PART_KINDS = setOf("multipart_movie", "split_episode")
 
@@ -11,6 +12,26 @@ internal fun FileVersion.isSamePresentationAs(other: FileVersion): Boolean =
     presentationKind == other.presentationKind &&
         presentationGroupKey == other.presentationGroupKey &&
         editionKey == other.editionKey
+
+/** Only encodes of the playing cut and part share its clock. A variant
+ * can supply the grouping even when individual files omit it. */
+fun switchablePlaybackVersions(
+    versions: List<FileVersion>,
+    variants: List<PlaybackVariant>,
+    playingFileId: Int,
+): List<FileVersion> {
+    val playing = versions.firstOrNull { it.fileId == playingFileId } ?: return emptyList()
+    if (variants.isEmpty()) {
+        return versions.filter {
+            it.isSamePresentationAs(playing) && (it.presentationPartIndex ?: 1) == (playing.presentationPartIndex ?: 1)
+        }
+    }
+    val part = variants.flatMap { it.parts }.singleOrNull { part ->
+        part.versions.any { it.fileId == playingFileId }
+    } ?: return emptyList()
+    val ids = part.versions.map { it.fileId }.toSet()
+    return versions.filter { it.fileId in ids }
+}
 
 /**
  * The file that plays after [currentFileId] when it is one part of a

@@ -1,12 +1,38 @@
 package org.siloserver.silo.playback
 
 import org.siloserver.silo.model.catalog.FileVersion
+import org.siloserver.silo.model.catalog.PlaybackVariant
+import org.siloserver.silo.model.catalog.PlaybackVariantPart
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 class PlaybackPartsTest {
+    @Test
+    fun switchingOnALaterPartUsesThatPartInCatalogOrder() {
+        val files = listOf(4, 3, 2, 1).map { FileVersion(it, resolution = "720p") }
+        val variant = PlaybackVariant("split", parts = listOf(
+            PlaybackVariantPart(1, versions = listOf(FileVersion(1))),
+            PlaybackVariantPart(2, versions = listOf(FileVersion(2), FileVersion(3), FileVersion(5))),
+        ))
+        assertEquals(files.slice(1..2), switchablePlaybackVersions(files, listOf(variant), 2))
+        assertEquals(emptyList(), switchablePlaybackVersions(files, listOf(variant), 4))
+        assertEquals(emptyList(), switchablePlaybackVersions(files, listOf(variant), 5))
+    }
+
+    @Test
+    fun switchingWithoutVariantsStaysOnTheSameCutPresentationAndPart() {
+        val playing = FileVersion(1, editionKey = "extended", presentationKind = "multipart_movie",
+            presentationGroupKey = "a", presentationPartIndex = 2)
+        val other = playing.copy(fileId = 2)
+        val files = listOf(playing, playing.copy(fileId = 3, editionKey = "theatrical"),
+            playing.copy(fileId = 4, presentationGroupKey = "b"), playing.copy(fileId = 5, presentationPartIndex = 1),
+            playing.copy(fileId = 6, presentationKind = null), other)
+        assertEquals(listOf(playing, other), switchablePlaybackVersions(files, emptyList(), 1))
+        assertEquals(emptyList(), switchablePlaybackVersions(files, emptyList(), 99))
+    }
+
     private fun part(id: Int, index: Int?, resolution: String = "1080p", group: String = "Film", edition: String? = null, kind: String = "multipart_movie") =
         FileVersion(
             fileId = id,
