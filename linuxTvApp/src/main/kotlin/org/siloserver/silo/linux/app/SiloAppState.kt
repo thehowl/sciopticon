@@ -172,7 +172,7 @@ sealed interface AppRoute {
     data object Starting : AppRoute
     data object Returning : AppRoute
     data object ServerSetup : AppRoute
-    data class Login(val serverUrl: String, val expired: Boolean = false) : AppRoute
+    data class Login(val serverUrl: String, val savedAccountId: String? = null) : AppRoute
     data object SetupAdmin : AppRoute
     data object PasswordChange : AppRoute
     data object Profiles : AppRoute
@@ -646,7 +646,7 @@ class SiloAppState(
             val token = runCatching { tokenManager.getAccessToken() }.getOrNull()
             if (token.isNullOrBlank()) {
                 val destination = signedOutDestination(entry)
-                if (destination is AppRoute.Login && !destination.expired) {
+                if (destination is AppRoute.Login && destination.savedAccountId == null) {
                     val setup = authRepository.getSetupStatus(entry.url)
                     if (setup is ApiResult.Success && setup.data.needsSetup) {
                         route = AppRoute.SetupAdmin
@@ -665,7 +665,7 @@ class SiloAppState(
         if (serverRegistry.accounts.value.any { !it.needsSignIn && it.localAccountId != active?.localAccountId }) {
             return AppRoute.Accounts
         }
-        return AppRoute.Login(server.url, expired = active?.needsSignIn == true)
+        return AppRoute.Login(server.url, active?.takeIf { it.needsSignIn }?.localAccountId)
     }
 
     private suspend fun restoreSession(ask: Boolean) {
@@ -738,14 +738,16 @@ class SiloAppState(
         profiles = emptyList()
     }
 
-    suspend fun changeAccount(server: ServerEntry, account: AccountEntry?): String? {
+    suspend fun changeAccount(server: ServerEntry, account: AccountEntry?, signInAgain: Boolean = false): String? {
         if (cleartextConsent.requiresApproval(server.url)) {
             return "Connect to ${server.url} first to approve its HTTP connection."
         }
-        val login = AppRoute.Login(server.url, expired = account?.needsSignIn == true)
-        // Adding a second account on the same server can be cancelled without
-        // disturbing the current viewer or replacing their session.
-        if (account == null && serverRegistry.activeServerId.value == server.id) {
+        val saved = account?.takeIf { signInAgain || it.needsSignIn }
+        val login = AppRoute.Login(server.url, saved?.localAccountId)
+        // Adding or renewing a valid login on this server can be cancelled
+        // without leaving the current viewer. Expired logins need activation
+        // so the registry can match the new session to the expired entry.
+        if (serverRegistry.activeServerId.value == server.id && (account == null || signInAgain && !account.needsSignIn)) {
             navigate(login)
             return null
         }
@@ -766,7 +768,7 @@ class SiloAppState(
                 return "Couldn't open that account. Choose another account or sign in again."
             }
         }
-        if (account == null || account.needsSignIn || tokenManager.getAccessToken().isNullOrBlank()) {
+        if (account == null || saved != null || tokenManager.getAccessToken().isNullOrBlank()) {
             backStack.add(AppRoute.Accounts)
             replace(login)
         } else {
@@ -1362,12 +1364,13 @@ class SiloAppState(
         navigate(AppRoute.Forget(server, account))
     }
 
-    suspend fun forget(request: AppRoute.Forget) {
+    suspend fun forget(request: AppRoute.Forget, removeServer: Boolean) {
         val server = request.server
         val account = request.account
         val active = serverRegistry.activeServerId.value == server.id
-        if (account == null) {
-            serverRegistry.remove(server.id)
+        if (account == null || removeServer) {
+            if (account == null) serverRegistry.remove(server.id)
+            else check(authRepository.signOutAccount(server.id, account.localAccountId, removeServer = true))
             trace("server-removed:active=$active")
         } else if (!active || serverRegistry.activeAccountId.value != account.localAccountId) {
             check(authRepository.signOutAccount(server.id, account.localAccountId))
@@ -1377,7 +1380,8 @@ class SiloAppState(
             return
         } else {
             // Logout also clears credentials locally when the server is offline.
-            authRepository.logout()
+            if (account.needsSignIn) tokenManager.signOutCurrentServer()
+            else check(authRepository.logout(authRepository.captureSignOutTarget()))
             trace("account-removed:active=true")
         }
         startup.forgetRemovedAccount(serverRegistry.accounts.value)
@@ -1392,7 +1396,7 @@ class SiloAppState(
         // A promoted server must go through the full switch before any new
         // profile reads. Always let the viewer choose the next account.
         val next = serverRegistry.activeEntry.value
-        if (account == null) {
+        if (removeServer) {
             if (next != null && !cleartextConsent.requiresApproval(next.url)) {
                 authRepository.switchToServer(next.id)
                 profileRepository.clearProfile()
@@ -1400,7 +1404,7 @@ class SiloAppState(
         }
         val destination = when {
             next == null -> AppRoute.ServerSetup
-            account == null || serverRegistry.accounts.value.isNotEmpty() -> AppRoute.Accounts
+            removeServer || serverRegistry.accounts.value.isNotEmpty() -> AppRoute.Accounts
             else -> AppRoute.Login(next.url)
         }
         if (destination == AppRoute.Accounts) backStack.add(AppRoute.ServerSetup)

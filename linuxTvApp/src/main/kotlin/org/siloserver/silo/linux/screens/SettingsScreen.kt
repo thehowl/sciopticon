@@ -280,6 +280,8 @@ internal fun AccountsScreen(app: SiloAppState, onExit: () -> Unit, adding: Boole
     // The active server comes first, with Add account just after its saved logins.
     val focus = remember { mutableIntStateOf(if (adding) groups.firstOrNull()?.accounts.orEmpty().size else 0) }
     var managing by remember { mutableStateOf<String?>(null) }
+    val serverFocus = remember(managing) { mutableIntStateOf(0) }
+    var details by remember { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var changing by remember { mutableStateOf(false) }
@@ -302,8 +304,33 @@ internal fun AccountsScreen(app: SiloAppState, onExit: () -> Unit, adding: Boole
         }
     }
 
-    fun open(server: ServerEntry, account: AccountEntry?) {
-        change("Couldn't switch accounts. Try again.") { app.changeAccount(server, account) }
+    fun open(server: ServerEntry, account: AccountEntry?, signInAgain: Boolean = false) {
+        change("Couldn't switch accounts. Try again.") { app.changeAccount(server, account, signInAgain) }
+    }
+
+    val saved = accounts.find { it.localAccountId == details }
+    val savedServer = entries.find { it.id == saved?.serverId }
+    if (saved != null && savedServer != null) {
+        fun close() { details = null; error = null }
+        val profiles = saved.cachedProfiles
+        LaunchedEffect(saved) { app.trace("account-details:profiles=${profiles.size}") }
+        TvOptionList(saved.username?.takeIf { it.isNotBlank() } ?: "Saved account", listOf(
+            TvOption("Sign in again") { open(savedServer, saved, signInAgain = true) },
+            TvOption("Sign out…") { app.navigate(AppRoute.Forget(savedServer, saved)) },
+            TvOption("Back", ::close),
+        ), ::close, if (saved.needsSignIn) "Sign in to use this account." else "{Select} Select     {Back} Back",
+            error, changing, "Opening sign-in…") {
+            val summary = buildList {
+                add(savedServer.displayName)
+                if (profiles.isNotEmpty()) {
+                    val count = if (profiles.size == 1) "1 profile" else "${profiles.size} profiles"
+                    add("$count: ${profiles.joinToString { it.name }}")
+                }
+            }
+            Text(summary.joinToString("\n"), color = TvColors.OnSurface, style = MaterialTheme.typography.bodyLarge,
+                maxLines = 6, overflow = TextOverflow.Ellipsis)
+        }
+        return
     }
 
     val group = groups.firstOrNull { it.server.id == managing }
@@ -314,14 +341,12 @@ internal fun AccountsScreen(app: SiloAppState, onExit: () -> Unit, adding: Boole
             add(TvOption("Rename on this device") { renaming = true })
             for ((account, current) in group.accounts) {
                 val status = if (current) "    ·    Current" else ""
-                add(TvOption("Sign out ${account.username ?: "saved account"}…$status") {
-                    app.navigate(AppRoute.Forget(server, account))
-                })
+                add(TvOption("Manage ${account.username ?: "saved account"}$status") { details = account.localAccountId })
             }
             add(TvOption("Remove server…") { app.navigate(AppRoute.Forget(server, null)) })
             add(TvOption("Back", ::close))
         }
-        TvOptionList(server.displayName, options, ::close, server.url, error, changing)
+        TvOptionList(server.displayName, options, ::close, server.url, error, changing, focus = serverFocus)
         if (renaming) {
             TvTextEntry("Server nickname", "Leave blank to use the server's own name.",
                 initial = server.userOverrideName.orEmpty(), onCancel = { renaming = false }, onSubmit = { name ->
@@ -340,12 +365,14 @@ internal fun AccountsScreen(app: SiloAppState, onExit: () -> Unit, adding: Boole
         app.trace("accounts:servers=${groups.size}:logins=${accounts.size}:profiles=$counts")
     }
     val headings = mutableMapOf<Int, String>()
+    val accountRows = mutableMapOf<Int, String>()
     val actions = buildList {
         for ((server, cards) in groups) {
             val host = server.url.substringAfter("://").trimEnd('/')
             headings[size] = listOf(server.displayName, host).distinct().joinToString("  ·  ")
             for (card in cards) {
                 val account = card.account
+                accountRows[size] = account.localAccountId
                 val name = account.username?.takeIf { it.isNotBlank() } ?: "Saved account"
                 val status = if (account.needsSignIn) "Sign in again" else buildList {
                     if (card.isCurrent) add("Current")
@@ -367,8 +394,10 @@ internal fun AccountsScreen(app: SiloAppState, onExit: () -> Unit, adding: Boole
         add(TvOption("Exit Sciopticon", onExit))
         if (app.canGoBack) add(TvOption("Back") { app.back() })
     }
+    val hint = if (focus.intValue in accountRows) "{Select} Open account     {Options} Account details"
+        else "Choose a saved account or add another login."
     TvOptionList("Accounts and servers", actions, { app.back() },
-        "Choose a saved account or add another login.", error, changing, focus = focus, heading = headings::get)
+        hint, error, changing, focus = focus, onOptions = { details = accountRows[it] }, heading = headings::get)
 }
 
 @Composable
@@ -378,23 +407,35 @@ internal fun ForgetScreen(app: SiloAppState, request: AppRoute.Forget) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val title = if (account == null) "Remove ${server.displayName}?" else "Sign out ${account.username ?: "this account"}?"
-    val hint = if (account == null) "This forgets the server and all its saved logins on this device."
-        else "You'll need to sign in again to use this account on ${server.displayName}."
-    TvOptionList(title, listOf(
-        TvOption("Cancel") { app.back() },
-        TvOption(if (account == null) "Remove server" else "Sign out") {
-            busy = true
-            scope.launch {
-                try {
-                    app.forget(request)
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                    error = "Couldn't update saved logins. Check your accounts and try again."
-                    busy = false
-                }
+    val accounts by app.serverRegistry.accounts.collectAsState()
+    val onlyLogin = account != null && accounts.singleOrNull { it.serverId == server.id }?.localAccountId == account.localAccountId
+    val title = if (account == null) "Remove ${server.displayName}?"
+        else "Sign out ${account.username ?: "this account"} on ${server.displayName}?"
+    val hint = when {
+        account == null -> "This forgets the server and all its saved logins on this device."
+        onlyLogin -> "Sign out keeps the server address on this device. Removing the server forgets the address too."
+        else -> "This removes the saved login from this device. The server and other accounts stay."
+    }
+    fun confirm(removeServer: Boolean) {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                app.forget(request, removeServer)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                error = "Couldn't update saved logins. Check your accounts and try again."
+                busy = false
             }
-        },
-    ), { app.back() }, "$hint\n${server.url}", error, busy, "Updating saved logins…")
+        }
+    }
+    val options = buildList {
+        add(TvOption("Cancel") { app.back() })
+        if (account == null) add(TvOption("Remove server") { confirm(true) })
+        else add(TvOption("Sign out") { confirm(false) })
+        if (onlyLogin) add(TvOption("Sign out and remove server") { confirm(true) })
+    }
+    TvOptionList(title, options, { app.back() }, "$hint\n${server.url}", error, busy, "Updating saved logins…")
 }

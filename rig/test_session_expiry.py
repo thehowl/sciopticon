@@ -157,6 +157,19 @@ def exercise(root, link):
     rig.shot("both-expired")
     print("PASS when the last login expires at startup, both saved accounts stay available")
 
+    mark = len(read_log())
+    drive.tap("Y", .4)
+    wait_log("account-details:profiles=", after=mark)
+    actions("Down Select Down Select")
+    wait_log("account-removed:active=true", after=mark)
+    wait_log("accounts:servers=1:logins=1", after=mark)
+    drive.tap("Y", .4)
+    actions("Down Select Down Down Select")
+    wait_log("server-removed:active=true", after=mark)
+    wait_log("server-setup:ready", after=mark)
+    assert "sign-in-options:" not in read_log()[mark:] and "shell:entered:" not in read_log()[mark:]
+    print("PASS expired logins can be forgotten individually or with the last server without signing in")
+
 
 if __name__ == "__main__":
     if not __debug__ or os.environ.get("RIG_GAMESCOPE"):

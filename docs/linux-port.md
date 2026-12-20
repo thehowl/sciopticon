@@ -125,9 +125,13 @@ Added desktop platform actuals/sources:
     shows the requesting device before offering Approve or Decline.
   - Saved sessions restore Home across restarts. **Accounts and servers**
     groups logins by server and shows each household’s last known profile
-    count while it refreshes.
-    You can give a server a local nickname, sign out one account or confirm
-    removal of all the saved logins for a server.
+    count while it refreshes. **Account details** shows the profile names,
+    **Sign in again** and **Sign out**. Cancelling renewal of a valid login
+    on the current server returns to the same viewer.
+    **Sign out** keeps the server address. For the last login on a server,
+    **Sign out and remove server** forgets the address too. Both require
+    confirmation. **Manage server** also lets you give a server a local
+    nickname or explicitly remove it with all its saved logins.
   - When Silo expires the active login, Sciopticon closes that viewer’s
     pages and shows **Accounts and servers** if another login is available.
     Otherwise **Sign in again** opens with the saved username. A temporary

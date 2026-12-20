@@ -66,6 +66,8 @@ python3 rig/test_party_next.py  # paused countdown and Change title (requires pa
 # These suites each start a new disposable server. Use the same binary,
 # display and muted playback setup as above. Run them one at a time.
 python3 rig/test_accounts.py  # invitations, temporary passwords and profile pictures
+python3 rig/test_account_details.py  # saved households, renewal and cancellation (Tesseract)
+python3 rig/test_sign_out.py  # sign-out and removal across two server addresses (Tesseract)
 python3 rig/test_profile_verification.py  # profile PIN changes while browsing, playing and away
 python3 rig/test_profile_keypad.py  # controller PIN verification, cancellation and retry
 python3 rig/test_profile_picker.py  # household changes and saved profiles on Xvfb (Tesseract, python3-xlib)
@@ -304,6 +306,12 @@ persistence after relaunch. With the socket connected, the suite adds an
 intro during playback and sends pause, message, resume and stop commands
 from a disposable admin account. Both paths check that the app returns to
 the library and Silo acknowledges the final stop.
+
+The account details suite reads the names on two saved households, cancels
+renewal and signs in again with just the password. It checks that sign-out
+defaults to Cancel and preserves a shared server. The sign-out suite checks
+ordinary sign-out across restart, switching back to a remaining server and
+returning to setup after removing the last server.
 
 The profile verification suite changes a PIN while browsing, during playback
 and while the app is closed. It checks that a pending stop survives relaunch

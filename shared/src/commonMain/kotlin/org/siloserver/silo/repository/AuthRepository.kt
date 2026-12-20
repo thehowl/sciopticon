@@ -143,15 +143,16 @@ class AuthRepository(
     }
 
     /**
-     * Signs out of [accountId] on [serverId] while another account stays
-     * active: ends its session on the server with a request pinned to that
-     * account (best effort; an expired account has none to end), then deletes
-     * the account on this device ([TokenManager.signOutAccount]). False when
-     * it is the active account, which signs out through [logout].
+     * Ends the session pinned to this saved account (best effort), then
+     * removes it locally. Ordinary active-account sign-out uses [logout].
+     * [removeServer] also works for the active account, but only when this
+     * is the server's sole login. The registry checks again after the request.
      */
-    suspend fun signOutAccount(serverId: String, accountId: String): Boolean {
+    suspend fun signOutAccount(serverId: String, accountId: String, removeServer: Boolean = false): Boolean {
         val registry = serverRegistry ?: return false
-        if (registry.activeServerId.value == serverId && registry.activeAccountId.value == accountId) return false
+        if (removeServer) {
+            if (registry.accounts.value.singleOrNull { it.serverId == serverId }?.localAccountId != accountId) return false
+        } else if (registry.activeServerId.value == serverId && registry.activeAccountId.value == accountId) return false
         val account = registry.accounts.value.firstOrNull { it.localAccountId == accountId && it.serverId == serverId }
             ?: return false
         val url = registry.entries.value.firstOrNull { it.id == serverId }?.url
@@ -166,7 +167,8 @@ class AuthRepository(
                 // Best effort: an unreachable server must not block local sign-out.
             }
         }
-        return tokenManager.signOutAccount(serverId, accountId)
+        return if (removeServer) registry.removeIfOnlyAccount(serverId, accountId)
+        else tokenManager.signOutAccount(serverId, accountId)
     }
 
     /**

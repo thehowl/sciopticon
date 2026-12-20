@@ -197,6 +197,13 @@ class DesktopServerRegistry(
     }
 
     override suspend fun remove(serverId: String) {
+        removeServer(serverId, onlyAccount = null)
+    }
+
+    override suspend fun removeIfOnlyAccount(serverId: String, accountId: String): Boolean =
+        removeServer(serverId, onlyAccount = accountId)
+
+    private suspend fun removeServer(serverId: String, onlyAccount: String?): Boolean =
         identityTransitions.changing(
             kind = IdentityTransitionKind.SERVER_REMOVE,
             target = {
@@ -207,6 +214,9 @@ class DesktopServerRegistry(
             },
         ) {
             mutex.withLock {
+                if (onlyAccount != null && state.accounts.singleOrNull { it.serverId == serverId }?.localAccountId != onlyAccount) {
+                    return@withLock false
+                }
                 // Wipe every key in this server's "<serverId>." namespace before
                 // dropping the entry, otherwise they'd linger encrypted on disk
                 // indefinitely. Sweeping the prefix rather than a fixed key list
@@ -240,9 +250,9 @@ class DesktopServerRegistry(
                 check(commitEditor(editor)) { "unable to durably remove server" }
                 applyStateLocked(next)
                 afterServerRemovalCommit()
+                true
             }
         }
-    }
 
     override suspend fun signOut(serverId: String) {
         mutex.withLock {

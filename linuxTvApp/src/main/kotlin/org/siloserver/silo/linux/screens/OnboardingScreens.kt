@@ -574,7 +574,11 @@ fun LoginScreen(appState: SiloAppState, route: AppRoute.Login) {
     var signup by remember(serverUrl) { mutableStateOf(false) }
     var useCode by remember(serverUrl) { mutableStateOf(false) }
     var username by remember(route) {
-        mutableStateOf(if (route.expired) appState.serverRegistry.activeAccount.value?.username.orEmpty() else "")
+        val registry = appState.serverRegistry
+        val saved = registry.accounts.value.find {
+            it.localAccountId == route.savedAccountId && it.serverId == registry.activeServerId.value
+        }
+        mutableStateOf(saved?.username.orEmpty())
     }
     var password by remember(route) { mutableStateOf("") }
     var focused by remember(route) { mutableStateOf(if (username.isBlank()) 0 else 1) }
@@ -687,7 +691,7 @@ fun LoginScreen(appState: SiloAppState, route: AppRoute.Login) {
     }
 
     OnboardingScaffold(
-        title = if (route.expired) "Sign in again" else "Sign in",
+        title = if (route.savedAccountId != null) "Sign in again" else "Sign in",
         subtitle = if (appState.preferences.persistent) serverUrl else "$serverUrl\nSaved data unavailable. Sign-in lasts until you exit.",
     ) {
         if (credentials) {

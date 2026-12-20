@@ -104,6 +104,9 @@ interface ServerRegistry {
     /** Remove an entry entirely. If it was active, fall back to the next-MRU server. */
     suspend fun remove(serverId: String)
 
+    /** Sign-out can forget the server only if [accountId] is still its sole login at commit time. */
+    suspend fun removeIfOnlyAccount(serverId: String, accountId: String): Boolean = false
+
     /** Sign out — keep the entry but drop its profileId. Tokens are dropped by [TokenManager.signOutCurrentServer]. */
     suspend fun signOut(serverId: String)
 
