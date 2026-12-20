@@ -119,6 +119,16 @@ class Feed(http.server.BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             reply = json.dumps(front.show).encode()
+        elif front.home and path.endswith("/home/sections"):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            row = dict(id="recent", section_type="recently_added", title="Episodes", items=front.home)
+            reply = json.dumps(dict(sections=[row])).encode()
+        elif front.home and path.startswith("/api/v2/catalog/items/") and path.split("/")[-1] in front.episodes:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            card = front.home[front.episodes.index(path.split("/")[-1])]
+            reply = json.dumps(dict(card, cast=[dict(name="Test Lead")], crew=[], versions=[], subtitles=[])).encode()
         elif path.endswith("/seasons/1/episodes") and front.combined:
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -175,6 +185,7 @@ def exercise(root, password, headers, movie, series):
     episodes = api(front.origin, f"catalog/series/{series}/seasons/1/episodes", headers=headers)
     front.episodes = [ep["content_id"] for ep in episodes["items"]]
     front.combined = None
+    front.home = []
     front.unavailable = []
     front.deliver, front.connected, front.closed = threading.Event(), threading.Event(), threading.Event()
     front.reads, front.weeks = [], []
@@ -334,6 +345,12 @@ def exercise(root, password, headers, movie, series):
     api(front.origin, "settings/values/catalog.show_advisory_age?scope=profile",
         dict(value=True), headers, method="PUT")
     front.show.update(episode_labels="air_date", title="Coastal Journeys: A Long Voyage Around the Islands and Beyond")
+    front.home = [
+        dict(content_id=ep, type="episode", title="The Train", series_id=series, series_title="Series",
+             season_number=1, episode_number=i, overview="Secret destination", air_date=first["air_date"],
+             episode_labels="air_date" if i == 2 else None)
+        for i, ep in enumerate(front.episodes, 1)
+    ]
     first["user_data"] = None
     finale["user_data"] = dict(played=True)
     front.unavailable = [
@@ -345,6 +362,11 @@ def exercise(root, password, headers, movie, series):
     wait_log("home-loaded:")
     wait_log("overviews=true")
     wait_screen(.5)
+    assert "secret" not in preview("home-air-date", "aired feb 29", "test lead", threshold="50%")
+    actions("Right")
+    text = preview("home-date-label", "mar 1", "test lead", threshold="50%")
+    assert "aired" not in text and "secret" not in text, text
+    print("PASS Home keeps the local air date and cast without repeating a date label or revealing the overview")
     drive.tap("RB", .5)
     drive.tap("RB", .5)
     wait_log("library-loaded:Shows:")
