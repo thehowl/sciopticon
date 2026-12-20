@@ -173,6 +173,7 @@ sealed interface AppRoute {
         val preview: ItemDetail? = null,
     ) : AppRoute {
         var returnCast: Int? = null
+        var returnBoxSetCard: String? = null
         var returnBookList: String? = null
         var returnBookMenu = 0
         var returnBookIndex = 0

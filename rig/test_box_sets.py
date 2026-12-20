@@ -50,6 +50,9 @@ class BoxSets(SlowLink):
                 count = sum(item["user_state"]["played"] for item in items)
                 data = dict(info, items=items, played_count=count)
                 if path.endswith("/box-set"):
+                    if link.gate:
+                        link.started.set()
+                        assert link.gate.wait(8)
                     data = dict(box_set=data)
                 else:
                     assert path.endswith("/box-sets/71")
@@ -90,6 +93,7 @@ def exercise(root, link):
     link.reads = 0
     link.reverse = link.refuse = False
     link.status = 200
+    link.gate = None
     link.refused = threading.Event()
     link.art = subprocess.check_output(["convert", "-size", "320x180", "gradient:orange-navy", "png:-"])
     login(root / "app", f"http://127.0.0.1:{link.server_port}", password)
@@ -175,9 +179,51 @@ def exercise(root, link):
     move_and_select("down")
     wait_log(f"open-detail:{film}", after=mark)
     wait_log("detail-actions:", after=mark)
+    wait_log("movie-box-set:count=2", after=mark)
+    actions("Down")
+    wait_screen(.4)
+    text = rendered_text(rig.shot("movie-box-set"), threshold="48%")
+    assert "coastal journeys" in text and "explore all" in text, text
+    mark = len(read_log())
+    actions("Select")
+    assert "open-detail:" not in read_log()[mark:] and "open-player:" not in read_log()[mark:]
+    move_and_select("right")
+    wait_log(f"open-detail:{sequel}", after=mark)
+    wait_log("movie-box-set:count=2", after=mark)
+    print("PASS the movie page marks the current film and opens a neighbor in the same library")
+
     link.reverse = True
+    mark = len(read_log())
     actions("Back")
+    wait_log("movie-box-set:count=2", after=mark)
+    rig.shot("movie-box-return")
+    actions("Select")
+    wait_log(f"open-detail:{sequel}", after=mark)
+    wait_log("detail-actions:", after=mark)
+    mark = len(read_log())
+    actions("Back")
+    wait_log("movie-box-set:count=2", after=mark)
+    actions("Right Right Select")
     wait_log(loaded, after=mark)
+    mark = len(read_log())
+    actions("Back")
+    wait_log("movie-box-set:count=2", after=mark)
+    actions("Select")
+    wait_log(loaded, after=mark)
+    print("PASS the movie page restores both a reordered neighbor and Explore all")
+    link.started, link.gate = threading.Event(), threading.Event()
+    mark = len(read_log())
+    actions("Back")
+    wait_log("detail-actions:", after=mark)
+    assert link.started.wait(4)
+    actions("Right")
+    link.gate.set()
+    wait_log("movie-box-set:count=2", after=mark)
+    drive.tap("Y", .4)
+    wait_log("title-options:movie", after=mark)
+    actions("Back Back")
+    wait_log(loaded, after=mark)
+    print("PASS a late movie row leaves newer navigation on the title actions")
     options()
     actions("Down Down Select Down Select")
     eventually(lambda: not movies(link)[0]["user_state"]["played"])

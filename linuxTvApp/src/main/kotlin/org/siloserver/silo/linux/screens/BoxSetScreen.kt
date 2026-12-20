@@ -89,7 +89,7 @@ internal fun BoxSetScreen(app: SiloAppState, page: Shelf.BoxSet) {
         }
         when {
             state == null || state.isLoading -> LoadingView()
-            error != null -> EmptyView(MediaGlyph.Stack, "Couldn't open box set",
+            error != null -> EmptyView(MediaGlyph.Stack, page.title,
                 "${error.toDisplayString()}    {Select} Retry")
             else -> EmptyView(MediaGlyph.Stack, "Box set unavailable",
                 "This box set is no longer visible to your profile.    {Back} Go back")
@@ -203,11 +203,17 @@ internal fun BoxSetScreen(app: SiloAppState, page: Shelf.BoxSet) {
             LazyRow(state = row, contentPadding = PaddingValues(horizontal = 54.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 itemsIndexed(movies, key = { _, item -> item.contentId }) { i, item ->
-                    PosterCard(item.title, item.artwork(), !onPlay && i == index, mediaType = item.type,
-                        caption = item.caption(), progress = item.progressFraction(), status = CardWatchStatus.of(item.userState),
-                        overlays = remember(item) { OverlayDataExtractor.fromBrowseItem(item) }, onClick = { open(i) })
+                    BoxSetMovie(item, !onPlay && i == index) { open(i) }
                 }
             }
         }
     }
+}
+
+@Composable
+internal fun BoxSetMovie(item: BrowseItem, focused: Boolean, current: Boolean = false, onClick: () -> Unit) {
+    PosterCard(item.title, item.artwork(), focused, mediaType = item.type,
+        badges = if (current) listOf("This film") else emptyList(),
+        caption = item.caption(), progress = item.progressFraction(), status = CardWatchStatus.of(item.userState),
+        overlays = remember(item) { OverlayDataExtractor.fromBrowseItem(item) }, onClick = onClick)
 }

@@ -255,8 +255,9 @@ list.
 
 The box-set suite adds a synthetic collection to two real movies on a
 disposable Silo. It checks Favorites, Watchlist, a refused watched change,
-the next movie's resume position, selection after reordering and the
-unavailable state.
+the next movie's resume position, restarting a completed set, nearby
+movies on the detail page and **Explore all**. It reorders movies to
+check focus on both pages, then simulates temporary and permanent errors.
 
 The request search suite delays and refuses a lookup, then checks that
 retrying leaves library results in place. It distinguishes an empty response
