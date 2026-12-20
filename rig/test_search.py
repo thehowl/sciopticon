@@ -109,7 +109,21 @@ class Catalog(http.server.BaseHTTPRequestHandler):
             assert front.allow_people.wait(15)
             return dict(items=people[::-1] if front.reverse else people)
         if path.endswith("/catalog/people/13"):
-            return people[0]
+            if front.reverse:
+                return people[0]
+            bio = "Claudia grew up near the old cinema.\n\n" + "She directed short films in Paris. " * 88
+            return dict(people[0], bio=bio + "\n\nHer last film was a musical.", birth_date="1984-05-04", birthplace="York",
+                        photo_url=front.url + "/art/person")
+        if path.endswith("/catalog") and query.get("source") == ["person"]:
+            assert query["person_id"] == ["13"]
+            kind = query.get("type", [None])[0]
+            front.works.append(kind)
+            movies = [dict(film, content_id="other", title="Another movie"), film]
+            if front.reorder_movies:
+                movies.reverse()
+            rows = {None: [series, *movies, dict(content_id="book", type="ebook", title="Book")],
+                    "movie": movies, "series": [series]}[kind]
+            return dict(items=rows, window_cursor="start", page=dict(has_more=False), total=len(rows), total_exact=True)
         if path.endswith("/requests/status"):
             return dict(requests_enabled=True, state="available", allowed=True)
         movie = dict(title="Film by night", media_type="movie", tmdb_id=31, request=dict(requestable=True))
@@ -172,6 +186,10 @@ class Catalog(http.server.BaseHTTPRequestHandler):
             assert self.headers.get("Authorization")
             if path.endswith(("/translate-description", "/requests/search", "/catalog/people")):
                 assert self.headers.get("X-Profile-Id") == front.profile
+            if path.endswith("/catalog") and front.refuse_series and front.works[-1:] == ["series"]:
+                front.refuse_series = False
+                self.send_error(422)
+                return
             self.send_response(202 if path.endswith("/translate-description") else 200)
             self.send_header("Content-Type", "application/json")
             reply = json.dumps(data).encode()
@@ -217,6 +235,8 @@ def exercise(root, password, headers, movie, series):
     front.allow_people = threading.Event()
     front.release_poster = threading.Event()
     front.scopes, front.searches = [], []
+    front.works, front.reorder_movies = [], False
+    front.refuse_series = True
     front.translations = front.details = 0
     front.series_reads, front.art = 0, []
     front.widths = {}
@@ -317,7 +337,56 @@ def exercise(root, password, headers, movie, series):
             actions("Down")
         actions("Select")
         wait_log("navigate:Person", after=mark)
-        wait_log("shelf-loaded:Claudia Green:", after=mark)
+        wait_log("shelf-loaded:Claudia Green:count=3", after=mark)
+        wait_screen(.45)
+        if reverse:
+            frame = rig.shot("person")
+            assert rig.pixel(frame, round(110 * scale), round(108 * scale)) == (255, 165, 0)
+            text = rig.rendered_text(frame, threshold="48%")
+            assert "filmography" in text and "3titles" in text.replace(" ", "") and "york" in text, text
+            assert "movies" in text and "music" not in text and "audiobooks" not in text, text
+            actions("Up Select")
+            text = rig.rendered_text(rig.shot("biography"))
+            assert "scroll" in text and "old cinema" in text and "musical" not in text, text
+            actions("Down " * 5)
+            wait_screen(.4)
+            assert "musical" in rig.rendered_text(rig.shot("biography-end"))
+            actions("Back Select")
+            assert "old cinema" in rig.rendered_text(rig.shot("biography-reopened"))
+            print("PASS the filmography excludes books and the full biography scrolls and reopens from the same focus")
+            actions("Back Down Right Select")
+            wait_log("shelf-loaded:Claudia Green:count=2", after=mark)
+            assert front.works == [None, "movie"], front.works
+            actions("Down Right Select")
+            wait_log("detail-loaded:type=movie:title=Film", after=mark)
+            front.reorder_movies = True
+            back = len(read_log())
+            actions("Back")
+            wait_log("shelf-loaded:Claudia Green:count=2", after=back)
+            wait_screen(.4)
+            actions("Select")
+            wait_log("detail-loaded:type=movie:title=Film", after=back)
+            actions("Back")
+            wait_log("shelf-loaded:Claudia Green:count=2", after=read_log().rindex("detail-loaded:"))
+            assert front.works[-2:] == ["movie", "movie"]
+            print("PASS the selected film and filter survive a reordered filmography")
+            drive.tap("Y", .45)
+            actions("Select")
+            assert "old cinema" in rig.rendered_text(rig.shot("person-options-bio"))
+            mark = len(read_log())
+            actions("Back Down Select")
+            wait_log("shelf-loaded:Claudia Green:count=3", after=mark)
+            assert front.works[-1] is None
+            print("PASS the person options menu still opens the biography and switches back to All")
+        else:
+            actions("Up Right Right Select")
+            eventually(lambda: not front.refuse_series, timeout=6)
+            wait_screen(.4)
+            assert "retry" in rig.rendered_text(rig.shot("person-retry"), threshold="48%")
+            actions("Select")
+            wait_log("shelf-loaded:Claudia Green:count=1", after=mark)
+            assert front.works[-2:] == ["series", "series"]
+            print("PASS without a biography, focus stays on the filters and the active filter retries a refused load")
         front.reverse = reverse
         actions("Back")
         wait_log("search-people:2", after=mark)

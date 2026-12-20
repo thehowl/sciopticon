@@ -1,10 +1,13 @@
 package org.siloserver.silo.linux.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -12,7 +15,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
@@ -54,9 +57,11 @@ import org.siloserver.silo.linux.ui.gridColumns
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.RemoteImage
 import org.siloserver.silo.linux.ui.TvActionButton
+import org.siloserver.silo.linux.ui.TvCardShape
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
+import org.siloserver.silo.linux.ui.TvPillButton
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.MediaItemUserState
 import org.siloserver.silo.model.catalog.NotInterested
@@ -65,6 +70,7 @@ import org.siloserver.silo.model.catalog.CatalogQueryGroup
 import org.siloserver.silo.model.catalog.CatalogQueryRule
 import org.siloserver.silo.model.catalog.CatalogResponse
 import org.siloserver.silo.model.catalog.Person
+import org.siloserver.silo.model.catalog.PersonWorksFilter
 import org.siloserver.silo.model.catalog.boxSetCard
 import org.siloserver.silo.model.catalog.boxSetNextMovie
 import org.siloserver.silo.model.catalog.boxSetResumePosition
@@ -112,6 +118,8 @@ internal fun SiloAppState.openCard(item: BrowseItem, libraryId: Int?, play: Bool
 @Composable
 internal fun posterColumns() = LocalCards.current.posterSize.gridColumns
 
+private enum class PersonFocus { Biography, Filters, Titles }
+
 @Composable
 internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     val columns = posterColumns()
@@ -147,6 +155,12 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     var person by remember { mutableStateOf<Person?>(null) }
     var options by remember { mutableStateOf(false) }
     val mediaType = (page as? Shelf.Person)?.mediaType
+    // Enter on the filters, but return from a title directly to its poster.
+    var personFocus by remember(page) {
+        mutableStateOf(if (page is Shelf.Person && page.returnContentId == null) PersonFocus.Filters else PersonFocus.Titles)
+    }
+    var filterKey by remember(page) { mutableStateOf(mediaType) }
+    var readingBio by remember(page) { mutableStateOf(false) }
     var personTotal by remember(mediaType) { mutableStateOf<Int?>(0) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -215,7 +229,9 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
         loading = false
         if (result is ApiResult.Success) {
             error = null
-            val added = result.data.items.filterNot { isEbookLikeLibraryType(it.type) }
+            val added = result.data.items.filterNot {
+                isEbookLikeLibraryType(it.type) || page is Shelf.Person && !app.viewing.showAudio && isAudiobookItemType(it.type)
+            }
             items = (items + added).distinctBy { it.contentId }
             cursor = result.data.continuation
             if (page is Shelf.Person && personTotal != null) {
@@ -229,6 +245,9 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
             if (cursor == null) page.focus = page.focus.coerceAtMost(items.lastIndex.coerceAtLeast(0))
             app.trace("shelf-loaded:${page.title}:count=${items.size}")
         } else error = result.displayError("Couldn't open this page.")
+        if (page is Shelf.Person && items.isEmpty() && personFocus == PersonFocus.Titles) {
+            personFocus = PersonFocus.Filters
+        }
     }
     fun actionCard() = if (page is Shelf.Section) items.getOrNull(focusedIndex())?.takeIf {
         NotInterested.canMark(it.type) || progress && HomeDismissal.of(it) != null
@@ -260,17 +279,37 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
         }
         return
     }
+    val bio = person?.bio?.trim()?.takeIf(String::isNotEmpty)
+    val filters = if (page is Shelf.Person) personFilters(app, page) else emptyList()
+    fun filterIndex() = filters.indexOfFirst { it.serverMediaType == filterKey }.coerceAtLeast(0)
+    fun changeFilter(type: String?) {
+        if (page !is Shelf.Person) return
+        options = false
+        filterKey = type
+        personFocus = PersonFocus.Filters
+        if (page.mediaType == type && error == null) return
+        items = emptyList()
+        page.focus = 0
+        page.returnContentId = null
+        cursor = null
+        loading = true
+        error = null
+        page.mediaType = type
+        attempt++
+    }
+    if (readingBio && bio != null) {
+        InformationPage(person?.name ?: page.title, bio, emptyList()) { readingBio = false }
+        return
+    }
     if (options && page is Shelf.Person) {
-        PersonOptions(app, page, person, { options = false }) { type ->
-            options = false
-            if (mediaType != type) {
-                items = emptyList()
-                page.focus = 0
-                cursor = null
-                loading = true
-                page.mediaType = type
+        val choices = buildList {
+            if (bio != null) add(TvOption("Biography") { readingBio = true })
+            for (filter in filters) {
+                val current = if (mediaType == filter.serverMediaType) "    ·    Selected" else ""
+                add(TvOption(filter.title + current) { changeFilter(filter.serverMediaType) })
             }
         }
+        TvOptionList(page.title, choices, { options = false }, "Choose which titles to show for this person.")
         return
     }
     val next = if (page is Shelf.BoxSet) boxSetNextMovie(items) else null
@@ -282,6 +321,7 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
     fun select(i: Int, play: Boolean = false) {
         val item = items.getOrNull(i) ?: return
         if (page is Shelf.BoxSet) page.playFocused = false
+        if (page is Shelf.Person) personFocus = PersonFocus.Titles
         page.focus = i
         page.returnContentId = item.contentId
         app.openCard(item, library, play)
@@ -295,6 +335,23 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                 val owner = app.libraries.firstOrNull { it.id == page.libraryId }
                 app.navigate(AppRoute.LibraryOptions(page.title, owner, page))
             }
+            action == TvAction.Options && page is Shelf.Person && (error == null || items.isEmpty()) -> options = true
+            personFocus == PersonFocus.Biography && action != TvAction.Options -> when (action) {
+                TvAction.Down -> personFocus = PersonFocus.Filters
+                TvAction.Select -> readingBio = true
+                else -> Unit
+            }
+            personFocus == PersonFocus.Filters && action != TvAction.Options -> when (action) {
+                TvAction.Up -> if (bio != null) personFocus = PersonFocus.Biography
+                TvAction.Down -> if (items.isNotEmpty()) personFocus = PersonFocus.Titles
+                TvAction.Left, TvAction.Right -> {
+                    val next = filterIndex() + if (action == TvAction.Left) -1 else 1
+                    if (next in filters.indices) filterKey = filters[next].serverMediaType
+                }
+                TvAction.Select -> changeFilter(filters[filterIndex()].serverMediaType)
+                TvAction.PlayPause -> select(index, play = true)
+                else -> Unit
+            }
             error != null && (action == TvAction.Options || (action == TvAction.Select && items.isEmpty())) -> {
                 if (section != null) {
                     if (sectionState?.loadMoreError != null) section.loadMore() else section.retry()
@@ -304,9 +361,8 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                     attempt++
                 }
             }
-            action == TvAction.Options && page is Shelf.Person && !loading -> options = true
             action == TvAction.Options -> menu = actionCard()
-            onPlay && page is Shelf.BoxSet -> when (action) {
+            onPlay -> when (action) {
                 TvAction.Select, TvAction.PlayPause -> playNext()
                 TvAction.Down -> page.playFocused = false
                 else -> Unit
@@ -315,7 +371,14 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                 TvAction.Select, TvAction.PlayPause -> select(index, action == TvAction.PlayPause)
                 TvAction.Left -> if (index % columns > 0) page.focus = index - 1
                 TvAction.Right -> if (index % columns < columns - 1 && index < items.lastIndex) page.focus = index + 1
-                TvAction.Up -> if (index >= columns) page.focus = index - columns else if (page is Shelf.BoxSet) page.playFocused = true
+                TvAction.Up -> when {
+                    index >= columns -> page.focus = index - columns
+                    page is Shelf.BoxSet -> page.playFocused = true
+                    page is Shelf.Person -> {
+                        filterKey = mediaType
+                        personFocus = PersonFocus.Filters
+                    }
+                }
                 TvAction.Down -> if (index / columns < items.lastIndex / columns) page.focus = (index + columns).coerceAtMost(items.lastIndex)
                 else -> Unit
             }
@@ -325,7 +388,10 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
         if (page is Shelf.Person) {
             val total = personTotal?.takeIf { cursor != null && it > items.size } ?: 0
             val count = personWorksCountLabel(total, items.size, cursor != null)?.toDisplayString()
-            PersonHeader(page, person, count)
+            PersonHeader(page, person, bio, count, filters, filterIndex(), personFocus, ::changeFilter) {
+                personFocus = PersonFocus.Biography
+                readingBio = true
+            }
         } else Text(page.title, color = TvColors.OnSurface, modifier = Modifier.padding(horizontal = 54.dp),
             style = MaterialTheme.typography.displaySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         boxSet?.let { set ->
@@ -364,58 +430,64 @@ internal fun ShelfScreen(app: SiloAppState, page: Shelf) {
                 }
                 PromptText(hint, color = TvColors.SecondaryText)
             }
-            else -> CatalogGrid(items, focusedIndex(), !onPlay) { select(it) }
+            else -> CatalogGrid(items, focusedIndex(), !onPlay && personFocus == PersonFocus.Titles) { select(it) }
         }
     }
 }
 
+private fun personFilters(app: SiloAppState, page: Shelf.Person) = personWorksFiltersForTv().filter { filter ->
+    val type = filter.serverMediaType
+    when {
+        type == null || type == page.mediaType -> true
+        page.works?.contains(type) == false -> false
+        type == "audiobook" -> app.viewing.showAudio && app.libraries.any { isAudiobookLikeLibraryType(it.type) }
+        type == "music" -> app.libraries.any { it.type in setOf("music", "audio") }
+        else -> true
+    }
+}
+
 @Composable
-private fun PersonHeader(page: Shelf.Person, person: Person?, count: String?) {
-    Row(Modifier.padding(horizontal = 54.dp), horizontalArrangement = Arrangement.spacedBy(26.dp),
+private fun PersonHeader(
+    page: Shelf.Person, person: Person?, bio: String?, count: String?, filters: List<PersonWorksFilter>,
+    index: Int, focus: PersonFocus, select: (String?) -> Unit, read: () -> Unit,
+) {
+    Row(Modifier.padding(horizontal = 54.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        RemoteImage(person?.photoUrl, Modifier.size(124.dp).clip(CircleShape), fallbackLabel = personInitials(page.title))
+        RemoteImage(person?.photoUrl, Modifier.size(112.dp, 168.dp).clip(TvCardShape),
+            fallbackLabel = personInitials(page.title), thumbhash = person?.photoThumbhash)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(person?.name ?: page.title, color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall,
+            Text(person?.name ?: page.title, Modifier.padding(start = 10.dp), color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             val badges = remember(person) { person?.let { personMetadataBadges(it, java.time.LocalDate.now().toString()) }
                 .orEmpty().joinToString("    ·    ") { it.toDisplayString() } }
-            if (badges.isNotBlank()) Text(badges, color = TvColors.SecondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            person?.bio?.takeIf { it.isNotBlank() }?.let {
-                Text(it.trim(), color = TvColors.SecondaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (badges.isNotBlank()) Text(badges, Modifier.padding(start = 10.dp), color = TvColors.SecondaryText,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (bio != null) {
+                val active = focus == PersonFocus.Biography
+                Text(bio.replace('\n', ' '), color = if (active) TvColors.FocusedContent else TvColors.SecondaryText,
+                    maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clip(TvCardShape).background(if (active) TvColors.FocusedContainer else Color.Transparent)
+                        .clickable(onClick = read).padding(horizontal = 10.dp, vertical = 6.dp))
             }
-            val filter = personWorksFiltersForTv().first { it.serverMediaType == page.mediaType }
-            val label = if (person?.bio.isNullOrBlank()) "Filter titles" else "Biography and filters"
-            PromptText(listOfNotNull("{Options} $label", filter.title, count).joinToString("    ·    "), color = TvColors.OnSurface)
         }
     }
-}
-
-@Composable
-private fun PersonOptions(
-    app: SiloAppState,
-    page: Shelf.Person,
-    person: Person?,
-    onBack: () -> Unit,
-    select: (String?) -> Unit,
-) {
-    var biography by remember { mutableStateOf(false) }
-    val bio = person?.bio?.takeIf { it.isNotBlank() }
-    if (biography) {
-        InformationPage(page.title, bio, emptyList()) { biography = false }
-        return
-    }
-    val choices = buildList {
-        if (bio != null) add(TvOption("Biography") { biography = true })
-        for (filter in personWorksFiltersForTv()) {
-            val type = filter.serverMediaType
-            if (type != null && page.works?.contains(type) == false) continue
-            if (type == "audiobook" && (!app.viewing.showAudio || app.libraries.none { isAudiobookLikeLibraryType(it.type) })) continue
-            if (type == "music" && app.libraries.none { it.type in setOf("music", "audio") }) continue
-            val current = if (page.mediaType == type) "    ·    Selected" else ""
-            add(TvOption(filter.title + current) { select(type) })
+    Row(Modifier.padding(horizontal = 54.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("Filmography", style = MaterialTheme.typography.headlineMedium, color = TvColors.OnSurface)
+        if (count != null) Text(count, color = TvColors.SecondaryText)
+        filters.forEachIndexed { i, filter ->
+            TvPillButton(filter.title, focus == PersonFocus.Filters && i == index, { select(filter.serverMediaType) },
+                selected = page.mediaType == filter.serverMediaType)
         }
+        val hint = when {
+            focus == PersonFocus.Biography -> "{Select} Read more"
+            focus == PersonFocus.Filters && bio != null -> "{Up} Biography"
+            bio != null -> "{Options} Biography and filters"
+            else -> "{Options} Filter titles"
+        }
+        Spacer(Modifier.weight(1f))
+        PromptText(hint, color = TvColors.SecondaryText)
     }
-    TvOptionList(page.title, choices, onBack, "Choose which titles to show for this person.")
 }
 
 @Composable

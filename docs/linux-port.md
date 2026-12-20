@@ -231,9 +231,12 @@ Added desktop platform actuals/sources:
     that are already available. Selection follows the person's ID or the
     request's media type and TMDB ID on return. Optional box sets have
     a bounded wait before the first page of titles appears.
-  - Home includes collection rows and Explore all pages. Credits link
-    to people, biographies and filmographies. Progress rows on Home,
-    in Explore all and in library sections use the shared Home dismissal
+  - Search and credits open a person's filmography on its media filters.
+    Move up to read the full biography when available, or down to browse
+    titles. Returning from a title keeps the filter and finds the poster
+    by content ID. A failed filter can be selected again to retry.
+  - Home includes collection rows and Explore all pages. Progress rows on
+    Home, in Explore all and in library sections use the shared Home dismissal
     contract. Use the exact progress timestamp when available, otherwise
     the series ID for Next Up. A confirmed episode dismissal hides the
     show across pages. Books and movies leave individually.

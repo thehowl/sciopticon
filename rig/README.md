@@ -74,7 +74,7 @@ python3 rig/test_video_parts.py # split movies and episodes, whole-title progres
 python3 rig/test_seek_preview.py # thumbnail placement, title clock and buffered progress (Tesseract with English data)
 python3 rig/test_embedded_subtitles.py # mpv and a server with embedded_subtitles_v1
 python3 rig/test_burned_subtitles.py   # VobSub burn-in and returning to Off (Tesseract with English data)
-python3 rig/test_search.py    # featured translation, scoped people and request results
+python3 rig/test_search.py    # translation, people, filmographies and requests (Tesseract with English data)
 python3 rig/test_titles.py    # versions, automatic subtitles, collections and shuffle (Tesseract with English data)
 python3 rig/test_track_preferences.py  # movie and series defaults, retry and one-play overrides (Tesseract with English data)
 python3 rig/test_detail_actions.py  # description focus, track previews and trailers (Tesseract with English data)
@@ -235,8 +235,10 @@ The test server inherits the driver's CPU affinity and has a one-core CPU quota.
 The database and generated media are discarded when the test ends.
 
 The search suite uses a disposable Silo with synthetic translation and
-Requests responses. It delays people results while checking titles, reverses
-both result rows on return from detail, checks the active media filter and
+Requests responses. It delays people results while checking titles, opens
+a portrait and scrollable biography, retries a failed filter and reorders
+a filmography while a title is open. It reverses both result rows on
+return from detail, checks the active media filter and
 verifies that one-character searches never reach Requests. It holds a
 title to change Favorites from Search and checks that title actions and
 library filters remain available in Movies and Shows. It also moves
