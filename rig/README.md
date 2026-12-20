@@ -75,6 +75,7 @@ python3 rig/test_seek_preview.py # thumbnail placement, title clock and buffered
 python3 rig/test_embedded_subtitles.py # mpv and a server with embedded_subtitles_v1
 python3 rig/test_search.py    # featured translation, scoped people and request results
 python3 rig/test_titles.py    # versions, automatic subtitles, collections and shuffle (Tesseract with English data)
+python3 rig/test_track_preferences.py  # movie and series defaults, retry and one-play overrides (Tesseract with English data)
 python3 rig/test_detail_actions.py  # description focus, track previews and trailers (Tesseract with English data)
 python3 rig/test_remux.py     # start a growing HLS playlist with alternate audio
 python3 rig/test_remote_episode.py  # approved phone and reordered episode tracks (Python 3.13+)
@@ -267,6 +268,11 @@ choices, pause and requested time on the timeline. The suite also checks
 watched state, collection edits and shuffle. With VLC it starts a second
 JVM using the app's classes (JDK 21+ on PATH or `SCIOPTICON_JDK`). It forces garbage
 collection during 12 early exits and fails if a native callback is lost.
+
+The track preferences suite checks a refused save and retry, then compares
+previews with the server's choices for both movie versions and another
+episode of the series. It saves a new default while paused, checks the next
+play, and clears both series choices to restore the library defaults.
 
 The detail actions suite moves focus and immediately selects Favorites
 to check that Watchlist stays untouched. It also navigates while versions

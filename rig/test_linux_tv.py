@@ -128,10 +128,10 @@ def shot(name: str, *, folder: Path = SHOTS) -> Path:
     return path
 
 
-def rendered_text(frame: Path) -> str:
+def rendered_text(frame: Path, *, threshold="62%") -> str:
     # Separate light lettering from video bars showing through the Gamescope HUD.
     ink = subprocess.check_output(["convert", str(frame), "-alpha", "off", "-colorspace", "Gray",
-                                   "-threshold", "62%", "-negate", "png:-"])
+                                   "-threshold", threshold, "-negate", "png:-"])
     return subprocess.check_output(["tesseract", "stdin", "stdout", "--psm", "6"], input=ink).decode().lower()
 
 

@@ -374,6 +374,11 @@ Added desktop platform actuals/sources:
     checks the file's track list again before starting. Subtitle selection
     uses the server's combined index, with external tracks first. Explicit
     Off omits the track from the start request and bypasses auto-selection.
+    **Movie track preferences** and **Series track preferences** save
+    defaults for the current profile, either here or during solo playback.
+    Choosing **Automatic** in preferences clears that saved choice. The
+    picker refreshes the automatic previews for all versions after a save.
+    One-play overrides and the current playback session stay in effect.
   - Shuffle is gated by the server's advertised scopes. The player keeps
     the same shuffle across picks and playback changes and releases it on
     exit. The server chooses the next title and handles Pick another.

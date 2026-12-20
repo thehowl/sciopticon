@@ -218,7 +218,9 @@ internal fun PlaybackOptions(
     }
     var savingTracks by remember { mutableStateOf(false) }
     if (savingTracks) {
-        TrackPreferences(app, media) { savingTracks = false }
+        TrackPreferences(app, session.owner, session.seriesId, session.contentId, session.sourceVersion, media.inventory) {
+            savingTracks = false
+        }
         return
     }
     if (tools) {
