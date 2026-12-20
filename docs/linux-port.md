@@ -909,6 +909,15 @@ Text goes directly to the focused test window. The main suite connects to
 a local Silo on `127.0.0.1:8091`. Tests that change server settings, media
 or accounts start a disposable Silo instead.
 
+### Packaged checks for 0.3.9
+
+The Linux package passed 2,725 shared tests and seven installer checks.
+The controller rig used disposable Silo servers and muted playback.
+It checked library selection across restarts and profile changes, including
+a short response at startup. Hiding Audiobooks kept Music available in
+navigation and the row editor. The test server returned empty music
+catalogs, so these checks cover navigation and sorting only.
+
 ### Packaged checks for 0.3.8
 
 The playback build passed 2,703 shared tests, seven installer checks and
