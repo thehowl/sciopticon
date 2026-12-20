@@ -103,7 +103,7 @@ fun SettingsScreen(appState: SiloAppState, useMpv: Boolean) {
                 "Let phones find Sciopticon during solo video or in Play from phone. You approve each connection before a phone can see, start or control a video.",
                 select = it::toggle)
         },
-        SettingsRow("Display and startup", "Adjust poster size, badges and title art. Choose which profile opens at startup.",
+        SettingsRow("Display and startup", "Adjust poster size, badges and title art. Choose when to ask who’s watching.",
             "Appearance") { general = true },
         SettingsRow("Home and library rows", "Show, hide and reorder rows on Home and in each library for this profile.") { home = true },
         SettingsRow("Controller guide", "See shortcuts for browsing and playing with your current controller.", "Help and information") { guide = true },
@@ -189,6 +189,16 @@ private fun GeneralOptions(app: SiloAppState, onBack: () -> Unit) {
     var choosingProfile by remember { mutableStateOf(false) }
     var launchError by remember { mutableStateOf<String?>(null) }
     if (choosingProfile) {
+        val selected = remember { mutableIntStateOf(startup.mode.ordinal) }
+        val option = ProfileLaunch.entries[selected.intValue]
+        val hint = when (option) {
+            ProfileLaunch.Automatic -> "Open the last profile used on this device. A protected profile can reopen without its PIN."
+            ProfileLaunch.EveryTime -> "Ask who’s watching when you open Sciopticon or return to it. Playing media keeps the current profile open."
+            else -> {
+                val duration = if (option.hours == 1) "1 hour" else "${option.hours} hours"
+                "The last profile can reopen without its PIN for $duration. Time away starts when you close Sciopticon or leave it hidden with nothing playing."
+            }
+        }
         val choices = ProfileLaunch.entries.map { option ->
             TvOption(option.label + if (option == startup.mode) "    ·    Selected" else "") {
                 if (startup.choose(option)) {
@@ -197,9 +207,8 @@ private fun GeneralOptions(app: SiloAppState, onBack: () -> Unit) {
                 } else launchError = "Couldn't save the startup preference."
             }
         }
-        TvOptionList("Profile at startup", choices, { choosingProfile = false },
-            "Applies to everyone on this device. Reopening the last profile can skip its PIN. Timers start when you exit Sciopticon.",
-            error = launchError, focus = remember { mutableIntStateOf(startup.mode.ordinal) })
+        TvOptionList("Profile selection", choices, { choosingProfile = false },
+            "$hint\nApplies to everyone on this device.", error = launchError, focus = selected)
         return
     }
     if (picking) {
@@ -232,7 +241,7 @@ private fun GeneralOptions(app: SiloAppState, onBack: () -> Unit) {
                 add(TvOption("Use profile poster size on TVs") { settings.saveCards(null, deviceOnly = false) })
             }
         }
-        add(TvOption("Profile at startup    ·    ${startup.mode.label}") {
+        add(TvOption("Profile selection    ·    ${startup.mode.label}") {
             launchError = null
             choosingProfile = true
         })

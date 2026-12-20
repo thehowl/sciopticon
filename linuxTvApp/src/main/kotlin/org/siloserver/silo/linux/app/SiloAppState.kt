@@ -170,6 +170,7 @@ sealed interface AppRoute {
         class Similar(title: String, val items: List<BrowseItem>) : Grid("More like $title", null)
     }
     data object Starting : AppRoute
+    data object Returning : AppRoute
     data object ServerSetup : AppRoute
     data class Login(val serverUrl: String, val expired: Boolean = false) : AppRoute
     data object SetupAdmin : AppRoute
@@ -813,7 +814,7 @@ class SiloAppState(
                     trace("profile-verification:deferred")
                     return@collectLatest
                 }
-                AppRoute.Starting, AppRoute.ServerSetup, AppRoute.SetupAdmin, is AppRoute.Login,
+                AppRoute.Starting, AppRoute.Returning, AppRoute.ServerSetup, AppRoute.SetupAdmin, is AppRoute.Login,
                 AppRoute.PasswordChange, AppRoute.PairDevice, AppRoute.Accounts, AppRoute.AddAccount,
                 AppRoute.AddServer, is AppRoute.Forget, AppRoute.ManageProfiles, is AppRoute.AddProfile -> return@collectLatest
                 else -> Unit
@@ -994,8 +995,31 @@ class SiloAppState(
         else -> false
     }
 
+    internal fun windowRestored() {
+        if (!startup.returned() || startup.offerPending || parties.session.room.value != null) return
+        val viewer = activeProfile ?: return
+        // A sole unlocked viewer who is already signed in has no choice to
+        // make. Keep their place; normal foreground refresh still runs.
+        if (serverRegistry.accounts.value.size == 1 && profiles.singleOrNull()?.let {
+                it.id == viewer.id && !it.hasPin
+            } == true) return
+        backStack.clear()
+        replace(AppRoute.Returning)
+    }
+
+    internal suspend fun askOnReturn() {
+        // The player posts its final progress on disposal. Keep its profile
+        // until that stop has had a chance to reach Silo.
+        awaitPlaybackStop()
+        if (route != AppRoute.Returning) return
+        clearBrowseState()
+        activeProfile = null
+        profiles = emptyList()
+        restoreSession(ask = true)
+    }
+
     internal fun returnedToForeground() {
-        if (activeProfile == null || route is AppRoute.Player) return
+        if (activeProfile == null || route is AppRoute.Player || route == AppRoute.Returning) return
         scope.launch { requestsFeature.refreshAfterReturnToForeground() }
         if (!browsing) return
         loadProfiles(ProfileLoad.Background)

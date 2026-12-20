@@ -8,7 +8,7 @@ import org.siloserver.silo.network.DesktopPreferences
 
 internal enum class ProfileLaunch(val label: String, val hours: Int? = null) {
     Automatic("Open last profile"),
-    EveryTime("Ask every launch"),
+    EveryTime("Ask every time"),
     AfterOneHour("Ask after 1 hour", 1),
     AfterTwelveHours("Ask after 12 hours", 12),
 }
@@ -57,15 +57,42 @@ internal class ProfileStartup(private val preferences: DesktopPreferences) {
         if (accounts.none { it.localAccountId == saved }) preferences.edit().remove(lastAccount).remove(lastProfile).apply()
     }
 
-    fun shouldAsk(): Boolean {
+    private var hidden = false
+    private var playing = false
+    private var awaySince: Long? = null
+
+    private fun due(since: Long, now: Long): Boolean {
         val hours = mode.hours ?: return mode == ProfileLaunch.EveryTime
-        val elapsed = System.currentTimeMillis() - preferences.getLong(lastExit)
-        // If the process is killed before a clean exit, ask on next launch.
-        preferences.edit().remove(lastExit).apply()
-        return elapsed !in 0L until hours * 3_600_000L
+        return now - since !in 0L until hours * 3_600_000L
     }
 
-    fun recordExit() {
-        if (mode.hours != null) preferences.edit().putLong(lastExit, System.currentTimeMillis()).apply()
+    fun shouldAsk(now: Long = System.currentTimeMillis()): Boolean {
+        if (mode.hours == null) return mode == ProfileLaunch.EveryTime
+        val since = preferences.getLong(lastExit)
+        // If the process is killed before a clean exit, ask on next launch.
+        preferences.edit().remove(lastExit).apply()
+        return since == 0L || due(since, now)
+    }
+
+    fun hidden(now: Long = System.currentTimeMillis()) {
+        hidden = true
+        if (!playing && awaySince == null) awaySince = now
+    }
+
+    // A sleep timer can pause a book while the window is still hidden.
+    fun playback(active: Boolean, now: Long = System.currentTimeMillis()) {
+        playing = active
+        if (hidden) awaySince = if (active) null else awaySince ?: now
+    }
+
+    fun returned(now: Long = System.currentTimeMillis()): Boolean {
+        hidden = false
+        val since = awaySince ?: return false
+        awaySince = null
+        return due(since, now)
+    }
+
+    fun recordExit(now: Long = System.currentTimeMillis()) {
+        if (mode.hours != null) preferences.edit().putLong(lastExit, awaySince ?: now).apply()
     }
 }

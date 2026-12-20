@@ -162,8 +162,8 @@ internal class GamepadReader(
 
     private val presses = ConcurrentHashMap<TvAction, Press>()
 
-    fun setForeground(active: Boolean, previous: Window?) {
-        gamescope?.recoverFocus(if (active) null else previous)
+    fun setForeground(active: Boolean, previous: Window?, onHidden: () -> Unit) {
+        gamescope?.recoverFocus(if (active) null else previous, onHidden)
         enabled = active
         if (!active) presses.clear()
     }

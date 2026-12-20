@@ -803,6 +803,10 @@ private fun PlayerAttempt(
     LaunchedEffect(pill::class) {
         if (pill.isVisible) appState.trace("buffering-offer:${pill::class.simpleName}")
     }
+    // Loading, replacing a stream or briefly pausing to seek still counts
+    // as watching. A genuine pause while hidden starts the profile timer.
+    val usingProfile = isPlaying || resumeAfterMenu || gesture?.resume == true || (loading && !startPaused) || changing
+    LaunchedEffect(usingProfile) { appState.startup.playback(usingProfile) }
     DisposableEffect(Unit) {
         buffering.replan = { change ->
             val session = activeSession
@@ -816,6 +820,7 @@ private fun PlayerAttempt(
             }
         }
         onDispose {
+            appState.startup.playback(false)
             binding?.dispose()
             stopSession()
             proxy?.close()

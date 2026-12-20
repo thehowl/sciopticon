@@ -69,6 +69,7 @@ python3 rig/test_accounts.py  # invitations, temporary passwords and profile pic
 python3 rig/test_profile_verification.py  # profile PIN changes while browsing, playing and away
 python3 rig/test_profile_launch.py  # remember prompt, one viewer, PIN and multiple accounts
 python3 rig/test_last_viewer.py  # quit partway through an account switch and relaunch
+python3 rig/test_profile_return.py  # minimize on Xvfb; requires python3-xlib and JDK 21+
 python3 rig/test_alerts.py    # inbox, calendar, multi-episode previews and access changes (Tesseract with English data)
 python3 rig/test_series_links.py  # season and episode links, Specials, library scope, fallback and playback
 python3 rig/test_playback_control.py  # live session commands, markers and pause expiry
@@ -130,6 +131,9 @@ SCIOPTICON_RIG_BINARY="$tmp/opt/sciopticon/bin/sciopticon" rig/test-gamescope.sh
 
 # Optional: Steam focus protocol in Gamescope. Requires python3-xlib.
 SCIOPTICON_RIG_BINARY="$tmp/opt/sciopticon/bin/sciopticon" rig/test-gamescope.sh --overlay
+
+# Profile selection when switching games, with a disposable Silo server.
+SCIOPTICON_RIG_BINARY="$bundle/sciopticon-linux-x64/bin/sciopticon" rig/test-gamescope.sh --profile-return
 
 # Original HDR10 and HLG on an SDR output. Use the extracted tarball with
 # bundled mpv, ffmpeg with libx265 and the test_server_features.py image.
@@ -311,6 +315,11 @@ The last viewer suite closes the app at two households’ profile pickers
 and checks which viewer’s spoiler setting loads on return. It adds a PIN,
 clears the active profile, deletes the remembered viewer and closes the
 app during sign-in on a second server address.
+
+The profile return suite distinguishes losing focus from hiding the window.
+It checks navigation history, running and paused playback, a quick relaunch,
+an unanswered prompt and both timer deadlines. The Gamescope variant switches between
+the app, a mock Steam overlay and a second game on the headless display.
 
 The session expiry suite simulates a temporary failure and an expired
 login. It checks the saved username, navigation history, account count

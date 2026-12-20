@@ -36,6 +36,7 @@ internal class GamescopeFocus private constructor(
     private val root = x.XDefaultRootWindow(display)
     private val input = x.XInternAtom(display, "GAMESCOPE_FOCUSED_APP", 1)
     private val image = x.XInternAtom(display, "GAMESCOPE_FOCUSED_APP_GFX", 1)
+    private val steamGame = x.XInternAtom(display, "STEAM_GAME", 1)
 
     private val focusedWindow = x.XInternAtom(display, "GAMESCOPE_FOCUSED_WINDOW", 1)
     private var recovery: Timer? = null
@@ -43,12 +44,24 @@ internal class GamescopeFocus private constructor(
     // Gamescope can focus the X11 frame instead of AWT's focus proxy when
     // switching the base layer or overlay. Restore the text component only
     // when both the compositor and X11 already have our frame focused.
-    fun recoverFocus(window: Window?) {
+    fun recoverFocus(window: Window?, onHidden: () -> Unit) {
         recovery?.stop()
         if (window == null || !window.isShowing) return
         val id = Native.getWindowID(window)
+        val game = read(steamGame, NativeLong(id))?.takeIf { it > 0 }
+        var hidden = false
         recovery = Timer(200) {
-            if (!window.isShowing || read(focusedWindow) != id) return@Timer
+            if (!window.isShowing) return@Timer
+            // Steam's keyboard and overlay can own input while our game
+            // remains the base image. Only another known game counts as away.
+            if (!hidden && game != null) {
+                val base = read(image)
+                if (base != null && base > 0 && base != game) {
+                    hidden = true
+                    onHidden()
+                }
+            }
+            if (read(focusedWindow) != id) return@Timer
             val focused = NativeLongByReference()
             x.XGetInputFocus(display, focused, IntByReference())
             if (focused.value.toLong() == id) window.mostRecentFocusOwner?.requestFocus()
@@ -61,13 +74,13 @@ internal class GamescopeFocus private constructor(
         return focused != base
     }
 
-    private fun read(atom: NativeLong): Long? {
+    private fun read(atom: NativeLong, window: NativeLong = root): Long? {
         if (atom.toLong() == 0L) return null
         val format = IntByReference()
         val count = NativeLongByReference()
         val data = PointerByReference()
         val result = x.XGetWindowProperty(
-            display, root, atom, NativeLong(0), NativeLong(1), 0, NativeLong(6), // XA_CARDINAL
+            display, window, atom, NativeLong(0), NativeLong(1), 0, NativeLong(6), // XA_CARDINAL
             NativeLongByReference(), format, count, NativeLongByReference(), data,
         )
         val bytes = data.value ?: return null

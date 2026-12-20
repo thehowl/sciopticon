@@ -141,7 +141,7 @@ fun main() {
             val focusListener = PropertyChangeListener {
                 appState.trace("input-foreground:${it.newValue != null}")
                 if (it.newValue == null) inputRegistry.releaseKeys()
-                reader.setForeground(it.newValue != null, it.oldValue as? java.awt.Window)
+                reader.setForeground(it.newValue != null, it.oldValue as? java.awt.Window) { appState.startup.hidden() }
             }
             manager.addPropertyChangeListener("focusedWindow", focusListener)
             reader.start()
@@ -169,7 +169,11 @@ fun main() {
                 // to the app scope, which exitApplication would cancel.
                 LaunchedEffect(Unit) {
                     appState.awaitPlaybackStop()
-                    appState.startup.recordExit()
+                    // Closing an unanswered prompt must not renew the time
+                    // during which the last viewer can open without asking.
+                    if (appState.activeProfile != null && appState.route != AppRoute.Returning) {
+                        appState.startup.recordExit()
+                    }
                     exitApplication()
                 }
                 return@Window
@@ -182,7 +186,16 @@ fun main() {
                     }
 
                     override fun windowActivated(event: WindowEvent) {
+                        appState.windowRestored()
                         appState.returnedToForeground()
+                    }
+
+                    override fun windowIconified(event: WindowEvent) {
+                        appState.startup.hidden()
+                    }
+
+                    override fun windowDeiconified(event: WindowEvent) {
+                        appState.windowRestored()
                     }
                 }
                 window.addWindowListener(listener)
@@ -246,6 +259,10 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
         } else null
         when (route) {
             AppRoute.Starting -> LoadingView("Starting Sciopticon…")
+            AppRoute.Returning -> {
+                LoadingView("Checking profiles…")
+                LaunchedEffect(Unit) { appState.askOnReturn() }
+            }
             AppRoute.ServerSetup, AppRoute.AddServer -> ServerSetupScreen(appState, onExit, adding = route == AppRoute.AddServer)
             is AppRoute.Login -> LoginScreen(appState, route)
             AppRoute.SetupAdmin -> CreateAccountScreen(appState)

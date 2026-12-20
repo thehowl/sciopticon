@@ -132,15 +132,21 @@ Added desktop platform actuals/sources:
     failure to renew the login leaves the viewer signed in. If this happens
     during startup, choose **Retry** to reopen the saved profile.
   - The first viewer on a new installation chooses **Remember** or **Ask
-    every launch**. Remember opens the last profile, even a PIN-protected
+    every time**. Remember opens the last profile, even a PIN-protected
     one. Existing installations keep their startup choice. With Ask, several
     saved accounts open **Accounts and servers** first. After sign-in or a
     switch to another account, a single profile without a PIN opens directly.
-    **Settings → Switch profile** always opens the picker. Change the launch
-    preference under **Settings → Display and startup**.
+    **Settings → Switch profile** always opens the picker. Change when to
+    ask under **Settings → Display and startup → Profile selection**.
     If you quit at another account’s profile picker or a new server’s
     sign-in screen, **Open last profile** returns to the viewer who last
     reached Home. A new PIN or a removed profile requires a fresh choice.
+  - **Ask every time** and the one- and twelve-hour options also apply
+    when you minimize Sciopticon or Gamescope switches to another game.
+    The Steam keyboard, the overlay and ordinary focus changes keep your
+    place. Playback keeps the profile active; pausing while hidden starts
+    the timer. An active Watch Party stays open. Closing a timed prompt
+    without choosing a viewer leaves the prompt due at the next launch.
   - If Silo requires profile verification again, Sciopticon keeps the login
     and reloads **Who's watching?**. The previous viewer's pages leave the
     navigation history. During playback the prompt waits until you leave

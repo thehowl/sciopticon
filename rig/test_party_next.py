@@ -17,12 +17,16 @@ def exercise(root, base):
     if not api(base, "watch-together/capabilities", headers=headers).get("party_upgrades"):
         print("SKIP this Silo image does not advertise party_upgrades")
         return
+    api(base, "profiles", dict(name="Guest"), headers)
     connect(base, root / "app")
     fill("owner", password)
     actions("Select")
     wait_log("authenticated")
     wait_screen(.65)
     actions("Select")
+    wait_log("profile-offer")
+    actions("Back")
+    wait_log("profile-launch:EveryTime")
     wait_log("home-loaded:")
     wait_screen(.65)
     drive.tap("START", .4)
@@ -49,6 +53,10 @@ def exercise(root, base):
     wait_log("party-room:Lobby:staged=true:connected=true")
     wait_log("party-preview:episode")
     wait_screen(.7)
+    if not os.environ.get("RIG_GAMESCOPE"):
+        mark = rig.minimize_app()
+        assert "profile-prompt:" not in read_log()[mark:]
+        print("PASS the active Watch Party lobby stays open when Ask every time is on")
     actions("Select")
     wait_log(":episode=S01E01:", 20)
     wait_log("video-state:PLAYING", 20)

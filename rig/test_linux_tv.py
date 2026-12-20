@@ -187,6 +187,31 @@ def background_app():
         wait_log("input-foreground:true", after=mark)
 
 
+def minimize_app():
+    """Act as the window manager for just this launcher's window on Xvfb."""
+    from Xlib import X, Xutil, display
+
+    with closing(display.Display(DISPLAY)) as d:
+        target = focused_component(d)
+        frame = target.query_tree().parent
+        mark = len(read_log())
+        frame.set_wm_state(state=Xutil.IconicState, icon=X.NONE)
+        frame.unmap()
+        d.sync()
+        try:
+            wait_log("input-foreground:false", 4, after=mark)
+            wait_screen(.5)
+        finally:
+            frame.map()
+            frame.set_wm_state(state=Xutil.NormalState, icon=X.NONE)
+            d.sync()
+            d.set_input_focus(target, X.RevertToParent, X.CurrentTime)
+            d.sync()
+        wait_log("input-foreground:true", 4, after=mark)
+        wait_screen(.5)
+    return mark
+
+
 def enter_text(text: str) -> None:
     """Send text and Enter only to this launcher's focused X11 component."""
     from Xlib import X, XK, display

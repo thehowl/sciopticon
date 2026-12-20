@@ -37,6 +37,16 @@ def exercise(root, base):
     wait_log("profile-prompt:EveryTime")
     wait_log("home-loaded:")
     assert "profile-offer" not in read_log()
+    if not os.environ.get("RIG_GAMESCOPE"):
+        drive.tap("RB", .5)
+        wait_log("library-loaded:Movies:")
+        actions("Select")
+        wait_log("detail-actions:")
+        mark = rig.minimize_app()
+        actions("Back")
+        wait_log("back:Shell", after=mark)
+        assert "profile-prompt:" not in read_log()[mark:]
+        print("PASS the only unlocked viewer keeps the open detail after minimizing")
     drive.tap("START", .4)
     actions("Down Select Select")
     wait_log("navigate:Profiles")
@@ -59,6 +69,14 @@ def exercise(root, base):
     wait_log("home-loaded:")
     assert "profile-offer" not in read_log()
     print("PASS a new PIN on the only profile requires verification on launch")
+    if not os.environ.get("RIG_GAMESCOPE"):
+        mark = rig.minimize_app()
+        wait_log("profile-prompt:EveryTime", after=mark)
+        actions("Select")
+        assert "shell:entered:" not in read_log()[mark:]
+        rig.enter_text(pin)
+        wait_log("home-loaded:", after=mark)
+        print("PASS a lone protected viewer needs the PIN again after minimizing")
 
     verified = api(base, f"profiles/{headers['X-Profile-Id']}/verify-pin", dict(pin=pin),
                    {"Authorization": headers["Authorization"]})
@@ -97,6 +115,12 @@ def exercise(root, base):
     wait_log("profile-selected:Sam")
     wait_log("shell:entered:Home")
     print("PASS Ask starts with the account choice and opens its only unlocked viewer directly")
+    if not os.environ.get("RIG_GAMESCOPE"):
+        mark = rig.minimize_app()
+        wait_log("accounts:servers=1:logins=2", after=mark)
+        actions("Back")
+        assert "back:Shell" not in read_log()[mark:] and "shell:entered:" not in read_log()[mark:]
+        print("PASS with multiple accounts, a return also asks for the account before the viewer")
 
 
 if __name__ == "__main__":

@@ -837,7 +837,7 @@ private fun RememberProfile(app: SiloAppState, profile: Profile) {
                 color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
             if (error) Text("Couldn't save the startup preference. Try again.", color = TvColors.Error)
         }
-        ButtonRow(listOf("Ask every launch", "Remember"), if (rememberSelected) 1 else 0, primaryIndex = 1) { answer(it == 1) }
+        ButtonRow(listOf(ProfileLaunch.EveryTime.label, "Remember"), if (rememberSelected) 1 else 0, primaryIndex = 1) { answer(it == 1) }
     }
 }
 
