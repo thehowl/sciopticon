@@ -309,6 +309,7 @@ checks that the saved viewer opens automatically.
 The session expiry suite simulates a temporary failure and an expired
 login. It checks the saved username, navigation history, account count
 after signing in again and access to a second household after relaunch.
+It also interrupts renewal during startup and retries the profile load.
 
 The alerts suite checks week jumps, filter shortcuts, retry and navigation
 past empty days. It moves a release to another day and delays a reorder to

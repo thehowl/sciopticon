@@ -129,7 +129,8 @@ Added desktop platform actuals/sources:
   - When Silo expires the active login, Sciopticon closes that viewer’s
     pages and shows **Accounts and servers** if another login is available.
     Otherwise **Sign in again** opens with the saved username. A temporary
-    failure to renew the login leaves the viewer signed in.
+    failure to renew the login leaves the viewer signed in. If this happens
+    during startup, choose **Retry** to reopen the saved profile.
   - The first viewer on a new installation chooses **Remember** or **Ask
     every launch**. Remember opens the last profile, even a PIN-protected
     one. Existing installations keep their startup choice. With Ask, several

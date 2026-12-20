@@ -660,7 +660,6 @@ class SiloAppState(
     }
 
     private suspend fun restoreSession() {
-        val entry = serverRegistry.activeEntry.value ?: run { route = AppRoute.ServerSetup; return }
         val ask = startup.shouldAsk()
         if (ask) {
             profileRepository.clearProfile()
@@ -670,49 +669,8 @@ class SiloAppState(
                 return
             }
         }
-        val storedProfileId = if (ask) null else {
-            runCatching { tokenManager.getProfileId() }.getOrNull() ?: serverRegistry.activeAccount.value?.profileId
-        }
-        if (storedProfileId == null) {
-            route = AppRoute.Profiles
-            loadProfiles(openSingle = true)
-            return
-        }
-        profilesLoading = true
-        profilesError = null
-        val result = profileRepository.householdProfiles()
-        if (route != AppRoute.Starting) return
-        when (result) {
-            is ApiResult.Success -> {
-                onProfilesLoaded(result.data, entry.accountId)
-                val selected = result.data.profiles.firstOrNull { it.id == storedProfileId }
-                if (selected != null) {
-                    activeProfile = selected
-                    enterShell()
-                } else {
-                    route = AppRoute.Profiles
-                }
-            }
-            is ApiResult.Error -> {
-                profilesLoading = false
-                if (result.isPasswordChangeRequired()) {
-                    route = AppRoute.PasswordChange
-                    return
-                }
-                profilesError = result.displayError("Couldn't load profiles.")
-                // An expired saved login should go back to the sign-in screen.
-                if (result.code == 401 || result.error.contains("token", ignoreCase = true)) {
-                    route = AppRoute.Login(entry.url, expired = true)
-                } else {
-                    route = AppRoute.Profiles
-                }
-            }
-            is ApiResult.NetworkError -> {
-                profilesLoading = false
-                profilesError = result.displayError("Couldn't reach " + entry.displayName + ".")
-                route = AppRoute.Profiles
-            }
-        }
+        route = AppRoute.Profiles
+        loadProfiles(if (ask) ProfileLoad.SignIn else ProfileLoad.Restore)
     }
 
     fun navigate(route: AppRoute) {
@@ -803,7 +761,7 @@ class SiloAppState(
         }
         route = AppRoute.Profiles
         trace("authenticated")
-        loadProfiles(openSingle = openSingle)
+        loadProfiles(if (openSingle) ProfileLoad.SignIn else ProfileLoad.Picker)
     }
 
     fun requireProfileSelection() {
@@ -844,6 +802,10 @@ class SiloAppState(
     }
 
     private var profilesJob: Job? = null
+    internal enum class ProfileLoad { Picker, SignIn, Restore, Background }
+    private var lastProfileLoad = ProfileLoad.Picker
+
+    internal fun retryProfiles() = loadProfiles(lastProfileLoad)
 
     fun onProfilesLoaded(household: ProfilesResponse, accountId: String?) {
         profiles = household.profiles
@@ -852,10 +814,12 @@ class SiloAppState(
         scope.launch { accountProfiles.recordActive(accountId, household.profiles) }
     }
 
-    fun loadProfiles(background: Boolean = false, openSingle: Boolean = false) {
+    internal fun loadProfiles(purpose: ProfileLoad = ProfileLoad.Picker) {
+        val background = purpose == ProfileLoad.Background
         if (background && profilesLoading) return
         profilesJob?.cancel()
         if (!background) {
+            lastProfileLoad = purpose
             profilesLoading = true
             profilesError = null
         }
@@ -868,23 +832,36 @@ class SiloAppState(
             if (background && result !is ApiResult.Success) return@launch
             when (result) {
                 is ApiResult.Success -> {
-                    // A fresh household read decides whether there is anything
-                    // to choose. Never auto-select from the saved profile count.
-                    val only = result.data.profiles.singleOrNull()
-                    if (openSingle && only != null && !only.hasPin && expected != null && route == AppRoute.Profiles) {
-                        val selected = profileRepository.selectProfile(only.id, expectedScope = expected)
+                    val saved = expected?.profileId.takeIf { purpose == ProfileLoad.Restore }
+                    val viewers = result.data.profiles
+                    val open = when {
+                        route != AppRoute.Profiles || expected == null -> null
+                        saved != null -> viewers.find { it.id == saved && (!it.hasPin || !expected.profileToken.isNullOrBlank()) }
+                        purpose == ProfileLoad.Restore || purpose == ProfileLoad.SignIn ->
+                            viewers.singleOrNull()?.takeUnless { it.hasPin }
+                        else -> null
+                    }
+                    if (open != null && open.id != expected?.profileId) {
+                        val selected = profileRepository.selectProfile(open.id, expectedScope = expected)
                         ensureActive()
                         if (selected == ProfileCommitResult.ScopeChanged) return@launch
-                        onProfilesLoaded(result.data, expected.accountId)
-                        if (route == AppRoute.Profiles) profileSelected(only)
-                        return@launch
                     }
                     onProfilesLoaded(result.data, expected?.accountId)
+                    if (open != null && route == AppRoute.Profiles) profileSelected(open)
                     if (background) profiles.find { it.id == activeProfile?.id }?.let { activeProfile = it }
                 }
                 is ApiResult.Error -> {
+                    if (result.code == 401) {
+                        // Profile reads are pinned: a 401 can also mean renewal
+                        // was temporarily unavailable. Let an active account
+                        // read confirm expiry through sessionExpired.
+                        authRepository.getCurrentUser()
+                        ensureActive()
+                        if (!profileRepository.identityScopeUnchanged(expected)) return@launch
+                    }
                     profilesLoading = false
                     if (result.isPasswordChangeRequired()) onAuthenticated(passwordChangeRequired = true)
+                    else if (result.code == 401) profilesError = "Couldn't check your login. Try again."
                     else profilesError = result.displayError("Couldn't load profiles.")
                 }
                 is ApiResult.NetworkError -> {
@@ -976,7 +953,7 @@ class SiloAppState(
         if (activeProfile == null || route is AppRoute.Player) return
         scope.launch { requestsFeature.refreshAfterReturnToForeground() }
         if (!browsing) return
-        loadProfiles(background = true)
+        loadProfiles(ProfileLoad.Background)
         loadLibraries(onReturn = true)
         viewing.refreshOnReturn()
     }
@@ -1004,7 +981,7 @@ class SiloAppState(
                 trace("server-reachable:$reachable")
                 if (reconnected) {
                     homeViewModel?.refreshFromRealtime()
-                    if (profilesJob?.isActive != true) loadProfiles(background = true)
+                    if (profilesJob?.isActive != true) loadProfiles(ProfileLoad.Background)
                     viewing.refreshOnReturn()
                     scope.launch { requestsFeature.refresh() }
                 }

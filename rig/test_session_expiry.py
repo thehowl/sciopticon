@@ -18,7 +18,7 @@ from test_titles import media, setup
 
 class ExpiryLink(SlowLink):
     def do_GET(self):
-        if self.server.status and self.path.endswith("/requests/status"):
+        if self.server.status and self.path.endswith(self.server.refuse):
             return self.send_error(401)
         super().do_GET()
 
@@ -115,6 +115,32 @@ def exercise(root, link):
     wait_log("home-loaded:")
     print("PASS relaunch offers both accounts and the other household opens without signing in again")
 
+    def restart_during_renewal(status):
+        rig.stop_app()
+        link.checked.clear()
+        link.refuse = ("/profiles", "/account/me")
+        link.status = status
+        rig.start_app(None)
+        assert link.checked.wait(6)
+        wait_screen(.7)
+        link.status = None
+        assert "shell:entered:" not in read_log()
+
+    restart_during_renewal(503)
+    assert "sign-in-options:" not in read_log()
+    rig.shot("retry-household")
+    actions("Select")
+    wait_log("home-loaded:")
+    print("PASS an outage during startup offers Retry and restores the viewer without a new login")
+
+    restart_during_renewal(401)
+    wait_log("replace:Login")
+    wait_log("sign-in-options:password=true")
+    actions("Back")
+    wait_log("accounts:servers=1:logins=2")
+    rig.shot("both-expired")
+    print("PASS when the last login expires at startup, both saved accounts stay available")
+
 
 if __name__ == "__main__":
     if not __debug__ or os.environ.get("RIG_GAMESCOPE"):
@@ -127,6 +153,7 @@ if __name__ == "__main__":
         with server(root / "media") as base, http.server.ThreadingHTTPServer(("127.0.0.1", 0), ExpiryLink) as link:
             link.origin, link.media, link.changes = base, None, []
             link.status, link.checked = None, threading.Event()
+            link.refuse = "/requests/status"
             threading.Thread(target=link.serve_forever, daemon=True).start()
             try:
                 exercise(root, link)

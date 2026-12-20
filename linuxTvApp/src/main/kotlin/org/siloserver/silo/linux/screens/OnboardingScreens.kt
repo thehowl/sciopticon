@@ -886,7 +886,7 @@ fun ProfilesScreen(appState: SiloAppState) {
     fun activate(index: Int) {
         if (selecting || loading) return
         if (profiles.isEmpty() && index == 0) {
-            if (error == null) creating = true else appState.loadProfiles()
+            if (error == null) creating = true else appState.retryProfiles()
             return
         }
         if (index >= profiles.size) {
@@ -1044,7 +1044,7 @@ fun ProfilesScreen(appState: SiloAppState) {
                     if (result !is ApiResult.Success) actionError = result.displayError("Couldn't create profile.")
                     else appState.trace("first-profile-created")
                     // A timed-out create may still have reached the server.
-                    appState.loadProfiles(openSingle = true)
+                    appState.loadProfiles(SiloAppState.ProfileLoad.SignIn)
                 }
             }
         }, onCancel = { creating = false })
