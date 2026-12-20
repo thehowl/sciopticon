@@ -533,6 +533,10 @@ Added desktop platform actuals/sources:
   - Opening playback options pauses solo video. The quality list comes from
     the current server plan. Quality and server track changes replan the
     existing session; invalid plans and decoder errors have bounded recovery.
+    **Playback → Intros** cycles through Never, Ask to skip and Skip
+    automatically for this profile on this device. A change applies to an
+    active intro when playback resumes. If you already dismissed the prompt
+    or chose to watch the intro, that choice stands for this occurrence.
     Automatic intro and credit skips offer a timed undo. Timed prompts
     fill as the deadline approaches, freeze while playback is paused and
     identify which segment was skipped. An offer that returns with the

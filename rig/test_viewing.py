@@ -106,10 +106,22 @@ def exercise(root, base, password, headers, movie, series):
     mark = len(read_log())
     drive.tap("START", .4)
     wait_log("video-state:PAUSED", after=mark)
-    wait_log("playback-menu:Playback:", after=mark)
+    menu = wait_log("playback-menu:Playback:", after=mark)
+    count = int(re.search(r"playback-menu:Playback:items=(\d+)", menu[mark:])[1])
+    actions("Down " * (count - 2))
+    rig.shot("intro-options")
+    for mode in ("never", "ask", "always"):
+        changed = len(read_log())
+        actions("Select")
+        wait_log(f"intro={mode}:credits=true", 5, after=changed)
+    assert "video-state:PLAYING" not in read_log()[mark:]
+    other = api(base, "settings/values/effective?keys=playback.intro_skip_mode",
+                headers={**headers, "X-Silo-Device-Id": "other-display"})
+    assert other["items"][0]["value"] == "ask"
     drive.tap("B", .5)
     wait_log("video-state:PLAYING", after=mark)
-    assert "player-seek:" not in read_log()[mark:]
+    assert not any(event in read_log()[mark:] for event in ("player-seek:", "skip-prompt:intro:", "player-started:"))
+    print("PASS cycling intro behavior in playback stays on this device and preserves the earlier undo")
     print("PASS automatic skip offers undo, Menu pauses inside intro, undo prevents repeated skips")
     drive.tap("X", .5)
     wait_log("video-state:PAUSED", after=mark)

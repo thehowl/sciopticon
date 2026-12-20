@@ -346,6 +346,11 @@ def party(base, headers, jar):
     wait_log("party-toggle:Sent", after=mark)
     wait_log("video-state:PAUSED", after=mark)
     assert "mpv-speed:2.0" not in read_log()[mark:]
+    actions("Up " + "Down " * 12 + "Up Select")
+    wait_log("playback-menu:Video sizing:", after=mark)
+    actions("Back Back")
+    assert "viewing-settings:" not in read_log()[mark:]
+    print("PASS Watch Party keeps the solo intro and autoplay settings out of playback options")
     actions("Right")
     wait_log("party-seek:Sent", after=mark)
     wait_log("party-landed:", after=mark)

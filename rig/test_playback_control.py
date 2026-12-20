@@ -26,6 +26,11 @@ class OfflineControl(SlowLink):
         if path.endswith("/control/ws-ticket"):
             self.send_error(404)
             return
+        if self.server.refuse == "intro" and path.endswith("/settings/values/playback.intro_skip_mode"):
+            self.rfile.read(int(self.headers["content-length"]))
+            self.send_error(403)
+            self.server.sent.set()
+            return
         if self.server.refuse and path.endswith(self.server.refuse) and "/playback/" in path:
             self.rfile.read(int(self.headers["content-length"]))
             missing = self.server.problem == "playback_session_not_found"
@@ -74,7 +79,7 @@ def left(mark, name):
     assert read_log()[mark:].count("player-started:session=") == 1
 
 
-def disconnected(root, base, password):
+def disconnected(root, base, password, headers, series):
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), OfflineControl) as link:
         link.origin, link.media, link.changes = base, "", ["unthrottled"]
         link.refuse, link.sent = None, threading.Event()
@@ -116,6 +121,42 @@ def disconnected(root, base, password):
             left(changed, "renewed")
             rig.check_stopped(second)
             print("PASS a missing session restarts on the paused frame and resumes on request")
+
+            episode = api(base, f"catalog/series/{series}/seasons/1/episodes", headers=headers)["items"][0]
+            for file in api(base, "watch/" + episode["content_id"], headers=headers)["versions"]:
+                api(base, f"markers/files/{file['file_id']}", {"intro": {"start_seconds": 0, "end_seconds": 20}},
+                    headers, method="PUT")
+            drive.tap("RB", .5)
+            wait_log("library-loaded:Shows:")
+            mark = start()
+            wait_log("skip-prompt:intro:Asking", after=mark)
+            actions("Up")
+            wait_log("video-state:PAUSED", after=mark)
+            # The last two rows for episodes are autoplay and Return to video.
+            actions("Down " * 15 + "Up Up")
+            link.sent.clear()
+            link.refuse = "intro"
+            actions("Select")
+            assert link.sent.wait(5)
+            wait_screen(.35)
+            rig.shot("intro-retry")
+            assert "intro=always" not in read_log()[mark:]
+            link.refuse = None
+            actions("Select")
+            wait_log("intro=always", after=mark)
+            assert "player-seek:" not in read_log()[mark:]
+            actions("Back")
+            wait_log("skip-prompt:intro:Skipped", after=mark)
+            assert read_log()[mark:].count("player-seek:position_ms=20000") == 1
+            drive.tap("Y", .5)
+            wait_log("player-seek:position_ms=0", after=mark)
+            actions("Back")
+            left(mark, "intro-undo")
+            rig.stop_app()
+            rig.start_app(None)
+            wait_log("home-loaded:")
+            wait_log(":intro=always:")
+            print("PASS retrying an intro change skips on resume, offers undo and persists through relaunch")
         finally:
             rig.stop_app()
             link.shutdown()
@@ -160,8 +201,8 @@ if __name__ == "__main__":
         media(root / "media")
         add_tracks(root / "media/movies")
         with server(root / "media") as base:
-            password, headers, movie, _ = setup(base)
-            disconnected(root / "offline", base, password)
+            password, headers, movie, series = setup(base)
+            disconnected(root / "offline", base, password, headers, series)
             try:
                 live(root / "live", base, password, headers, movie)
             finally:

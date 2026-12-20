@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.serialization.json.JsonPrimitive
+import org.siloserver.silo.domain.player.IntroSkipMode
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.input.RegisterTvInput
@@ -144,6 +146,7 @@ internal fun PlaybackOptions(
     val panel = PlaybackPanel.entries.firstOrNull { it.name == page } ?: PlaybackPanel.Playback
     var index by remember { mutableStateOf(0) }
     var parentIndex by remember { mutableStateOf(0) }
+    var editedPreference by remember { mutableStateOf<String?>(null) }
     val media = remember(session) { VideoChoices(session, engine) }
     val audioId = media.audioId
     val subtitleId = media.subtitleId
@@ -401,16 +404,33 @@ internal fun PlaybackOptions(
                 add(Choice(label) { savingTracks = true })
             }
             add(Choice("Video sizing", detail = sizing.name) { open("Video sizing", sizing.ordinal) })
-            val shuffle = (app.route as? AppRoute.Player)?.shuffle != null
-            if (remote != null && (shuffle || (session.episode != null && app.viewing.showNextUp))) {
+            fun preference(key: String, label: String, change: () -> Unit) {
                 val detail = when {
+                    editedPreference != key -> null
                     app.viewing.busy -> "Saving…"
-                    app.viewing.error != null -> "Check playback settings"
+                    app.viewing.error != null -> "Retry"
                     else -> null
                 }
-                add(Choice("Play next automatically: " + if (autoplay) "On" else "Off", detail = detail) {
-                    onAutoplay(!autoplay)
+                add(Choice(label, detail = detail) {
+                    if (!app.viewing.busy) {
+                        editedPreference = key
+                        change()
+                    }
                 })
+            }
+            if (remote != null && app.viewing.supports(PlaybackSettingsKeys.IntroSkipMode)) {
+                val intro = app.viewing.intro
+                preference(PlaybackSettingsKeys.IntroSkipMode, "Intros: ${intro.label()}") {
+                    val modes = IntroSkipMode.entries
+                    val next = modes[(intro.ordinal + 1) % modes.size]
+                    app.viewing.save(PlaybackSettingsKeys.IntroSkipMode, JsonPrimitive(next.wireValue))
+                }
+            }
+            val shuffle = (app.route as? AppRoute.Player)?.shuffle != null
+            if (remote != null && (shuffle || (session.episode != null && app.viewing.showNextUp))) {
+                preference(PlaybackSettingsKeys.AutoPlayNext, "Play next automatically: " + if (autoplay) "On" else "Off") {
+                    onAutoplay(!autoplay)
+                }
             }
             add(Choice("Return to video", choose = onDismiss))
         }

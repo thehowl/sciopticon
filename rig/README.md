@@ -243,11 +243,13 @@ collection group sorted after the ungrouped collections. Personal collections
 are reordered between visits to check focus, empty groups and the ungrouped
 list.
 
-The playback control suite adds an intro while a video is playing and
-sends pause, message, resume and stop commands from a disposable admin
-account. A second run blocks the control socket and simulates terminal
-HTTP 410 responses on progress and track changes. Both paths check that
-the app returns to the library and Silo acknowledges the final stop.
+The playback control suite blocks the control socket and simulates terminal
+HTTP 410 responses on progress and track changes. It also refuses an intro
+preference change, retries and verifies the skip on resume, undo and
+persistence after relaunch. With the socket connected, the suite adds an
+intro during playback and sends pause, message, resume and stop commands
+from a disposable admin account. Both paths check that the app returns to
+the library and Silo acknowledges the final stop.
 
 The title suite selects a specific version of a film, plays it with
 French audio and external subtitles, then verifies that a normal start
@@ -288,8 +290,9 @@ after a short read, an error or an incorrect offset, stopping when
 the file changes and cancelling outstanding requests when playback closes.
 
 The viewing suite covers a profile switch, saved and temporary library
-filters, clearing a device override, saved rewind time, skip and undo,
-early Up Next and resetting playback without clearing profile spoiler settings.
+filters, clearing a device override, saved rewind time, cycling intro
+preferences after an undo, early Up Next and resetting playback without
+clearing profile spoiler settings.
 The Up Next suite checks both the artwork requests and the displayed
 pixels. It reads the episode title, runtime and translated description
 from screenshots, retries a refused autoplay change and checks focus after

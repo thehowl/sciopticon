@@ -84,15 +84,16 @@ internal fun skipPrompt(
             kind == MarkerKind.Credits && app.viewing.skipCredits -> IntroSkipMode.ALWAYS
             else -> IntroSkipMode.ASK
         }
-        // Subtitle changes keep the same file and must not undo a dismissal.
+        // A mode change re-evaluates an active offer but preserves an earlier undo or dismissal.
         val controller = remember(session.sessionId, session.sourceFileId, kind, ranges) { IntroAutoSkipController(scope) }
         val active by rememberUpdatedState(running && prompt == null)
-        DisposableEffect(controller, mode) {
+        val effectiveMode by rememberUpdatedState(mode)
+        DisposableEffect(controller) {
             val time = snapshotFlow { position }
             val job = controller.observe(
                 position = time,
                 introRange = time.map { session.markers.occurrenceAt(kind, it) },
-                mode = flowOf(mode),
+                mode = snapshotFlow { effectiveMode },
                 introKey = flowOf(session.sessionId),
                 onSeek = {
                     // Like Android TV, resolve an automatic recap immediately so rewinding can play it.

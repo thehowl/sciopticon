@@ -26,7 +26,7 @@ private fun BufferingQualityMode.label() = when (this) {
     BufferingQualityMode.ALWAYS -> "Automatically"
 }
 
-private fun IntroSkipMode.label() = when (this) {
+internal fun IntroSkipMode.label() = when (this) {
     IntroSkipMode.NEVER -> "Never"
     IntroSkipMode.ASK -> "Ask to skip"
     IntroSkipMode.ALWAYS -> "Skip automatically"
