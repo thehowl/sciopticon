@@ -221,7 +221,9 @@ second to first in the new file. During a delayed start the phone sees
 the new clock without stale track IDs. Once ready, the test checks the
 selected languages, pauses playback and stops the new session. It also
 checks temporary subtitle positioning with mpv, including older numeric
-values, and verifies that VLC declines the same command.
+values and changes made while Up Next is open. It measures the caption
+inside the video pane and again after returning to full screen. VLC
+declines the positioning command.
 
 The phone launch test uses SiloCast v2 over loopback. It checks local
 approval, server and profile matching, cancelled offers, unsupported
@@ -437,8 +439,9 @@ It checks tab visibility, controller retry, automatic recovery and anonymous
 server checks that pause during playback.
 The series links suite checks where focus lands after seeking over credits,
 playing into them while the next season loads and leaving a replay early.
-The Up Next suite checks both the artwork requests and the displayed
-pixels. It reads the episode title, runtime and translated description
+The Up Next suite checks the paused video, the dimmed backdrop and a
+seven-title On Deck row, including requests for spoiler-protected artwork.
+It reads the episode title, runtime and translated description
 from screenshots, retries a refused autoplay change and checks focus after
 visiting On deck. It also checks spoiler settings and return focus during
 shuffle and verifies that changing autoplay leaves a cancelled countdown stopped.

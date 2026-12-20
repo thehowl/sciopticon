@@ -684,10 +684,14 @@ Added desktop platform actuals/sources:
     closes regular episodes at the end. You can still open Up Next, use
     shuffle or turn autoplay back on in the player. **Use profile setting**
     restores both settings for this device. Watch Party keeps its own queue.
-    On Deck draws other titles from the current profile's Home
-    rows. Moving up from the shelf returns to the choices, then to the
-    video with its previous pause state. Choosing another title ends the
-    previous session and revokes phone approval.
+    Before playback ends, the current video stays visible alongside the
+    preview. The player fits the picture into that space and returns to
+    the latest sizing and subtitle settings when the preview closes.
+    On Deck shows five cards at a time, drawn from the current profile's
+    Home rows. The backdrop uses permitted episode or On Deck artwork.
+    Moving up from the shelf returns to the choices, then to the video
+    with its previous pause state. Choosing another title ends the previous
+    session and revokes phone approval.
     Back returns to detail even after several episodes.
   - Opening playback options pauses solo video. The quality list comes from
     the current server plan. Quality and server track changes replan the

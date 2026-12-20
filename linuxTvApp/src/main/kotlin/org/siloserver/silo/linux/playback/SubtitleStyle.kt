@@ -62,9 +62,12 @@ internal fun SubtitlePositionPreset.mpvMargin(
 }
 
 // Include neutral values too: leaving Top or Shadow must undo the previous setting.
-internal fun SubtitleAppearance.mpvOptions() = mapOf(
+internal fun SubtitleAppearance.mpvOptions(preview: Boolean = false) = mapOf(
     "sub-font" to family,
-    "sub-font-size" to listOf(26, 32, 38, 48, 58)[fontSize.ordinal].toString(),
+    // mpv sizes plain text against the full window even in the smaller
+    // video pane. Keep the five sizes distinct without covering the picture.
+    "sub-font-size" to (if (preview) listOf(16, 18, 21, 24, 28) else listOf(26, 32, 38, 48, 58))[fontSize.ordinal].toString(),
+    "sub-use-margins" to if (preview) "no" else "yes",
     "sub-color" to fontColor.argb(textOpacity),
     "sub-outline-color" to textOutlineColor.argb(100),
     "sub-outline-size" to if (outlined) "2" else "0",
@@ -77,7 +80,6 @@ internal fun SubtitleAppearance.mpvOptions() = mapOf(
         else -> "0"
     },
     "sub-align-y" to if (position == SubtitlePositionPreset.Top) "top" else "bottom",
-    "sub-use-margins" to "yes",
 )
 
 internal fun SubtitleAppearance.vlcOptions(): List<String> = buildList {

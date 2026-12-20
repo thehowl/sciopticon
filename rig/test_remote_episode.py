@@ -42,6 +42,43 @@ def episode_tracks(folder):
     cue.unlink()
 
 
+def check_preview(send, receive):
+    # The paused 16:9 picture has bars on the Deck. Change both sizing and
+    # subtitle placement from the phone while Up Next owns the screen.
+    def caption(name, x, y):
+        wait_screen(.45)
+        frame = rig.shot(name)
+        width, height = map(int, rig.run(["identify", "-format", "%w %h", str(frame)]).stdout.split())
+        # Stay clear of the white patch in the lower left of the test video.
+        span = width // 12
+        crop = f"{span}x{height // 9}+{int(width * x) - span // 2}+{int(height * y)}"
+        gray = subprocess.check_output(["convert", frame, "-crop", crop, "-depth", "8", "gray:-"])
+        rows = [i // span for i, pixel in enumerate(gray) if pixel > 210]
+        assert len(rows) > 40, (name, len(rows))
+        return frame, width, height, max(rows) - min(rows) + 1
+
+    mark = len(read_log())
+    actions("Down")
+    _, _, _, small = caption("preview-top", .225, .28)
+    send("control", name="set_video_gravity", value="stretch")
+    receive(matches=lambda s: s["videoGravity"] == "stretch")
+    send("control", name="set_subtitle_position", value="bottom")
+    receive(matches=lambda s: s["subtitlePosition"] == "bottom")
+    caption("preview-bottom", .225, .50)
+    actions("Back")
+    frame, width, height, _ = caption("restored-bottom", .5, .65)
+    if height > width * 9 / 16:
+        # The red bar now extends through the original black top margin.
+        red, green, _ = rig.pixel(frame, int(width * .78), int(height * .04))
+        assert red > green + 20, (red, green)
+    send("control", name="set_subtitle_position", value="top")
+    receive(matches=lambda s: s["subtitlePosition"] == "top")
+    _, _, _, full = caption("restored-top", .5, .18)
+    assert 0.4 * full <= small <= 0.75 * full, (small, full)
+    assert not any(e in read_log()[mark:] for e in ("player-started:", "player-seek:", "video-state:PLAYING"))
+    print("PASS Up Next keeps captions inside the video and restores the phone's latest sizing and position")
+
+
 def exercise(root, link):
     password, headers, _, _ = setup(link.origin)
     shows = next(lib["id"] for lib in api(link.origin, "user/libraries", headers=headers)["items"]
@@ -77,6 +114,7 @@ def exercise(root, link):
                 receive(matches=lambda s: not s["isPlaying"] and s.get("subtitlePosition") == expected)
             rig.shot("position-top")
             print("PASS approved phone positions text captions at the lower third, bottom and top while paused")
+            check_preview(send, receive)
         else:
             assert first.get("subtitlePosition") is None
             send("control", name="set_subtitle_position", value="top")

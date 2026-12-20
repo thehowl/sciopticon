@@ -2,14 +2,17 @@ package org.siloserver.silo.linux.screens
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,6 +53,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -59,6 +63,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
@@ -127,6 +134,7 @@ import org.siloserver.silo.linux.ui.ControllerIcon
 import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.MediaIcon
+import org.siloserver.silo.linux.ui.PreviewBackdrop
 import org.siloserver.silo.linux.ui.TvActionButton
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.RemoteImage
@@ -147,6 +155,7 @@ import org.siloserver.silo.model.catalog.ArtworkRef
 import org.siloserver.silo.model.catalog.EpisodeCodeStyle
 import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.catalog.isAudiobookItemType
+import org.siloserver.silo.model.catalog.seriesHeroBackdrop
 import org.siloserver.silo.model.section.SectionItem
 import org.siloserver.silo.model.settings.EpisodeSpoilers
 import org.siloserver.silo.model.settings.SeekIntervalPair
@@ -1416,7 +1425,7 @@ private fun PlayerAttempt(
         val book = if (showAudio) rememberAudioDetail(appState, session.contentId, route.libraryId) else null
         if (showAudio) {
             AudioArtwork(session, book, globalMs, listening)
-        } else if (session != null && audio == null && engine is DesktopVideoEngine && error == null) {
+        } else if (session != null && audio == null && engine is DesktopVideoEngine && error == null && !upNext.visible && !ended) {
             VideoFrame(engine, frame, sizing.value, Modifier.fillMaxSize())
         }
         if (route.party != null && (partyMenu || ended)) {
@@ -1488,6 +1497,8 @@ private fun PlayerAttempt(
             } else if (ended || upNext.visible) {
                 PlaybackChoices(
                     session = session,
+                    engine = engine,
+                    frame = frame,
                     ended = ended,
                     prompt = prompt,
                     remainingMs = durationMs - positionMs,
@@ -1654,6 +1665,8 @@ private fun PlayerLayer(owner: Window?, content: @Composable BoxScope.() -> Unit
 @Composable
 private fun PlaybackChoices(
     session: DesktopPlaybackSession,
+    engine: VideoEngine?,
+    frame: VlcFrame,
     ended: Boolean,
     prompt: MutableState<NextPrompt>,
     remainingMs: Long,
@@ -1748,66 +1761,73 @@ private fun PlaybackChoices(
             else -> Unit
         }
     }
-    Box(
-        Modifier.fillMaxSize().background(
-            Brush.verticalGradient(
-                0f to Color.Transparent,
-                (if (onDeck.isEmpty()) 0.60f else 0.20f) to Color.Black.copy(alpha = 0.88f),
-                1f to Color.Black,
-            )
-        ).padding(horizontal = 54.dp, vertical = 46.dp),
-        contentAlignment = Alignment.BottomStart,
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val heading = when {
-                shuffling -> "Updating shuffle…"
-                gated && autoplay && next != null -> "Still watching?"
-                shuffle != null -> "Shuffling   /   $shuffle"
-                next != null -> "Up next   /   ${session.title}"
-                single -> "Now playing"
-                else -> "Finished"
-            }
-            PlaybackPreview(heading, next?.label ?: session.subtitle ?: session.title, next)
-            Spacer(Modifier.height(2.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                TvActionButton(first, focused = card < 0 && index == 0, icon = if (countdown <= 0) null else { color ->
-                    val total = if (early) maxOf(countdown, autoplaySettings?.nextPrompt ?: 0) else 5
-                    Box(Modifier.size(24.dp).drawBehind {
-                        val stroke = Stroke(width = 2.dp.toPx())
-                        drawCircle(color.copy(alpha = .2f), style = stroke)
-                        drawArc(color, -90f, 360f * countdown / total, false, style = stroke)
-                    }, contentAlignment = Alignment.Center) {
-                        Text(countdown.toString(), color = color, fontSize = if (countdown < 100) 14.sp else 11.sp)
+    val heading = when {
+        shuffling -> "Updating shuffle…"
+        gated && autoplay && next != null -> "Still watching?"
+        shuffle != null -> "Shuffling   /   $shuffle"
+        next != null -> "Up next   /   ${session.title}"
+        single -> "Now playing"
+        else -> "Finished"
+    }
+    val spoilers = LocalSpoilers.current
+    val image = next?.image?.takeUnless { spoilers.hidesImage(next.unwatched, next.episodeStill) }
+    val backdrop = image ?: onDeck.firstNotNullOfOrNull { it.seriesHeroBackdrop() ?: it.artwork(wide = true) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(TvColors.Surface)) {
+        if (backdrop != null) {
+            PreviewBackdrop(backdrop, Modifier.matchParentSize())
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                .45f to Color.Black.copy(alpha = .60f), 1f to Color.Black.copy(alpha = .90f))))
+        }
+        // Align the video with the first two of five cards. Leave the shelf
+        // room to enlarge the focused card without clipping its border.
+        val inset = 64.dp
+        val gutter = 20.dp
+        val focusPadding = 10.dp
+        val cardWidth = minOf((maxWidth - inset * 2 - gutter * 4) / 5, 240.dp)
+        Column(Modifier.fillMaxSize().padding(horizontal = inset - focusPadding, vertical = 26.dp)) {
+            Column(Modifier.weight(1f).padding(horizontal = focusPadding),
+                verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+                    if (!ended && engine != null) {
+                        VideoPreview(engine, frame, Modifier.width(cardWidth * 2 + gutter).aspectRatio(16f / 9f))
                     }
-                }) { choose(0) }
-                if (!single) TvActionButton(second, focused = card < 0 && index == 1) { choose(1) }
-                if (canShuffle) {
-                    TvActionButton("Pick another", focused = index == 2) { choose(2) }
-                    TvActionButton("Stop shuffling", focused = index == 3) { choose(3) }
+                    PlaybackPreview(heading, next?.label ?: session.subtitle ?: session.title, next, image, ended)
                 }
-                if (toggle) {
-                    val state = when {
-                        autoplaySettings.busy -> "Saving…"
-                        requestedAutoplay == !autoplay && autoplaySettings.error != null -> "Retry"
-                        autoplay -> "On"
-                        else -> "Off"
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    fun focused(i: Int) = card < 0 && index == i
+                    TvActionButton(first, focused(0), icon = if (countdown <= 0) null else { color ->
+                        NextCountdown(countdown, color)
+                    }) { choose(0) }
+                    if (!single) TvActionButton(second, focused(1)) { choose(1) }
+                    if (canShuffle) {
+                        TvActionButton("Pick another", focused(2)) { choose(2) }
+                        TvActionButton("Stop shuffling", focused(3)) { choose(3) }
                     }
-                    TvActionButton("Autoplay: $state", focused = card < 0 && index == lastButton) { choose(lastButton) }
+                    if (toggle) {
+                        val state = when {
+                            autoplaySettings.busy -> "Saving…"
+                            requestedAutoplay == !autoplay && autoplaySettings.error != null -> "Retry"
+                            autoplay -> "On"
+                            else -> "Off"
+                        }
+                        TvActionButton("Autoplay: $state", focused(lastButton)) { choose(lastButton) }
+                    }
                 }
             }
             if (onDeck.isNotEmpty()) {
                 val scroll = rememberLazyListState()
                 LaunchedEffect(card) { if (card >= 0) scroll.animateScrollToItem((card - 1).coerceAtLeast(0)) }
                 PromptText(if (card < 0) "{Down} On deck" else "On deck    ·    {Select} Play     {Up} Return",
-                    Modifier.padding(top = 12.dp), color = TvColors.OnSurface, style = MaterialTheme.typography.titleMedium)
-                LazyRow(state = scroll, contentPadding = PaddingValues(10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Modifier.padding(start = focusPadding, bottom = 4.dp), color = TvColors.OnSurface, style = MaterialTheme.typography.titleMedium)
+                LazyRow(state = scroll, contentPadding = PaddingValues(focusPadding), horizontalArrangement = Arrangement.spacedBy(gutter)) {
                     itemsIndexed(onDeck, key = { _, item -> item.contentId }) { i, item ->
                         BackdropCard(item.cardTitle(),
                             item.artwork(wide = true), focused = card == i,
                             caption = item.caption(), progress = item.progressFraction(),
                             watched = item.userState?.played == true,
                             overlays = remember(item) { OverlayDataExtractor.fromSectionItem(item) },
-                            width = 242.dp, onClick = { pick(item) })
+                            width = cardWidth, onClick = { pick(item) })
                     }
                 }
             }
@@ -1816,9 +1836,56 @@ private fun PlaybackChoices(
 }
 
 @Composable
-private fun PlaybackPreview(heading: String, title: String, next: Upcoming?) {
+private fun NextCountdown(seconds: Int, color: Color) {
+    // A delayed lookup can start partway through the credits. A rewind can
+    // extend the countdown beyond the original prompt duration.
+    var total by remember { mutableIntStateOf(seconds) }
+    LaunchedEffect(seconds) { total = maxOf(total, seconds) }
+    if (seconds > 999) {
+        Text(formatPlayerTime(seconds * 1000L), color = color, style = MaterialTheme.typography.labelMedium)
+        return
+    }
+    Box(Modifier.size(26.dp).drawBehind {
+        val stroke = Stroke(width = 2.dp.toPx())
+        drawCircle(color.copy(alpha = .2f), style = stroke)
+        drawArc(color, -90f, 360f * seconds / maxOf(total, seconds), false, style = stroke)
+    }, contentAlignment = Alignment.Center) {
+        Text(seconds.toString(), color = color, style = MaterialTheme.typography.labelSmall,
+            fontSize = if (seconds < 100) 14.sp else 11.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun VideoPreview(engine: VideoEngine, frame: VlcFrame, modifier: Modifier) {
+    val pane = modifier.border(1.dp, TvColors.Outline, TvCardShape)
+    if (engine is DesktopVideoEngine) {
+        VideoFrame(engine, frame, VideoSizing.Fit, pane.clip(TvCardShape))
+    } else if (engine is MpvVideoEngine) {
+        // Keep both X windows fullscreen. Move the picture within mpv and
+        // clear only its rectangle in the transparent playback window.
+        var rect by remember { mutableStateOf(Rect.Zero) }
+        LaunchedEffect(engine, rect) {
+            if (!rect.isEmpty) engine.setVideoMargins(rect.left, rect.top, 1f - rect.right, 1f - rect.bottom)
+        }
+        DisposableEffect(engine) {
+            onDispose { engine.setVideoMargins(0f, 0f, 0f, 0f) }
+        }
+        Box(pane.onGloballyPositioned {
+            val size = it.findRootCoordinates().size
+            val bounds = it.boundsInRoot()
+            if (size.width > 0 && size.height > 0) {
+                rect = Rect(bounds.left / size.width, bounds.top / size.height,
+                    bounds.right / size.width, bounds.bottom / size.height)
+            }
+        }.drawBehind {
+            drawRoundRect(Color.Transparent, cornerRadius = CornerRadius(10.dp.toPx()), blendMode = BlendMode.Clear)
+        })
+    }
+}
+
+@Composable
+private fun PlaybackPreview(heading: String, title: String, next: Upcoming?, image: ArtworkRef?, ended: Boolean) {
     val spoilers = LocalSpoilers.current
-    val image = next?.image?.takeUnless { spoilers.hidesImage(next.unwatched, next.episodeStill) }
     val overview = next?.overview?.takeUnless { spoilers.hidesOverview(next.unwatched) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1830,14 +1897,15 @@ private fun PlaybackPreview(heading: String, title: String, next: Upcoming?) {
                 }
             }
             Text(title, color = Color.White, style = MaterialTheme.typography.displayMedium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (overview != null) {
                 Text(overview, color = TvColors.OnSurface, style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }
         if (image != null) {
-            RemoteImage(image.url, Modifier.size(256.dp, 144.dp).clip(TvCardShape), thumbhash = image.thumbhash)
+            RemoteImage(image.url, Modifier.width(if (ended) 352.dp else 164.dp).aspectRatio(16f / 9f)
+                .clip(TvCardShape), thumbhash = image.thumbhash)
         }
     }
 }

@@ -117,10 +117,28 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
     @Volatile private var closed = false
 
     private var audioOnly = false
+    private var sizing = VideoSizing.Fit
+    private var inPreview = false
+
     // The command-line "set" verb rejects numeric IPC arguments. Use typed properties.
     fun setSizing(sizing: VideoSizing) {
-        command("set", "keepaspect", if (sizing == VideoSizing.Stretch) "no" else "yes")
-        command("set_property", "panscan", if (sizing == VideoSizing.Zoom) 1.0 else 0.0)
+        this.sizing = sizing
+        // Stretch ignores mpv's video margins. Fit the full picture in the
+        // preview and restore the viewer's latest choice on dismissal.
+        command("set", "keepaspect", if (!inPreview && sizing == VideoSizing.Stretch) "no" else "yes")
+        command("set_property", "panscan", if (!inPreview && sizing == VideoSizing.Zoom) 1.0 else 0.0)
+    }
+
+    @Synchronized
+    fun setVideoMargins(left: Float, top: Float, right: Float, bottom: Float) {
+        val wasInPreview = inPreview
+        inPreview = left > 0f || top > 0f || right > 0f || bottom > 0f
+        setSizing(sizing)
+        command("set_property", "video-margin-ratio-left", left)
+        command("set_property", "video-margin-ratio-right", right)
+        command("set_property", "video-margin-ratio-top", top)
+        command("set_property", "video-margin-ratio-bottom", bottom)
+        if (inPreview != wasInPreview) applySubtitleStyle(style)
     }
 
     override fun setRate(rate: Float) { command("set_property", "speed", rate) }
@@ -334,7 +352,7 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
         fun pixels(key: String) = osd[key]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
         val height = pixels("h")
         if (height <= 0) return
-        val margin = style.position.mpvMargin(source, controlsVisible, height, pixels("mt"), pixels("mb"))
+        val margin = if (inPreview) 12 else style.position.mpvMargin(source, controlsVisible, height, pixels("mt"), pixels("mb"))
         command("set", "sub-margin-y", margin.toString())
     }
 
@@ -346,7 +364,7 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
     @Synchronized
     fun applySubtitleStyle(appearance: SubtitleAppearance) {
         style = appearance
-        appearance.mpvOptions().forEach { (key, value) -> command("set", key, value) }
+        appearance.mpvOptions(preview = inPreview).forEach { (key, value) -> command("set", key, value) }
         updateSubtitleMargin()
     }
 
