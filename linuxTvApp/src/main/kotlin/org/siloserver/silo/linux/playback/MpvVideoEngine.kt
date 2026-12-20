@@ -181,9 +181,7 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
                     val keys = mutableListOf("hwdec-current", "video-out-params/w", "track-list", "aid", "sid",
                         "pause", "paused-for-cache", "time-pos", "duration", "seekable", "audio-delay", "sub-delay")
                     if (!audioOnly) keys.addAll(listOf("video-out-params/h", "container-fps", "video-format",
-                        "audio-codec-name", "frame-drop-count", "decoder-frame-drop-count"))
-                    // Watch Party prepares the next video paused and reports the buffered duration.
-                    if (startPaused && !audioOnly) keys.add("demuxer-cache-duration")
+                        "audio-codec-name", "frame-drop-count", "decoder-frame-drop-count", "demuxer-cache-duration"))
                     if (trace) keys.addAll(listOf("speed", "volume"))
                     keys.forEachIndexed { index, key -> command("observe_property", index, key) }
                     command("loadfile", url)

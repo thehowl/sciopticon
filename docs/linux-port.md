@@ -461,6 +461,11 @@ Added desktop platform actuals/sources:
     The preview stops when the gesture ends, including when a frame is
     already queued. Both video timelines use source time for chapter
     boundaries and for each intro, recap, credits and preview range.
+    Chapter and part boundaries split the track into rounded segments.
+    Short chapters keep narrow ticks when gaps would crowd the timeline.
+    On mpv, the lighter portion ahead of playback uses the decoder's
+    buffer for the current file, even during a preview of another part.
+    VLC doesn't report a buffered duration.
     The finish time uses the selected playback speed and the local clock.
     It follows a seek preview and keeps updating during a pause.
     With video options open, the same shoulder controls switch between
@@ -627,6 +632,8 @@ Added desktop platform actuals/sources:
     The viewer can save separate audio and subtitle choices for one
     movie, series or library.
   - Held seeks use the shared trickplay cache and signed thumbnail sheets.
+    The thumbnail follows the playhead and displays the target time
+    across the whole title. It stays inside the track at either end.
     Sheet requests carry no account credentials. Missing previews leave
     the timeline usable, including after a change of playback file.
   - Both backends can shift subtitle timing locally. The solo player uses

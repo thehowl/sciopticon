@@ -44,13 +44,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeDialog
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asComposeImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
@@ -287,6 +292,7 @@ private fun PlayerAttempt(
     fun subtitleDelayMs() = subtitleDelay.value ?: appState.viewing.subtitleDelayMs
     var subtitleOrigin by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf(0L) }
+    var bufferedMs by remember { mutableStateOf<LongRange?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var ended by remember { mutableStateOf(false) }
     val shuffle = route.shuffle
@@ -325,6 +331,7 @@ private fun PlayerAttempt(
             ?: durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE
         val target = targetMs.coerceIn(low, high.coerceAtLeast(low))
         buffering.seek()
+        bufferedMs = null
         engine?.seekTo(target - offsetMs)
         pausedSeek = !isPlaying && route.party == null
         appState.trace("player-seek:position_ms=$target")
@@ -981,6 +988,14 @@ private fun PlayerAttempt(
                 if (time >= 0 && !loading && !pausedSeek) positionMs = (time + offsetMs).coerceAtLeast(0)
                 val length = video.lengthMs()
                 if (length > 0 && (durationMs <= 0 || !session.hls)) durationMs = length + offsetMs
+                // Cache belongs to the mounted file, even while previewing another part.
+                bufferedMs = if (video is MpvVideoEngine && time >= 0 && (controlsVisible || options)) {
+                    video.bufferedAheadSeconds()?.let { seconds ->
+                        val from = session.itemOffsetMs + time + offsetMs
+                        val end = session.videoParts?.current?.endMs ?: durationMs
+                        from..minOf(end, from + (seconds * 1000).toLong())
+                    }
+                } else null
                 if (next != null && automaticNextUp() && isPlaying && !options && gesture == null && !showNext &&
                     positionMs - before in 1L..1_500L && NextUpPrompt.crossesPromptPoint(
                         before / 1000.0, positionMs / 1000.0, durationMs / 1000.0, viewing.nextPrompt,
@@ -1334,6 +1349,7 @@ private fun PlayerAttempt(
                 PlaybackOptions(
                     appState, session, engine, remote, listening, autoplay, positionMs, subtitleDelayMs(),
                     durationMs = durationMs,
+                    bufferedMs = bufferedMs,
                     previews = previews,
                     throughput = buffering::throughput,
                     sizing = sizing.value,
@@ -1393,7 +1409,7 @@ private fun PlayerAttempt(
                     else -> null
                 }
                 val holdDelta = if (soloVideo) gesture?.let { it.preview?.minus(it.origin) } else null
-                PlayerHud(session, globalMs, session.itemDurationMs ?: durationMs, videoSpeed(), isPlaying,
+                PlayerHud(session, globalMs, session.itemDurationMs ?: durationMs, bufferedMs, videoSpeed(), isPlaying,
                     canHoldSpeed, down, taps, holdDelta, ::togglePlayback) { seekBy(it, tap = true) }
             }
             if (!options && !showNext && !ended && !changing && !pill.isVisible &&
@@ -1412,8 +1428,8 @@ private fun PlayerAttempt(
                 }
             }
             if (previews != null) key(previews) {
-                val local = preview?.let { previewPart?.localMs(it) ?: it }
-                SeekPreview(appState, previews, local, Modifier.align(Alignment.BottomCenter).padding(bottom = 174.dp))
+                SeekPreview(appState, previews, previewPart, preview, session.itemDurationMs ?: durationMs,
+                    Modifier.align(Alignment.BottomCenter).padding(horizontal = 48.dp).padding(bottom = 174.dp))
             }
             if (audio == null && !controlsVisible && !showNext && !ended && !changing && !options) {
                 listening.countdown()?.let { remaining ->
@@ -1722,8 +1738,12 @@ private fun remainingLabel(remainingMs: Long, speed: Double): String {
     return "−${formatPlayerTime(remainingMs)}   ·   Ends ${clock.format(finish)}"
 }
 
+internal val PlayheadRadius = 7.dp
+
 @Composable
-internal fun PlayerTimeline(session: DesktopPlaybackSession, positionMs: Long, durationMs: Long, speed: Double) {
+internal fun PlayerTimeline(
+    session: DesktopPlaybackSession, positionMs: Long, durationMs: Long, speed: Double, bufferedMs: LongRange?,
+) {
     val duration = if (durationMs > 0) durationMs else ((session.durationSeconds ?: 0.0) * 1000.0).toLong()
     val progress = if (duration > 0) (positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
     val video = session.audio == null && duration > 0
@@ -1732,13 +1752,18 @@ internal fun PlayerTimeline(session: DesktopPlaybackSession, positionMs: Long, d
     val parts = session.videoParts
     val part = parts?.at(positionMs)
     val offset = parts?.current?.offsetMs ?: 0L
-    val chapterStarts = remember(session) {
-        session.audio?.timeline?.chapters?.drop(1)?.map { it.startSeconds }
+    val edges = remember(session, duration) {
+        if (duration <= 0) return@remember listOf(0f, 1f)
+        val starts = session.audio?.timeline?.chapters?.drop(1)?.map { it.startSeconds }
             ?: parts?.parts?.flatMap { p ->
                 val start = p.offsetMs / 1000.0
                 listOf(start) + p.file.chapters.orEmpty().map { start + it.startSeconds }
             } ?: session.chapters.map { it.startSeconds }
+        val cuts = starts.map { (it * 1000 / duration).toFloat() }.filter { it > 0f && it < 1f }
+        listOf(0f) + cuts.distinct().sorted() + 1f
     }
+    val narrowest = remember(edges) { edges.zipWithNext { a, b -> b - a }.min() }
+    val track = remember { Path() }
     // Keep distinct occurrences so a scene between two credit sequences stays visible.
     val bands = remember(session.markers) {
         MarkerKind.entries.flatMap { kind ->
@@ -1781,29 +1806,49 @@ internal fun PlayerTimeline(session: DesktopPlaybackSession, positionMs: Long, d
         }
         Spacer(Modifier.height(3.dp))
         Canvas(Modifier.fillMaxWidth().height(16.dp)) {
-            val radius = 7.dp.toPx()
+            val radius = PlayheadRadius.toPx()
             val start = Offset(radius, center.y)
             val end = Offset(size.width - radius, center.y)
             fun at(fraction: Float) = Offset(start.x + (end.x - start.x) * fraction, center.y)
             val point = at(progress)
-            drawLine(Color.White.copy(alpha = .34f), start, end, 6.dp.toPx(), StrokeCap.Round)
-            drawLine(Color.White, start, point, 6.dp.toPx(), StrokeCap.Round)
+            // Merge coincident chapter and part boundaries. Keep ticks for books
+            // and for chapters too close together to make readable segments.
+            val half = 3.dp.toPx()
+            val gap = 1.dp.toPx()
+            val split = video && edges.size > 2 && narrowest * (end.x - start.x) >= 4 * half + 2 * gap
+            track.reset()
+            fun segment(left: Float, right: Float) {
+                track.addRoundRect(RoundRect(Rect(left, center.y - half, right, center.y + half), CornerRadius(half)))
+            }
+            if (split) {
+                var left = start.x - half
+                for (i in 1 until edges.lastIndex) {
+                    val x = at(edges[i]).x
+                    segment(left, x - gap)
+                    left = x + gap
+                }
+                segment(left, end.x + half)
+            } else segment(start.x - half, end.x + half)
+            fun fill(from: Float, to: Float, color: Color) {
+                if (to > from) clipRect(left = from, right = to) { drawPath(track, color) }
+            }
+            drawPath(track, Color.White.copy(alpha = .34f))
+            if (video && bufferedMs != null && bufferedMs.last > bufferedMs.first) {
+                val from = at((bufferedMs.first.toFloat() / duration).coerceIn(0f, 1f))
+                val to = at((bufferedMs.last.toFloat() / duration).coerceIn(0f, 1f))
+                fill(from.x, to.x, Color.White.copy(alpha = .35f))
+            }
+            fill(0f, point.x, Color.White)
             if (video) {
                 for ((range, color) in bands) {
                     val from = ((offset + range.start * 1000) / duration).toFloat().coerceIn(0f, 1f)
                     val to = ((offset + range.end * 1000) / duration).toFloat().coerceIn(0f, 1f)
-                    if (to > from) drawLine(color, at(from), at(to), 6.dp.toPx())
+                    fill(at(from).x, at(to).x, color)
                 }
             }
-            if (duration > 0) {
-                chapterStarts.forEach { seconds ->
-                    val fraction = (seconds * 1000 / duration).toFloat()
-                    if (fraction > 0 && fraction < 1) {
-                        val x = at(fraction).x
-                        drawLine(TvColors.Scrim, Offset(x, center.y - 3.dp.toPx()),
-                            Offset(x, center.y + 3.dp.toPx()), 2.dp.toPx())
-                    }
-                }
+            if (!split) for (i in 1 until edges.lastIndex) {
+                val x = at(edges[i]).x
+                drawLine(TvColors.Scrim, Offset(x, center.y - half), Offset(x, center.y + half), 2.dp.toPx())
             }
             drawCircle(TvColors.Scrim, radius + 1.dp.toPx(), point)
             drawCircle(Color.White, radius, point)
@@ -1848,6 +1893,7 @@ private fun PlayerHud(
     session: DesktopPlaybackSession,
     positionMs: Long,
     durationMs: Long,
+    bufferedMs: LongRange?,
     speed: Double,
     isPlaying: Boolean,
     canHoldSpeed: Boolean,
@@ -1919,7 +1965,7 @@ private fun PlayerHud(
                 .fillMaxWidth()
                 .padding(horizontal = 48.dp, vertical = 30.dp),
         ) {
-            PlayerTimeline(session, positionMs, durationMs, speed)
+            PlayerTimeline(session, positionMs, durationMs, speed, bufferedMs)
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().height(58.dp),

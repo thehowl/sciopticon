@@ -71,6 +71,7 @@ python3 rig/test_playback_control.py  # live session commands, markers and pause
 python3 rig/test_alternate_version.py # chapters and markers when Silo switches files
 python3 rig/test_version_switch.py # controller file changes, reordered tracks and refused or late starts
 python3 rig/test_video_parts.py # split movies and episodes, whole-title progress and phone control (Python 3.13+)
+python3 rig/test_seek_preview.py # thumbnail placement, title clock and buffered progress (Tesseract with English data)
 python3 rig/test_embedded_subtitles.py # mpv and a server with embedded_subtitles_v1
 python3 rig/test_search.py    # featured translation, scoped people and request results
 python3 rig/test_titles.py    # watched status, grouped encodes, collections, shuffle
@@ -272,6 +273,11 @@ The buffering suite creates its own server. A loopback proxy throttles a
 generated video after startup. The test checks the measured throughput, the
 server's lower HLS stream, the controller prompt and a return to the original
 file. Any learned limit stays on that disposable server.
+
+The seek preview suite supplies different thumbnail sheets for two discs.
+It measures the playhead, thumbnail and chapter gaps in screenshots, reads
+the target time and checks that cancellation doesn't move playback. On mpv
+it also checks that the buffer stops at the end of the current file.
 
 The connection suite gives a disposable server a separate loopback download
 origin. It checks the quick test’s cutoff, the manual test’s measurement

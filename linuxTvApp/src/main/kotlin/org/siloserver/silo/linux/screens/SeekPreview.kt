@@ -2,10 +2,12 @@ package org.siloserver.silo.linux.screens
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -16,11 +18,13 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -34,6 +38,7 @@ import org.siloserver.silo.linux.ui.RemoteImage
 import org.siloserver.silo.model.catalog.FileVersion
 import org.siloserver.silo.model.catalog.VersionChapter
 import org.siloserver.silo.network.SiloOkHttp
+import org.siloserver.silo.playback.VideoPart
 import org.siloserver.silo.playback.trickplay.TrickplayManifest
 import org.siloserver.silo.playback.trickplay.TrickplayPreviews
 import org.siloserver.silo.playback.trickplay.TrickplaySheet
@@ -133,13 +138,36 @@ internal fun ChapterPreview(number: Int, chapter: VersionChapter, previews: Tric
 }
 
 @Composable
-internal fun SeekPreview(app: SiloAppState, previews: TrickplayPreviews<PreviewTile>, timeMs: Long?, modifier: Modifier) {
-    SideEffect { previews.show(timeMs?.div(1000.0)) }
+internal fun SeekPreview(
+    app: SiloAppState,
+    previews: TrickplayPreviews<PreviewTile>,
+    part: VideoPart?,
+    positionMs: Long?,
+    durationMs: Long,
+    modifier: Modifier,
+) {
+    // The sheet belongs to one file. Its position and clock belong to the whole title.
+    val fileMs = positionMs?.let { part?.localMs(it) ?: it }
+    SideEffect { previews.show(fileMs?.div(1000.0)) }
     val frame by previews.thumbnail.collectAsState()
     val tile = frame ?: return
-    if (timeMs == null) return
+    if (positionMs == null) return
     LaunchedEffect(Unit) { app.trace("seek-thumbnail") }
-    Box(modifier.clip(RoundedCornerShape(10.dp)).background(Color.Black).padding(4.dp)) {
-        PreviewImage(tile, Modifier.size(224.dp, 126.dp))
+    val progress = if (durationMs > 0) positionMs.toFloat() / durationMs else .5f
+    Column(
+        modifier.layout { measurable, constraints ->
+            val card = measurable.measure(constraints)
+            val width = constraints.maxWidth
+            val inset = PlayheadRadius.toPx()
+            val center = inset + (width - 2 * inset) * progress
+            layout(width, card.height) {
+                card.place((center - card.width / 2f).roundToInt().coerceIn(0, width - card.width), 0)
+            }
+        }.clip(RoundedCornerShape(10.dp)).background(Color.Black).padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        PreviewImage(tile, Modifier.size(224.dp, 126.dp).clip(RoundedCornerShape(6.dp)))
+        Text(formatPlayerTime(positionMs), Modifier.padding(top = 4.dp),
+            color = Color.White, style = MaterialTheme.typography.labelLarge)
     }
 }
