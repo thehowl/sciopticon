@@ -70,7 +70,9 @@ import org.siloserver.silo.domain.player.BufferingQualityReplan
 import org.siloserver.silo.domain.player.MarkerKind
 import org.siloserver.silo.domain.player.NextUpPrompt
 import org.siloserver.silo.linux.app.AppRoute
+import org.siloserver.silo.linux.app.LocalSpoilers
 import org.siloserver.silo.linux.app.SiloAppState
+import org.siloserver.silo.linux.app.ViewingSettings
 import org.siloserver.silo.linux.cast.RemotePlayer
 import org.siloserver.silo.linux.cast.VideoRemote
 import org.siloserver.silo.linux.input.RegisterTimedTvInput
@@ -115,7 +117,10 @@ import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.MediaIcon
 import org.siloserver.silo.linux.ui.TvActionButton
 import org.siloserver.silo.linux.ui.PromptText
+import org.siloserver.silo.linux.ui.RemoteImage
+import org.siloserver.silo.linux.ui.TvCardShape
 import org.siloserver.silo.linux.ui.TvColors
+import org.siloserver.silo.linux.ui.artworkRef
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.api.DownloadProgressReceipt
 import org.siloserver.silo.playback.PlaybackAction
@@ -125,10 +130,12 @@ import org.siloserver.silo.watchtogether.RoomTransportResult
 import org.siloserver.silo.model.playback.PlaybackDelivery
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
 import org.siloserver.silo.model.playback.SUBTITLE_EMBEDDED_FAILED_CLASSIFICATION
+import org.siloserver.silo.model.catalog.ArtworkRef
 import org.siloserver.silo.model.catalog.EpisodeCodeStyle
 import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.catalog.isAudiobookItemType
 import org.siloserver.silo.model.section.SectionItem
+import org.siloserver.silo.model.settings.EpisodeSpoilers
 import org.siloserver.silo.model.settings.SeekIntervalPair
 import org.siloserver.silo.model.settings.SeekMedia
 import org.siloserver.silo.model.settings.SubtitlePositionPreset
@@ -217,14 +224,26 @@ internal fun PlayerScreen(
     }
 }
 
-private data class Upcoming(val contentId: String, val label: String, val title: String)
+private data class Upcoming(
+    val contentId: String,
+    val label: String,
+    val title: String,
+    val runtime: Int,
+    val overview: String?,
+    val image: ArtworkRef?,
+    val unwatched: Boolean,
+    val episodeStill: Boolean?,
+)
 
 private fun ShufflePlayback.upcoming(contentId: String) = nextPickAfter(contentId)?.let {
     val label = if (it.isEpisode) {
         val code = EpisodeLabel.englishText(it.seasonNumber, it.episodeNumber, it.episodeLabels, it.airDate, EpisodeCodeStyle.Spaced)
         "${it.seriesTitle.orEmpty()}   $code   ${it.title}"
     } else it.title
-    Upcoming(it.contentId, label, it.title)
+    Upcoming(it.contentId, label, it.title, it.runtimeMinutes,
+        it.overview?.trim()?.takeIf(String::isNotEmpty)?.markTranslation(it.machineTranslatedFields),
+        it.stillUrl.artworkRef(it.stillThumbhash),
+        it.isUnwatched, it.stillIsEpisodeStill)
 }
 
 @Composable
@@ -996,7 +1015,9 @@ private fun PlayerAttempt(
             next = appState.catalogRepository.nextEpisode(current.episode, route.libraryId)?.let {
                 appState.trace("next-ready:season=${it.seasonNumber}:episode=${it.episodeNumber}")
                 val code = it.label(current.episodeLabels)
-                Upcoming(it.contentId, "$code   ${it.title.orEmpty()}", it.title ?: code)
+                Upcoming(it.contentId, "$code   ${it.title.orEmpty()}", it.title ?: code, it.runtime,
+                    it.description(), it.stillUrl.artworkRef(it.stillThumbhash),
+                    EpisodeSpoilers.isUnwatched(it.userData), it.stillIsEpisodeStill)
             }
         }
     }
@@ -1334,7 +1355,7 @@ private fun PlayerAttempt(
                 PlaybackChoices(
                     session = session,
                     ended = ended,
-                    autoplay = autoplay && !sleepExpired,
+                    autoplaySettings = viewing.takeIf { automaticNextUp() && !sleepExpired },
                     next = next,
                     onNext = ::playNext,
                     onDeck = onDeck,
@@ -1489,7 +1510,7 @@ private fun PlayerLayer(owner: Window?, content: @Composable BoxScope.() -> Unit
 private fun PlaybackChoices(
     session: DesktopPlaybackSession,
     ended: Boolean,
-    autoplay: Boolean,
+    autoplaySettings: ViewingSettings?,
     next: Upcoming?,
     onNext: (Boolean) -> Unit,
     onDeck: List<SectionItem>,
@@ -1502,11 +1523,15 @@ private fun PlaybackChoices(
     onReplay: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var index by remember(ended, next != null) { mutableStateOf(0) }
+    val toggle = next != null && autoplaySettings != null
+    var index by remember(next != null, toggle) { mutableIntStateOf(0) }
     var card by remember { mutableIntStateOf(-1) }
     val single = !ended && next == null
-    var countdown by remember(ended, autoplay) { mutableStateOf(if (ended && autoplay && next != null && !gated && card < 0) 5 else 0) }
+    val autoplay = autoplaySettings?.autoplay == true
+    // Changing the preference after the credits mustn't restart a cancelled countdown.
+    var countdown by remember(ended) { mutableIntStateOf(if (ended && autoplay && next != null && !gated && card < 0) 5 else 0) }
     LaunchedEffect(ended, next, autoplay) {
+        if (!autoplay) countdown = 0
         while (countdown > 0) {
             delay(1000)
             if (countdown > 0 && --countdown == 0 && next != null) onNext(true)
@@ -1524,6 +1549,9 @@ private fun PlaybackChoices(
         else -> "Back"
     }
     val canShuffle = shuffle != null && next != null
+    val lastAction = if (canShuffle) 3 else if (single) 0 else 1
+    var requestedAutoplay by remember { mutableStateOf<Boolean?>(null) }
+    val lastButton = if (toggle) lastAction + 1 else lastAction
     fun choose(i: Int) {
         if (shuffling) return
         countdown = 0
@@ -1531,6 +1559,10 @@ private fun PlaybackChoices(
             i == 0 && next != null -> onNext(false)
             i == 2 && canShuffle -> onPick()
             i == 3 && canShuffle -> onStop()
+            toggle && i == lastButton -> if (!autoplaySettings.busy) {
+                requestedAutoplay = !autoplay
+                autoplaySettings.setAutoplay(!autoplay)
+            }
             ended && (i == 0 || next != null) -> onReplay()
             else -> onDismiss()
         }
@@ -1541,7 +1573,6 @@ private fun PlaybackChoices(
     }
     RegisterTvInput(priority = 10) { action ->
         countdown = 0
-        val lastButton = if (canShuffle) 3 else if (single) 0 else 1
         when (action) {
             TvAction.Left -> if (card >= 0) card = (card - 1).coerceAtLeast(0) else index = (index - 1).coerceAtLeast(0)
             TvAction.Right -> if (card >= 0) card = (card + 1).coerceAtMost(onDeck.lastIndex) else index = (index + 1).coerceAtMost(lastButton)
@@ -1560,32 +1591,22 @@ private fun PlaybackChoices(
         Modifier.fillMaxSize().background(
             Brush.verticalGradient(
                 0f to Color.Transparent,
-                (if (onDeck.isEmpty()) 0.7f else 0.32f) to Color.Black.copy(alpha = 0.78f),
+                (if (onDeck.isEmpty()) 0.60f else 0.20f) to Color.Black.copy(alpha = 0.88f),
                 1f to Color.Black,
             )
         ).padding(horizontal = 54.dp, vertical = 46.dp),
         contentAlignment = Alignment.BottomStart,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                when {
-                    shuffling -> "Updating shuffle…"
-                    gated && autoplay && next != null -> "Still watching?"
-                    shuffle != null -> "Shuffling   /   $shuffle"
-                    next != null -> "Up next   /   ${session.title}"
-                    single -> "Now playing"
-                    else -> "Finished"
-                },
-                color = TvColors.SecondaryText,
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                next?.label ?: session.subtitle ?: session.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = Color.White,
-                style = MaterialTheme.typography.displayMedium,
-            )
+            val heading = when {
+                shuffling -> "Updating shuffle…"
+                gated && autoplay && next != null -> "Still watching?"
+                shuffle != null -> "Shuffling   /   $shuffle"
+                next != null -> "Up next   /   ${session.title}"
+                single -> "Now playing"
+                else -> "Finished"
+            }
+            PlaybackPreview(heading, next?.label ?: session.subtitle ?: session.title, next)
             Spacer(Modifier.height(2.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 TvActionButton(first, focused = card < 0 && index == 0) { choose(0) }
@@ -1593,6 +1614,15 @@ private fun PlaybackChoices(
                 if (canShuffle) {
                     TvActionButton("Pick another", focused = index == 2) { choose(2) }
                     TvActionButton("Stop shuffling", focused = index == 3) { choose(3) }
+                }
+                if (toggle) {
+                    val state = when {
+                        autoplaySettings.busy -> "Saving…"
+                        requestedAutoplay == !autoplay && autoplaySettings.error != null -> "Retry"
+                        autoplay -> "On"
+                        else -> "Off"
+                    }
+                    TvActionButton("Autoplay: $state", focused = card < 0 && index == lastButton) { choose(lastButton) }
                 }
             }
             if (onDeck.isNotEmpty()) {
@@ -1611,6 +1641,33 @@ private fun PlaybackChoices(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PlaybackPreview(heading: String, title: String, next: Upcoming?) {
+    val spoilers = LocalSpoilers.current
+    val image = next?.image?.takeUnless { spoilers.hidesImage(next.unwatched, next.episodeStill) }
+    val overview = next?.overview?.takeUnless { spoilers.hidesOverview(next.unwatched) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(heading, Modifier.weight(1f, fill = false), color = TvColors.SecondaryText,
+                    style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (next != null && next.runtime > 0) {
+                    Text("·   ${formatRuntime(next.runtime)}", color = TvColors.SecondaryText, style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            Text(title, color = Color.White, style = MaterialTheme.typography.displayMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (overview != null) {
+                Text(overview, color = TvColors.OnSurface, style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (image != null) {
+            RemoteImage(image.url, Modifier.size(256.dp, 144.dp).clip(TvCardShape), thumbhash = image.thumbhash)
         }
     }
 }

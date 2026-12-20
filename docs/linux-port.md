@@ -511,9 +511,13 @@ Added desktop platform actuals/sources:
     ambiguous match uses the usual defaults for that episode. The choices
     expire on leaving playback or changing series, account or profile.
   - Up Next uses shared `nextEpisodeAfter` to resolve the
-    successor within the season and then in the next regular season. The
-    viewer can enable a cancellable five-second countdown for automatic
-    playback. When a server advertises `playback.next_up_enabled`, the
+    successor within the season and then in the next regular season.
+    The preview shows runtime, artwork and a short description when
+    available, including for shuffle picks. The profile's spoiler settings
+    hide descriptions and prevent fetching hidden stills. The viewer can
+    change autoplay in Up Next. Navigation cancels the five-second countdown;
+    changing the preference after playback ends leaves it cancelled.
+    When a server advertises `playback.next_up_enabled`, the
     profile or a device override can close regular episodes at the end.
     Turning it off leaves manual access, shuffle and room playback intact.
     On Deck draws other titles from the current profile's Home

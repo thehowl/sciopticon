@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Verify what Up Next actually shows and requests for an unstarted episode."""
+import http.server
+import json
+import os
+import subprocess
+import tempfile
+import threading
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import test_linux_tv as rig
+from test_buffering import SlowLink
+from test_device_login import actions
+from test_linux_tv import drive, read_log, wait_log, wait_screen
+from test_playback_control import login, start
+from test_server_features import api, server
+from test_titles import media, setup
+
+
+class EpisodePreview(SlowLink):
+    def do_PUT(self):
+        if self.server.refuse and urlsplit(self.path).path.endswith("/settings/values/playback.auto_play_next"):
+            self.rfile.read(int(self.headers["content-length"]))
+            self.send_error(403)
+            return
+        super().dispatch()
+
+    def do_POST(self):
+        if not urlsplit(self.path).path.endswith("/shuffles"):
+            return super().dispatch()
+        request = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        result = api(self.server.origin, "shuffles", request, self.server.headers)
+        result["next"].update(title="The Lighthouse", runtime=47, overview="A storm sweeps across the harbor.",
+                              poster_url="/preview/shuffle.png", poster_is_episode_still=True,
+                              user_state=None, position_seconds=None, machine_translated_fields=["overview"])
+        self.reply(json.dumps(result).encode(), "application/json", 201)
+
+    def do_GET(self):
+        link = self.server
+        path = urlsplit(self.path).path
+        if path.endswith("/seasons/1/episodes"):
+            result = api(link.origin, self.path.split("/api/v2/", 1)[1], headers=link.headers)
+            second = result["items"][1]
+            second.update(title="The Lighthouse", runtime=47, overview="A storm sweeps across the harbor. " * 12,
+                          still_url=f"/preview/{link.scene}.png", still_is_episode_still=link.still,
+                          user_data=link.state, machine_translated_fields=["overview"])
+            self.reply(json.dumps(result).encode(), "application/json")
+        elif path.startswith("/preview/"):
+            link.requests.append(path)
+            self.reply(link.image, "image/png")
+        else:
+            super().dispatch()
+
+    def reply(self, body, kind, status=200):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def rendered_text(frame):
+    # Separate light lettering from video bars showing through the Gamescope HUD.
+    ink = subprocess.check_output(["convert", str(frame), "-alpha", "off", "-colorspace", "Gray",
+                                   "-threshold", "62%", "-negate", "png:-"])
+    return subprocess.check_output(["tesseract", "stdin", "stdout", "--psm", "6"], input=ink).decode().lower()
+
+
+def exercise(root, link):
+    password, link.headers, _, _ = setup(link.origin)
+    link.image = subprocess.check_output(["convert", "-size", "320x180", "xc:#f67a22", "png:-"])
+    link.requests = []
+    link.refuse = True
+    link.scene, link.still, link.state = "open", True, None
+    login(root / "app", f"http://127.0.0.1:{link.server_port}", password)
+    # Leave a movie on the shelf to exercise the shortest available layout.
+    mark = start()
+    drive.tap("RB", .5)
+    actions("Back")
+    wait_log("acknowledged=true", after=mark)
+    drive.tap("RB", .6)
+    wait_log("library-loaded:Shows:")
+
+    def check_preview(mark, name, image, overview):
+        # VLC can report PLAYING before the first frame enables input.
+        wait_log("player-started:", after=mark)
+        wait_screen(.3)
+        drive.tap("X", .4)
+        wait_log("video-state:PAUSED", after=mark)
+        assert f"/preview/{name}.png" not in link.requests
+        actions("Down")
+        wait_screen(.5)
+        frame = rig.shot("next-" + name)
+        assert (f"/preview/{name}.png" in link.requests) == image, (name, link.requests)
+        # Verify the orange swatch reached the screen, including the native player's overlay.
+        swatch = rig.run(["convert", str(frame), "-alpha", "off", "-fuzz", "4%", "-fill", "black", "+opaque", "#f67a22",
+                          "-fill", "white", "-opaque", "#f67a22", "-format", "%[fx:mean]", "info:"])
+        assert (float(swatch.stdout) > .01) == image, (name, swatch.stdout)
+        text = rendered_text(frame)
+        assert "lighthouse" in text and "47m" in text, text
+        assert ("harbor" in text) == overview and ("translated" in text) == overview, text
+        assert "player-play:" not in read_log()[mark:]
+        print(f"PASS {name}: title and runtime, artwork={image}, translated description={overview}")
+
+    def preview(name, image, overview, *, still=True, state=None):
+        link.scene, link.still, link.state = name, still, state
+        mark = start()
+        wait_log("next-ready:season=1:episode=2", after=mark)
+        wait_log("on-deck:count=1", after=mark)
+        check_preview(mark, name, image, overview)
+
+    def relaunch(settings):
+        rig.start_app(None)
+        wait_log("home-loaded:")
+        wait_log(settings)
+        wait_screen(.65)
+        drive.tap("RB", .5)
+        drive.tap("RB", .5)
+        wait_log("library-loaded:Shows:")
+
+    def finish(mark):
+        actions("Back")
+        drive.tap("X", .5)
+        drive.tap("right", .5, hold=7.6)
+        wait_log("player-ended:session=", 12, after=mark)
+
+    preview("open", True, True)
+    mark = len(read_log())
+    actions("Right Right Select Left")
+    text = rendered_text(rig.shot("next-retry"))
+    assert "retry" in text and "autoplay:true" not in read_log()[mark:], text
+    link.refuse = False
+    actions("Right Select")
+    wait_log("autoplay:true", after=mark)
+    actions("Down Up Select")
+    wait_log("autoplay:false", after=mark)
+    assert "player-started:" not in read_log()[mark:]
+    print("PASS autoplay retries a refused save and keeps focus after returning from On deck")
+    actions("Back Back")
+    wait_log("acknowledged=true", after=mark)
+    rig.stop_app()
+    for key in ("images", "overviews"):
+        api(link.origin, "settings/values/catalog.hide_unwatched_episode_" + key + "?scope=profile",
+            dict(value=True), link.headers, method="PUT")
+    relaunch("autoplay=false:images=true:overviews=true")
+    preview("unknown", False, False, still=None)
+    actions("Back Back")
+    preview("series-art", True, False, still=False)
+    actions("Back Back")
+    preview("started", True, True, state=dict(is_in_progress=True))
+    mark = len(read_log())
+    finish(mark)
+    actions("Right Right Select")
+    wait_log("autoplay:true", after=mark)
+    wait_screen(5.5)
+    assert "player-started:" not in read_log()[mark:]
+    print("PASS enabling autoplay after the credits leaves the current choice to the viewer")
+    mark = len(read_log())
+    actions("Left Left Select")
+    wait_log("episode=S01E02", after=mark)
+    wait_log("video-state:PLAYING", after=mark)
+    actions("Back")
+    wait_log("acknowledged=true", after=mark)
+    print("PASS Play next still starts the advertised episode")
+    rig.stop_app()
+    api(link.origin, "settings/values/catalog.hide_unwatched_episode_overviews?scope=profile",
+        dict(value=False), link.headers, method="PUT")
+    relaunch("autoplay=true:images=true:overviews=false")
+    actions("Select")
+    wait_log("episodes-loaded:season=1:count=2")
+    drive.tap("Y", .45)
+    mark = len(read_log())
+    actions("Down Down Select")
+    wait_log("shuffle-ready:next=true", after=mark)
+    wait_log("video-state:PLAYING", after=mark)
+    check_preview(mark, "shuffle", False, True)
+    mark = len(read_log())
+    finish(mark)
+    actions("Right Right Right Right Select")
+    wait_log("autoplay:false", after=mark)
+    actions("Select")
+    wait_log("autoplay:true", after=mark)
+    wait_screen(5.5)
+    assert "shuffle-advanced" not in read_log()[mark:]
+    actions("Left Select")
+    wait_log("back:Detail", after=mark)
+    print("PASS autoplay persists, navigation cancels the shuffle countdown and Stop shuffling still works")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Run with Python assertions enabled")
+    rig.STATE.mkdir(parents=True, exist_ok=True)
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = rig.NO_BUS
+    with tempfile.TemporaryDirectory(dir=rig.STATE) as folder:
+        root = Path(folder).resolve()
+        media(root / "media")
+        with server(root / "media") as base, http.server.ThreadingHTTPServer(("127.0.0.1", 0), EpisodePreview) as link:
+            link.origin, link.media, link.changes = base, None, ["unthrottled"]
+            threading.Thread(target=link.serve_forever, daemon=True).start()
+            try:
+                exercise(root, link)
+            finally:
+                rig.stop_app()
+                link.shutdown()

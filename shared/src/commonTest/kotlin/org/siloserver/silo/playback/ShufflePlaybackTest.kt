@@ -9,6 +9,7 @@ import io.ktor.http.content.TextContent
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import org.siloserver.silo.model.section.SectionItem
 import org.siloserver.silo.model.shuffle.ShuffleScope
 import org.siloserver.silo.network.*
 import org.siloserver.silo.network.apiv2.ApiV2Gate
@@ -106,6 +107,21 @@ class ShufflePlaybackTest {
         } finally {
             client.close()
         }
+    }
+
+    @Test fun previewUsesTheHashOfTheSelectedImage() {
+        val episode = SectionItem("e", "episode", "Pilot", posterUrl = "/still", backdropUrl = "/series",
+            backdropThumbhash = "series hash", posterIsEpisodeStill = true, backdropIsEpisodeStill = false,
+            machineTranslatedFields = listOf("overview"))
+        val pick = episode.toShuffleNextPick()
+        assertEquals("/still", pick.stillUrl)
+        assertNull(pick.stillThumbhash)
+        assertEquals(true, pick.stillIsEpisodeStill)
+        assertEquals(listOf("overview"), pick.machineTranslatedFields)
+        val fallback = episode.copy(posterUrl = null, posterThumbhash = "still hash").toShuffleNextPick()
+        assertEquals("/series", fallback.stillUrl)
+        assertEquals("series hash", fallback.stillThumbhash)
+        assertEquals(false, fallback.stillIsEpisodeStill)
     }
 
     @Test fun aScopeWithOnePlayableItemIsFinished() = runTest {

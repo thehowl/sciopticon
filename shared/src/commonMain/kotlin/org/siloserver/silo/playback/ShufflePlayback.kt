@@ -31,6 +31,8 @@ data class ShuffleNextPick(
     val episodeLabels: String? = null,
     /** The episode's air date, YYYY-MM-DD. */
     val airDate: String? = null,
+    val stillIsEpisodeStill: Boolean? = null,
+    val machineTranslatedFields: List<String> = emptyList(),
 )
 
 /** Keep the season number until the player can format it in the viewer's language. */
@@ -51,6 +53,9 @@ fun Shuffle.nextPickAfter(playingContentId: String): ShuffleNextPick? =
 
 internal fun SectionItem.toShuffleNextPick(): ShuffleNextPick {
     val episode = type == "episode"
+    // Episode posters are wide stills. Movie posters are portraits. Keep
+    // the placeholder and spoiler flag with the image they describe.
+    val usePoster = episode && !posterUrl.isNullOrBlank()
     return ShuffleNextPick(
         contentId = contentId,
         isEpisode = episode,
@@ -58,11 +63,11 @@ internal fun SectionItem.toShuffleNextPick(): ShuffleNextPick {
         seriesTitle = seriesTitle.takeIf { episode },
         seasonNumber = if (episode) seasonNumber ?: 0 else 0,
         episodeNumber = if (episode) episodeNumber ?: 0 else 0,
-        // An episode card's poster is its 16:9 still; a movie's poster is
-        // portrait, so the post-roll shows its backdrop instead.
-        stillUrl = (if (episode) posterUrl else null) ?: backdropUrl,
-        stillThumbhash = (if (episode) posterThumbhash else null) ?: backdropThumbhash,
+        stillUrl = if (usePoster) posterUrl else backdropUrl,
+        stillThumbhash = if (usePoster) posterThumbhash else backdropThumbhash,
+        stillIsEpisodeStill = if (usePoster) posterIsEpisodeStill else backdropIsEpisodeStill,
         overview = overview,
+        machineTranslatedFields = machineTranslatedFields,
         runtimeMinutes = runtime ?: 0,
         isUnwatched = episode && EpisodeSpoilers.isUnwatched(this),
         episodeLabels = episodeLabels.takeIf { episode },

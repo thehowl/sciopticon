@@ -80,6 +80,7 @@ python3 rig/test_remote_episode.py  # approved phone and reordered episode track
 python3 rig/test_remote_launch.py   # launch from a phone during standby or solo video (Python 3.13+)
 python3 rig/test_speed_hold.py      # temporary 2× and restoration of the previous rate (Python 3.13+)
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
+python3 rig/test_up_next.py   # previews, spoilers and autoplay (Tesseract with English data)
 python3 rig/test_library_rows.py  # profile-specific Home and library rows
 python3 rig/test_legacy_taps.py  # local audiobook skips and explicit import after upgrade
 python3 rig/test_badges.py    # profile isolation and badge placement at 1280×800
@@ -283,6 +284,11 @@ the file changes and cancelling outstanding requests when playback closes.
 The viewing suite covers a profile switch, saved and temporary library
 filters, clearing a device override, saved rewind time, skip and undo,
 early Up Next and resetting playback without clearing profile spoiler settings.
+The Up Next suite checks both the artwork requests and the displayed
+pixels. It reads the episode title, runtime and translated description
+from screenshots, retries a refused autoplay change and checks focus after
+visiting On deck. It also checks spoiler settings during shuffle and
+verifies that changing autoplay leaves a cancelled countdown stopped.
 The subtitle style suite checks that previewing a custom opacity preserves
 it, that confirmed profile edits reach a second display and that device
 overrides leave that display alone. It samples rendered text after a restart.

@@ -699,7 +699,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
 private fun EpisodeListItem.heading(labels: String?): String =
     listOfNotNull(label(labels), title?.trim()?.takeIf { it.isNotEmpty() }).joinToString("   ")
 
-private fun EpisodeListItem.description() =
+internal fun EpisodeListItem.description() =
     overview?.trim()?.takeIf { it.isNotEmpty() }?.markTranslation(machineTranslatedFields)
 
 @Composable
