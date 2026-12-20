@@ -12,6 +12,7 @@ import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.FileVersion
 import org.siloserver.silo.model.catalog.LeafItemUserData
 import org.siloserver.silo.model.catalog.PlaybackVariant
+import org.siloserver.silo.model.catalog.WatchDetail
 import org.siloserver.silo.model.catalog.initialSeasonForDisplay
 import org.siloserver.silo.model.playback.AudioPassthroughCapabilities
 import org.siloserver.silo.model.playback.CAPABILITY_EVIDENCE_DECLARED
@@ -366,6 +367,12 @@ private suspend fun CatalogRepository.seriesTarget(seriesId: String, libraryId: 
 // -1 means subtitles were explicitly switched off and stays off the wire.
 data class VersionTracks(val version: FileVersion, val audioIndex: Int?, val subtitleIndex: Int?)
 
+// A new launch of the same title still replaces the player. The first mount
+// uses the accepted plan; a local retry reads the tracks again for this owner.
+class PhoneLaunch(val owner: AuthScopeSnapshot, val pinsVersion: Boolean) {
+    internal var prepared: DesktopPlaybackSession? = null
+}
+
 // File changes carry an exact file-local time, including on retry. Only a
 // normal resume translates a whole-title position and applies skip-back.
 data class VideoFileChange(val fromId: Int, val betweenParts: Boolean, val quality: String, val bitrate: Int?)
@@ -395,7 +402,8 @@ private fun FileVersion.episodeSubtitles() = buildPlaybackSubtitleChoices(subtit
 suspend fun startDesktopPlayback(
     appState: SiloAppState,
     route: AppRoute.Player,
-    video: VideoEngine,
+    useMpv: Boolean,
+    verifiedDetail: WatchDetail? = null,
 ): DesktopPlaybackResult {
     val profile = appState.activeProfile
         ?: return DesktopPlaybackResult.Failed("No active profile. Choose a profile and try again.")
@@ -405,12 +413,17 @@ suspend fun startDesktopPlayback(
     } else route.contentId
 
     val change = route.fileChange
-    val owner = (if (change != null) route.selections?.owner else appState.catalogRepository.captureWatchAuthority())
-        ?: return DesktopPlaybackResult.Failed("Your session is not ready. Sign in again.")
-    val watchResult = appState.catalogRepository.getWatchDetail(playableId, owner, route.libraryId, route.fileId)
-    val watchDetail = when (watchResult) {
-        is ApiResult.Success -> watchResult.data
-        is ApiResult.Error -> return DesktopPlaybackResult.Failed(watchResult.message.ifBlank { watchResult.error })
+    val launch = route.phoneLaunch
+    val owner = when {
+        launch != null -> launch.owner
+        change != null -> route.selections?.owner
+        else -> appState.catalogRepository.captureWatchAuthority()
+    } ?: return DesktopPlaybackResult.Failed("Your session is not ready. Sign in again.")
+    val watchDetail = verifiedDetail ?: when (
+        val watch = appState.catalogRepository.getWatchDetail(playableId, owner, route.libraryId, route.fileId)
+    ) {
+        is ApiResult.Success -> watch.data
+        is ApiResult.Error -> return DesktopPlaybackResult.Failed(watch.message.ifBlank { watch.error })
         is ApiResult.NetworkError -> return DesktopPlaybackResult.Failed("Couldn't reach the server.")
     }
     if (watchDetail.versions.isEmpty()) {
@@ -442,8 +455,8 @@ suspend fun startDesktopPlayback(
         change != null -> change.bitrate
         else -> settings.bitrate
     }
-    val native = video is MpvVideoEngine && audio == null && route.party == null
-    val toneMapHdr = native && video.canToneMap
+    val native = useMpv && audio == null && route.party == null
+    val toneMapHdr = native && mpvCanToneMap
     val auto = appState.autoVideo(quality, cap, estimate, toneMapHdr)
     val selected = audio?.track?.fileId ?: route.fileId
     val versions = watchDetail.versions
@@ -489,9 +502,10 @@ suspend fun startDesktopPlayback(
             (picks.subtitleIndex ?: -1) >= 0 && picks.version.subtitleTracks != choice.subtitleTracks)) {
         return DesktopPlaybackResult.Failed("The tracks for this version changed. Choose them again.")
     }
+    val pinned = route.fileId != null && launch?.pinsVersion != false
     val selections = if (route.party == null && audio == null) {
         if (carried != null && (route.fileId == null || change?.betweenParts == true)) carried
-        else VideoSelections(owner, titleId, choice.takeIf { route.fileId != null }, picks, carried)
+        else VideoSelections(owner, titleId, choice.takeIf { pinned }, picks, carried)
     } else null
     // A resume can land on a different disc than the one the picker showed.
     val localPicks = picks?.takeIf { choice.fileId == version.fileId }
@@ -542,7 +556,7 @@ suspend fun startDesktopPlayback(
         subtitleTrackId = subtitleIndex?.let { "file:${version.fileId}:subtitle:$it" },
         subtitleTrackIndex = subtitleIndex,
         startPosition = resolutionStart,
-        allowAlternateVersions = if (route.fileId != null) false else null,
+        allowAlternateVersions = if (pinned) false else null,
         watchPartyPreparation = route.party?.preparation,
         progressPersistence = if (audio != null || parts != null) ProgressPersistenceV3.CLIENT else ProgressPersistenceV3.SERVER,
         clientFeatures = playbackClientFeaturesV3(context, pausedTimeout = audio == null) +

@@ -34,7 +34,7 @@ Sciopticon on `main` and [Silo for Android](https://github.com/Silo-Server/silo-
 | Offline downloads | No | Movies, shows, audiobooks and books | No |
 | E-book and comic reader | No | Yes, with bookmarks and reading progress | No |
 | Picture-in-picture | No | Outside Watch Party | No |
-| Phone remote | Start and control playback | Control a TV or paired Roku | Control solo video already playing, with approval |
+| Phone remote | Start and control playback | Start and control playback on a TV or paired Roku | Start and control solo video on the same server and profile, with approval |
 | Send to Chromecast | No | Yes | No |
 | 4K, HDR and Dolby Vision | On supported devices | On supported devices | 4K direct play; bundled mpv can map HDR10 and HLG to SDR on the GPU. No Dolby Vision output. |
 | Match display refresh rate to video | Optional | Automatic when supported | No |
@@ -85,7 +85,7 @@ The installer accepts `SCIOPTICON_INSTALL_ROOT` (default `~/apps/sciopticon`) an
 - **No Steam shortcut or artwork:** Restart Steam. If needed, add `~/.local/share/applications/sciopticon.desktop` as a non-Steam game. To refresh artwork, exit Steam fully and rerun the installer.
 - **Keyboard stays closed:** Use the shortcut shown beside **Keyboard** while editing, or choose **Use a code** at sign-in.
 - **Server missing:** Enter Silo’s main web address. Check that you haven’t used the Jellyfin compatibility port.
-- **Android can’t find Sciopticon:** Discovery starts with solo video. Check **Playback → Remote Control** and use the same server and local network on both devices. Allow multicast and direct connections. Approve each phone connection on the Deck only if you requested it.
+- **Android can’t find Sciopticon:** Open **Play from phone** in the profile menu or play a solo video. Check **Settings → Remote Control**. Use the same network, server and profile on both devices. Allow multicast and direct connections. Approve only connections you requested.
 - **Player missing:** Keep the entire archive together and launch `run-sciopticon.sh`. Bundled mpv needs a composited X11 or Xwayland display. Windowed playback needs VLC.
 - **Stuttering video:** Check **Settings → System information** for the last decoder. Try a lower quality or switch to software decoding.
 - **Sign-in is temporary:** Unlock the desktop keyring or restore the original `state.key` alongside `state.enc`, then reopen Sciopticon. Keep both files private.

@@ -76,8 +76,10 @@ internal class RemotePlayer(
             hasNextEpisode = nextTitle() != null, nextEpisodeTitle = nextTitle(),
         )
 
+    val ready get() = !loading && !busy() && !changing()
+
     fun control(command: Command): Boolean {
-        if (choices == null || busy() || changing()) return false
+        if (choices == null || !ready) return false
         when (command.name) {
             Command.Play -> if (!isPlaying()) toggle()
             Command.Pause -> if (isPlaying()) toggle()

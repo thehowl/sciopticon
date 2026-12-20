@@ -84,6 +84,10 @@ fun nativePlaybackAvailable(): Boolean = runCatching {
     }
 }.getOrDefault(false)
 
+// The bundled GPU renderer maps tagged PQ and HLG video to its SDR target.
+// XImage output and arbitrary external executables have no such guarantee.
+internal val mpvCanToneMap get() = directRendering && mpvExecutable == packageRoot?.resolve("resources/player/mpv")
+
 /**
  * mpv embeds a video surface in the main window. Keep mpv in a child process:
  * libmpv and AWT both replace the process-wide X11 error handler. The IPC
@@ -92,9 +96,6 @@ fun nativePlaybackAvailable(): Boolean = runCatching {
 class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : VideoEngine {
     private var controlsVisible = true
     override val name = "mpv"
-    // The bundled GPU renderer maps tagged PQ and HLG video to its SDR target.
-    // XImage output and arbitrary external executables have no such guarantee.
-    internal val canToneMap get() = directRendering && mpvExecutable == packageRoot?.resolve("resources/player/mpv")
     private val windowId = Native.getWindowID(window)
     // Both bundled mpv and Java 21 reject 107-byte socket paths, even
     // though the kernel can fit that many bytes plus a terminator.

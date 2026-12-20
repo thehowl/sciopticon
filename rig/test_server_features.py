@@ -301,6 +301,7 @@ def host_controls(base, headers, jar):
 
 
 def party(base, headers, jar):
+    before_party = len(read_log())
     drive.tap("START", .35)
     actions("Down Select")
     wait_log("navigate:Settings")
@@ -367,6 +368,8 @@ def party(base, headers, jar):
     wait_log("party-confirm:End", after=mark)
     actions("Down Select")
     wait_log("back:Detail")
+    assert "remote:listening:" not in read_log()[before_party:]
+    print("PASS Watch Party stays out of phone discovery as host and guest")
     print("PASS stopped playback, returned to the lobby and ended the room")
 
 

@@ -23,6 +23,7 @@ import org.siloserver.silo.domain.MediaActionsCoordinator
 import org.siloserver.silo.linux.platform.DesktopCleartextConsent
 import org.siloserver.silo.linux.platform.AppUpdates
 import org.siloserver.silo.linux.playback.EpisodeLocation
+import org.siloserver.silo.linux.playback.PhoneLaunch
 import org.siloserver.silo.linux.playback.VersionTracks
 import org.siloserver.silo.linux.playback.VideoFileChange
 import org.siloserver.silo.linux.playback.VideoSelections
@@ -186,7 +187,9 @@ sealed interface AppRoute {
         val versionTracks: VersionTracks? = null,
         val selections: VideoSelections? = null,
         val fileChange: VideoFileChange? = null,
+        val phoneLaunch: PhoneLaunch? = null,
     ) : AppRoute
+    data object ReceiveVideo : AppRoute
     data class Party(val item: WatchPartyItem? = null) : AppRoute
     data object Experimental : AppRoute
     data object Settings : AppRoute

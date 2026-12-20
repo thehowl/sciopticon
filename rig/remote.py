@@ -25,14 +25,18 @@ def phone(port):
     context.set_psk_client_callback(lambda hint: ("silo-cast", b"silo-cast-v1"))
     with socket.create_connection(("127.0.0.1", port), timeout=7) as raw:
         with context.wrap_socket(raw) as link, link.makefile("rb") as stream:
+            def payload_key(kind):
+                first, *rest = kind.split("_")
+                return first + "".join(word.title() for word in rest)
+
             def send(kind, **args):
                 obj = {"v": 2, "type": kind}
                 if args:
-                    obj[kind] = args
+                    obj[payload_key(kind)] = args
                 data = json.dumps(obj).encode()
                 link.sendall(struct.pack("!I", len(data)) + data)
 
-            def receive(kind="state", matches=lambda s: True):
+            def receive(kind="state", matches=lambda s: True, skip_state=False):
                 start = time.monotonic()
                 while time.monotonic() - start < 12:
                     length, = struct.unpack("!I", stream.read(4))
@@ -40,10 +44,13 @@ def phone(port):
                     message = json.loads(stream.read(length))
                     if message["type"] == "ping":
                         send("pong")
+                    elif skip_state and message["type"] == "state":
+                        continue
                     else:
                         assert message["type"] == kind, (message["type"], kind)
-                        if matches(message[kind]):
-                            return message[kind]
+                        payload = message[payload_key(kind)]
+                        if matches(payload):
+                            return payload
                 raise TimeoutError(kind)
 
             tv = receive("hello")
@@ -52,6 +59,14 @@ def phone(port):
             hello = dict(role="phone", deviceName="Rig Phone", deviceId="test-phone",
                          serverId=tv["serverId"], supportedVersions=[2], features=["close_reason"])
             yield send, receive, hello
+
+
+def discover(url, playing=True):
+    jdk = os.environ.get("SCIOPTICON_JDK") or os.environ.get("JAVA_HOME")
+    java = str(Path(jdk) / "bin/java") if jdk else "java"
+    server = base64.urlsafe_b64encode(url.rstrip("/").encode()).decode().rstrip("=")
+    return int(subprocess.check_output([java, "-cp", qr_classpath(), DIR / "FindReceiver.java",
+                                        server, str(int(playing))], timeout=20))
 
 
 def exercise():
@@ -65,10 +80,7 @@ def exercise():
             drive.action("Down")
         wait_screen(.25)
 
-    jdk = os.environ.get("SCIOPTICON_JDK") or os.environ.get("JAVA_HOME")
-    java = str(Path(jdk) / "bin/java") if jdk else "java"
-    server = base64.urlsafe_b64encode(SCIOPTICON_URL.rstrip("/").encode()).decode().rstrip("=")
-    port = int(subprocess.check_output([java, "-cp", qr_classpath(), DIR / "FindReceiver.java", server], timeout=20))
+    port = discover(SCIOPTICON_URL)
     assert 0 < port <= 65535
     print("PASS SiloCast advertises playing video automatically on the current server")
     remote_option()

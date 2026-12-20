@@ -225,6 +225,7 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
             appState.trace("tab:ForYou")
         })
         add(shortcut("Accounts and servers") { appState.navigate(AppRoute.Accounts) })
+        add(shortcut("Play from phone") { appState.navigate(AppRoute.ReceiveVideo) })
         if (updates.enabled) add(TvOption(updates.label) { updates.activate() })
         add(shortcut("Sign out…", appState::signOut))
         add(shortcut("Exit Sciopticon", onExit))
@@ -448,7 +449,8 @@ private fun ProfileMenuOverlay(
                 .background(TvColors.SurfaceVariant)
                 .border(1.dp, TvColors.Outline, TvPanelShape)
                 .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
+            // Leave room for the controller hints at 720p with all shortcuts enabled.
+            verticalArrangement = Arrangement.spacedBy(if (menuItems.size >= 10) 5.dp else 7.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(

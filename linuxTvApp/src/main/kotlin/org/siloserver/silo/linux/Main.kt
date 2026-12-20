@@ -71,6 +71,7 @@ import org.siloserver.silo.linux.screens.PairDeviceScreen
 import org.siloserver.silo.linux.screens.ListeningState
 import org.siloserver.silo.linux.screens.PlayerScreen
 import org.siloserver.silo.linux.screens.ProfilesScreen
+import org.siloserver.silo.linux.screens.ReceiveVideoScreen
 import org.siloserver.silo.linux.screens.RequestsScreen
 import org.siloserver.silo.linux.screens.ServerSetupScreen
 import org.siloserver.silo.linux.screens.ExtrasScreen
@@ -241,7 +242,12 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
     val music = rememberThemeMusic(appState, playerWindow)
     NotificationUpdates(appState)
     Box(Modifier.fillMaxSize().background(TvColors.Background)) {
-        when (val route = appState.route) {
+        val route = appState.route
+        // Keep the approved connection when the waiting screen becomes a player.
+        val remote = if (route == AppRoute.ReceiveVideo || route is AppRoute.Player) {
+            rememberVideoRemote(appState, useMpv = playerWindow != null)
+        } else null
+        when (route) {
             AppRoute.Starting -> LoadingView("Starting Sciopticon…")
             AppRoute.ServerSetup, AppRoute.AddServer -> ServerSetupScreen(appState, onExit, adding = route == AppRoute.AddServer)
             is AppRoute.Login -> LoginScreen(appState, route.serverUrl)
@@ -253,6 +259,7 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
             AppRoute.Shell -> ShellScreen(appState, onExit)
             is AppRoute.Detail -> key(route) { DetailScreen(appState, route, music) }
             is AppRoute.Extras -> ExtrasScreen(appState, route)
+            AppRoute.ReceiveVideo -> ReceiveVideoScreen(appState, remote)
             is AppRoute.Player -> {
                 // Replacing a pick keeps the same server shuffle. Leaving playback releases it.
                 DisposableEffect(route.shuffle) {
@@ -263,7 +270,6 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
                 if (confirm) {
                     SoloPlaybackPrompt(appState) { confirm = false }
                 } else {
-                    val remote = rememberVideoRemote(appState)
                     val listening = remember { ListeningState(appState) }
                     key(route) { PlayerScreen(appState, route, playerWindow, remote, listening) }
                 }

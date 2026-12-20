@@ -371,13 +371,23 @@ Added desktop platform actuals/sources:
     exit. The server chooses the next title and handles Pick another.
 - **Playback**
   - SiloCast v2 advertises solo video to Android Remote Control after the
-    first frame. Discovery defaults to on. Settings and the playback menu
+    first frame. **Play from phone** in the profile menu also lets the
+    viewer wait for a video without starting one on the Deck. Leaving
+    that screen for browsing stops discovery. Settings and the playback menu
     share the same per-server, account and profile preference on this device.
-    Playback advertises its server ID over local mDNS and adds the verified
+    Discovery defaults to on for both uses. Sciopticon advertises its
+    server ID and whether it is playing over local mDNS and adds the verified
     deployment identity when available. A slow identity probe can hold up
     the first announcement for at most a second. Each phone needs local
     approval before receiving the title, playback state or control. An approved
-    phone stays attached through track and quality changes and the next episode.
+    phone stays attached through launch, track and quality changes and the next episode.
+  - An approved phone on the same server and profile can start a movie or
+    episode. Each launch requires a fresh SiloCast handoff. Sciopticon uses
+    its saved login and ignores phone-supplied server addresses and credentials.
+    It verifies the file and track choices against Silo, converts Android’s
+    subtitle index to the playback order and honors explicit version pins.
+    A refused start leaves the current video in place. A start that finishes
+    after the phone disconnects or the viewer leaves is stopped.
   - Starts real Silo playback protocol v3 sessions through
     `PlaybackRepository.startPlaybackV3` with server capabilities/context, then
     plays the delivered stream through a local relay.
@@ -799,7 +809,7 @@ No external transcription or translation service was used.
   the UI, which costs CPU at high resolutions. Automatic bandwidth tests
   stay off when NetworkManager cannot establish the route's metering status.
 - **Platform scope:** the UI is in English. The app runs through Xwayland
-  on Wayland desktops. Casting new titles, Android launcher integration, deep links
+  on Wayland desktops. Chromecast, Android launcher integration, deep links
   and diagnostics upload are outside the current Linux implementation.
   The TV navigation omits phone-only reading and managed offline downloads.
 - **Data:** prefer HTTPS. Approving HTTP lets network observers see

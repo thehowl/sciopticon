@@ -174,7 +174,7 @@ internal fun PlayerScreen(
 ) {
     var request by remember { mutableStateOf(route) }
     var attempt by remember { mutableStateOf(0) }
-    var replacement by remember { mutableStateOf<DesktopPlaybackSession?>(null) }
+    var replacement by remember { mutableStateOf(route.phoneLaunch?.prepared) }
     var paused by remember { mutableStateOf(false) }
     val starts = remember { mutableIntStateOf(route.automaticStarts) }
     val canRenew = remember(request) { mutableStateOf(true) }
@@ -406,7 +406,8 @@ private fun PlayerAttempt(
         val cap = if (current.decoderMaxHeight != null) appState.viewing.bitrate else current.request.bandwidthCapKbps
         val change = VideoFileChange(current.sourceFileId, betweenParts, current.request.qualityPreference, cap)
         return route.copy(contentId = current.contentId, series = false, fileId = fileId, startPosition = localMs / 1000.0,
-            automaticStarts = automaticStarts, versionTracks = null, selections = current.selections, fileChange = change)
+            automaticStarts = automaticStarts, versionTracks = null, selections = current.selections, fileChange = change,
+            phoneLaunch = null)
     }
 
     // Keep the mounted decoder until the new session has a playable plan.
@@ -430,7 +431,7 @@ private fun PlayerAttempt(
         // can stop the new session without reopening the player.
         appState.scope.launch {
             val next = if (pick == null) current.renewVideo(appState, video, start / 1000.0)
-                else startDesktopPlayback(appState, pick, video)
+                else startDesktopPlayback(appState, pick, video is MpvVideoEngine)
             if (stopped || appState.route !== playerRoute) {
                 if (next is DesktopPlaybackResult.Ready) appState.stopPlayback(next.session.sessionId, null)
                 return@launch
@@ -763,7 +764,7 @@ private fun PlayerAttempt(
         }
         appState.awaitPlaybackStop()
         val result = when {
-            replacement == null -> startDesktopPlayback(appState, route, video)
+            replacement == null -> startDesktopPlayback(appState, route, video is MpvVideoEngine)
             video is MpvVideoEngine -> DesktopPlaybackResult.Ready(replacement)
             else -> replacement.withoutToneMapping(appState)
         }

@@ -77,6 +77,7 @@ python3 rig/test_titles.py    # watched status, grouped encodes, collections, sh
 python3 rig/test_detail_actions.py  # description focus, trailer permissions and delayed results
 python3 rig/test_remux.py     # start a growing HLS playlist with alternate audio
 python3 rig/test_remote_episode.py  # approved phone and reordered episode tracks (Python 3.13+)
+python3 rig/test_remote_launch.py   # launch from a phone during standby or solo video (Python 3.13+)
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
 python3 rig/test_library_rows.py  # profile-specific Home and library rows
 python3 rig/test_legacy_taps.py  # local audiobook skips and explicit import after upgrade
@@ -186,6 +187,13 @@ the new clock without stale track IDs. Once ready, the test checks the
 selected languages, pauses playback and stops the new session. It also
 checks temporary subtitle positioning with mpv, including older numeric
 values, and verifies that VLC declines the same command.
+
+The phone launch test uses SiloCast v2 over loopback. It checks local
+approval, server and profile matching, cancelled offers, missing tracks
+and files, refused starts and disconnects during startup. It checks the
+actual playback requests for version pins, resume rewind and subtitle
+order. It also resolves idle and playing mDNS records and verifies that
+turning Remote Control off prevents discovery in standby.
 
 The server features suite creates a loopback-only container from a locally
 available `ghcr.io/silo-server/silo-server:latest` image (`SCIOPTICON_RIG_IMAGE`

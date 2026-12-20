@@ -72,7 +72,7 @@ fun SettingsScreen(appState: SiloAppState, useMpv: Boolean) {
     val profile = appState.activeProfile
     val unread by appState.notifications.unreadCount.collectAsState()
     val server = appState.serverRegistry.activeEntry.value
-    val remote = rememberVideoRemote(appState)
+    val remote = rememberVideoRemote(appState, useMpv)
     val actions = listOfNotNull(
         SettingsRow("Switch profile", "Choose who’s watching. Each profile has its own lists and history.", "Profile and server") {
             appState.loadProfiles()
@@ -99,7 +99,7 @@ fun SettingsScreen(appState: SiloAppState, useMpv: Boolean) {
         SettingsRow("Languages and subtitles", "Set audio, subtitle and description languages. Choose a caption style.") { languages = true },
         remote?.let {
             SettingsRow("Remote Control    ·    " + if (it.enabled) "On" else "Off",
-                "Show Sciopticon on this network during solo video. You approve each phone before it sees the title or controls playback.",
+                "Let phones find Sciopticon during solo video or in Play from phone. You approve each connection before a phone can see, start or control a video.",
                 select = it::toggle)
         },
         SettingsRow("Display and startup", "Adjust poster size, badges and title art. Choose which profile opens at startup.",
