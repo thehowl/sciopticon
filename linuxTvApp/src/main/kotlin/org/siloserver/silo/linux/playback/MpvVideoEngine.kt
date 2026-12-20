@@ -96,10 +96,10 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
     // XImage output and arbitrary external executables have no such guarantee.
     internal val canToneMap get() = directRendering && mpvExecutable == packageRoot?.resolve("resources/player/mpv")
     private val windowId = Native.getWindowID(window)
-    // Linux limits pathname sockets to 107 bytes. A long JVM temp path
-    // otherwise makes mpv silently fall back to VLC before opening a file.
+    // Both bundled mpv and Java 21 reject 107-byte socket paths, even
+    // though the kernel can fit that many bytes plus a terminator.
     private val dir = Files.createTempDirectory("silo-video-").let { tmp ->
-        if (tmp.resolve("ipc").toString().toByteArray().size <= 107) tmp else {
+        if (tmp.resolve("ipc").toString().toByteArray().size < 107) tmp else {
             Files.delete(tmp)
             Files.createTempDirectory(Path.of("/tmp"), "silo-video-")
         }
