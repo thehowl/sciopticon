@@ -126,7 +126,7 @@ private class DetailAction(
 )
 
 @Composable
-fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMusicCoordinator) {
+fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMusicCoordinator, useMpv: Boolean) {
     val (contentId, libraryId, titleHint) = route
     var detail by remember { mutableStateOf<ItemDetail?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -327,8 +327,11 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     val card = cards.getOrNull(episodeIndex)
     val currentEpisode = (card as? EpisodeRailEntry.Episode)?.episode
     val target = currentEpisode?.takeIf { choseEpisode } ?: episodes.playTarget()
+    val playbackId = target?.contentId ?: item?.takeIf { it.type == "movie" || it.type == "episode" }?.contentId
+    var picker by remember(playbackId, reload) { mutableStateOf<TitlePicker?>(null) }
+    var selection by remember(playbackId, reload) { mutableStateOf<TitleSelection?>(null) }
     val playData = if (isSeries) target?.userData else item?.userData
-    val resume = playData.resumeSeconds()
+    val resume = selection?.takeIf { it.pinned }?.option?.resume ?: playData.resumeSeconds()
     val bookProgress = remember(item) { item?.takeIf { isAudiobookItemType(it.type) }?.let(::BookProgress) }
     val isBook = bookProgress != null
     var chaptersOpen by remember { mutableStateOf(false) }
@@ -420,18 +423,36 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         episodeKey = null
     }
 
+    fun episodeResume(episode: EpisodeListItem) =
+        if (episode.contentId == playbackId) resume else episode.userData.resumeSeconds()
+
     fun play(episode: EpisodeListItem?, start: Double) {
         if (item == null || (isSeries && episode == null)) return
+        val id = episode?.contentId ?: item.contentId
+        val choice = selection?.takeIf { it.option.detail.contentId == id }
         appState.openPlayer(
-            contentId = episode?.contentId ?: item.contentId,
+            contentId = id,
             libraryId = libraryId,
+            fileId = choice?.fileId,
             startPosition = start,
             titleHint = item.title,
+            versionTracks = choice?.tracks,
         )
     }
 
     val retry = seasonsError != null || episodesError != null
     val episodeLabel = target?.let { " ${it.label(item?.episodeLabels)}" }.orEmpty()
+    if (playbackId != null && !retry) picker?.let { menu ->
+        DetailPlaybackPicker(appState, playbackId, libraryId, episodeLabel.trim(), useMpv, menu, selection, { picker = null }) {
+            selection = it
+            picker = null
+        }
+        return
+    }
+    fun preferencesChanged() {
+        // A newer save in More supersedes the title row's track picks but not its file.
+        selection = selection?.takeIf { it.pinned }?.let { TitleSelection(it.option, true) }
+    }
     val playLabel = when {
         retry -> "Try again"
         isSeries && target == null -> if (episodesLoading || seasons.isEmpty()) "Loading…" else "No episodes"
@@ -486,6 +507,13 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             })
         }
         if (partyItem != null) add(DetailAction("Watch Party") { appState.navigate(AppRoute.Party(partyItem)) })
+        if (playbackId != null && !retry) {
+            for (menu in TitlePicker.entries) {
+                if (menu == TitlePicker.Version && (target?.files?.size ?: item?.versions.orEmpty().size) < 2) continue
+                val value = selection?.label(menu) ?: "Automatic"
+                add(DetailAction("", menu.icon, filled = false, tooltip = "${menu.name} · $value") { picker = menu })
+            }
+        }
         if (isBook) {
             val done = item?.userData?.played == true
             val change = WatchedChange(contentId, "audiobook", !done)
@@ -548,7 +576,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         zone = DetailZone.Episodes
         focusEpisode(entry)
         when (entry) {
-            is EpisodeRailEntry.Episode -> play(entry.episode, entry.episode.userData.resumeSeconds())
+            is EpisodeRailEntry.Episode -> play(entry.episode, episodeResume(entry.episode))
             is EpisodeRailEntry.Gap -> showGap = true
             is EpisodeRailEntry.Stack -> unfolded += entry.key
             is EpisodeRailEntry.Fold -> {
@@ -593,12 +621,12 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     }
     if (titleOptions && item != null) {
         TitleOptions(appState, item, libraryId, season, episodes, target.takeUnless { retry }, related, similar.orEmpty(), translation,
-            onChanged = { titleOptions = false; reload++ }, onBack = { titleOptions = false })
+            onPreferencesChanged = ::preferencesChanged, onChanged = { titleOptions = false; reload++ }, onBack = { titleOptions = false })
         return
     }
     val selected = options?.let { old -> episodes.find { it.contentId == old.contentId } ?: old }
     if (selected != null) {
-        EpisodeOptions(appState, selected, item?.episodeLabels, libraryId, episodeTranslation, partId, { partId = it }, onSaved = {
+        EpisodeOptions(appState, selected, item?.episodeLabels, libraryId, episodeTranslation, partId, { partId = it }, ::preferencesChanged, onSaved = {
             options = null
             reload++
         }, onBack = { options = null })
@@ -706,7 +734,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                         appState.trace("episode-options:season=${episode.seasonNumber}:episode=${episode.episodeNumber}")
                     }
                     TvAction.Select -> if (episodesError != null) reload++ else selectEpisode(index)
-                    TvAction.PlayPause -> episode?.let { play(it, it.userData.resumeSeconds()) }
+                    TvAction.PlayPause -> episode?.let { play(it, episodeResume(it)) }
                     else -> Unit
                 }
             }
@@ -754,6 +782,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 onRead = { information = true },
                 actionIndex = focusedIndex(),
                 actions = if (item == null) emptyList() else actions,
+                versionLabel = selection?.takeIf { it.pinned }?.option?.label,
                 cast = cast,
                 castIndex = castIndex,
                 onSelectCast = ::selectCast,
@@ -861,6 +890,7 @@ private fun EpisodeOptions(
     translation: TvOption?,
     partId: String?,
     onPart: (String) -> Unit,
+    onPreferencesChanged: () -> Unit,
     onSaved: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -934,7 +964,7 @@ private fun EpisodeOptions(
     }
     var versions by remember { mutableStateOf(false) }
     if (versions) {
-        Versions(appState, episode.contentId, libraryId, episode.label(labels)) { versions = false }
+        Versions(appState, episode.contentId, libraryId, episode.label(labels), onPreferencesChanged) { versions = false }
         return
     }
     TvOptionList(
@@ -998,6 +1028,7 @@ private fun DetailHero(
     onRead: () -> Unit,
     actionIndex: Int,
     actions: List<DetailAction>,
+    versionLabel: String?,
     cast: List<CastMember>,
     castIndex: Int,
     onSelectCast: (Int) -> Unit,
@@ -1141,7 +1172,7 @@ private fun DetailHero(
                     if (previewEntry != null) {
                         EpisodePreview(previewEntry, item, partId, onPart)
                     } else {
-                        val meta = metaLine(item, LocalShowAdvisoryAge.current)
+                        val meta = metaLine(item, LocalShowAdvisoryAge.current, versionLabel)
                         if (meta.isNotBlank()) {
                             Text(
                                 text = meta,
@@ -1212,8 +1243,9 @@ private fun DetailHero(
                             if (focused && action.tooltip != null) {
                                 Text(
                                     action.tooltip, color = TvColors.OnSurface, style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.matchParentSize().wrapContentSize(unbounded = true)
-                                        .offset(y = (-46).dp).background(TvColors.SurfaceElevated, TvCardShape)
+                                        .offset(y = (-46).dp).widthIn(max = 480.dp).background(TvColors.SurfaceElevated, TvCardShape)
                                         .padding(horizontal = 12.dp, vertical = 5.dp),
                                 )
                             }
@@ -1367,7 +1399,7 @@ private fun CastRow(members: List<CastMember>, index: Int, focused: Boolean, onS
     }
 }
 
-private fun metaLine(item: ItemDetail, showAdvisoryAge: Boolean): String = buildList {
+private fun metaLine(item: ItemDetail, showAdvisoryAge: Boolean, versionLabel: String?): String = buildList {
     if (item.userData?.played == true && item.type in listOf("movie", "series", "episode")) add("Watched")
     item.bookSeriesLine()?.let { add(it) }
     item.audiobook?.let { book ->
@@ -1388,7 +1420,7 @@ private fun metaLine(item: ItemDetail, showAdvisoryAge: Boolean): String = build
     } else if (item.runtime > 0 && !isAudiobookItemType(item.type)) add(formatRuntime(item.runtime))
     if (item.genres.isNotEmpty()) add(item.genres.take(3).joinToString(", "))
     item.titleRatings().forEach { add("${it.name} ${it.display}") }
-    item.overlaySummary?.formatSummary()?.let { add(it) }
+    (versionLabel ?: item.overlaySummary?.formatSummary())?.let { add(it) }
 }.joinToString("  ·  ")
 
 internal fun formatRuntime(minutes: Int): String {

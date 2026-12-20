@@ -20,7 +20,6 @@ import org.siloserver.silo.linux.playback.VersionTracks
 import org.siloserver.silo.linux.playback.audioCodecLabel
 import org.siloserver.silo.linux.playback.audioOption
 import org.siloserver.silo.linux.playback.inSubtitleMenuOrder
-import org.siloserver.silo.linux.playback.optionLabel
 import org.siloserver.silo.linux.playback.resumeSeconds
 import org.siloserver.silo.linux.playback.subtitleContext
 import org.siloserver.silo.linux.playback.subtitleOptions
@@ -48,6 +47,7 @@ import org.siloserver.silo.model.shuffle.canShuffleSeason
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.AuthScopeSnapshot
 import org.siloserver.silo.network.getOrNull
+import org.siloserver.silo.network.map
 import org.siloserver.silo.playback.VideoTimeline
 import org.siloserver.silo.playback.videoTimeline
 import org.siloserver.silo.player.DolbyVisionDetection
@@ -96,6 +96,7 @@ internal fun TitleOptions(
     related: List<ShelfLink>,
     similar: List<BrowseItem>,
     translation: TvOption?,
+    onPreferencesChanged: () -> Unit,
     onChanged: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -127,7 +128,7 @@ internal fun TitleOptions(
     }
     val episodeLabel = target?.label(item.episodeLabels)
     versionId?.let { id ->
-        Versions(app, id, libraryId, episodeLabel) { versionId = null }
+        Versions(app, id, libraryId, episodeLabel, onPreferencesChanged) { versionId = null }
         return
     }
 
@@ -202,7 +203,7 @@ internal fun FileVersion.videoLabel(): String = buildList {
     }
 }.joinToString(" · ")
 
-private class VersionOption(
+internal class VersionOption(
     val label: String, val file: FileVersion, val resume: Double, timeline: VideoTimeline?,
     val detail: WatchDetail, val owner: AuthScopeSnapshot, private val context: AutoSubtitleContext,
 ) {
@@ -210,13 +211,14 @@ private class VersionOption(
     // Older servers can omit the preferred track. The default flag alone can't
     // tell us what this profile will hear when the file has several tracks.
     private val tracks = file.audioTracks.orEmpty()
+    val audio = tracks.mapIndexed { i, track -> track.audioOption(i) }
     private val index = file.effectiveAudioTrackIndex?.takeIf { it in tracks.indices } ?: 0.takeIf { tracks.size == 1 }
     // On a later disc the track list may be different from the one shown here.
     private val laterPart = timeline != null && resume * 1000 >= timeline.current.endMs
-    val automaticAudio = index?.takeUnless { laterPart }?.let { tracks[it].optionLabel(it) }
+    val automaticAudio = index?.takeUnless { laterPart }?.let { audio[it].label }
     val inventory = buildPlaybackSubtitleChoices(file.subtitleTracks.orEmpty(), emptyList())
         .inSubtitleMenuOrder(context.preferredLanguage)
-    val subtitles = inventory.subtitleOptions()
+    val subtitles = listOf(TrackOption(-1, "Off")) + inventory.subtitleOptions()
 
     fun automaticSubtitle(audioIndex: Int? = null): String? {
         val audio = audioIndex ?: index ?: return null
@@ -227,6 +229,12 @@ private class VersionOption(
         // The resolver returns Silo's combined index, independent of display order.
         return subtitles.firstOrNull { it.id == selected.selectionIndex }?.label
     }
+
+    fun audioLabel(selection: VersionTracks) = audio.getOrNull(selection.audioIndex ?: -1)?.label
+        ?: automaticAudio?.let { "Automatic: $it" } ?: "Automatic"
+
+    fun subtitleLabel(selection: VersionTracks) = subtitles.firstOrNull { it.id == selection.subtitleIndex }?.label
+        ?: automaticSubtitle(selection.audioIndex)?.let { "Automatic: $it" } ?: "Automatic"
 
     private val codec = index?.let { tracks[it].codec } ?: file.codecAudio
     private val summary = listOfNotNull(label, audioCodecLabel(codec)).joinToString(" · ")
@@ -239,35 +247,18 @@ private class VersionOption(
     ).joinToString(" · ")
 }
 
-@Composable
-internal fun Versions(app: SiloAppState, id: String, libraryId: Int?, episodeLabel: String?, onBack: () -> Unit) {
-    var options by remember { mutableStateOf(emptyList<VersionOption>()) }
-    val focus = remember { mutableIntStateOf(0) }
-    var configuring by remember { mutableStateOf(false) }
-    var refreshing by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var attempt by remember { mutableStateOf(0) }
-    LaunchedEffect(attempt) {
-        error = null
-        val previous = options.getOrNull(focus.intValue)
-        val owner = previous?.owner ?: app.catalogRepository.captureWatchAuthority()
-        val result = owner?.let { app.catalogRepository.getWatchDetail(id, it, libraryId) }
-        refreshing = false
-        if (owner == null || result !is ApiResult.Success) {
-            options = emptyList()
-            configuring = false
-            focus.intValue = 0
-            error = result?.displayError("Couldn't load versions.") ?: "Please sign in again."
-            return@LaunchedEffect
-        }
-        val detail = result.data
-        val context = detail.subtitleContext(app.viewing, app.activeProfile)
+internal suspend fun SiloAppState.versionOptions(
+    id: String, libraryId: Int?, previous: VersionOption?,
+): ApiResult<List<VersionOption>>? {
+    val owner = previous?.owner ?: catalogRepository.captureWatchAuthority() ?: return null
+    return catalogRepository.getWatchDetail(id, owner, libraryId).map { detail ->
+        val context = detail.subtitleContext(viewing, activeProfile)
         val progress = detail.userData
         val editions = playbackEditions(detail.versions, detail.playbackVariants)
         val lastFile = detail.versions.firstOrNull { it.fileId == progress?.lastFileId }
         val lastEdition = editions.firstOrNull { progress?.lastFileId in it.fileIds }?.id
             ?: normalizedEditionKey(progress?.lastEditionKey)
-        options = editions.flatMap { edition ->
+        editions.flatMap { edition ->
             val choices = edition.versions.mapNotNull { file ->
                 val timeline = videoTimeline(detail.versions, file)
                 if (timeline != null && timeline.current != timeline.parts.first()) null else file to timeline
@@ -282,6 +273,32 @@ internal fun Versions(app: SiloAppState, id: String, libraryId: Int?, episodeLab
                 VersionOption(label, file, resume, timeline, detail, owner, context)
             }
         }
+    }
+}
+
+@Composable
+internal fun Versions(
+    app: SiloAppState, id: String, libraryId: Int?, episodeLabel: String?, onPreferencesChanged: () -> Unit, onBack: () -> Unit,
+) {
+    var options by remember { mutableStateOf(emptyList<VersionOption>()) }
+    val focus = remember { mutableIntStateOf(0) }
+    var configuring by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableStateOf(0) }
+    LaunchedEffect(attempt) {
+        error = null
+        val previous = options.getOrNull(focus.intValue)
+        val result = app.versionOptions(id, libraryId, previous)
+        refreshing = false
+        if (result !is ApiResult.Success) {
+            options = emptyList()
+            configuring = false
+            focus.intValue = 0
+            error = result?.displayError("Couldn't load versions.") ?: "Please sign in again."
+            return@LaunchedEffect
+        }
+        options = result.data
         // A preference changes Auto for every version. A fresh watch response
         // may also have reordered or removed the file we were configuring.
         if (previous != null) {
@@ -298,7 +315,7 @@ internal fun Versions(app: SiloAppState, id: String, libraryId: Int?, episodeLab
     }
     if (configuring) {
         val option = options[focus.intValue]
-        VersionTrackOptions(app, option, refreshing, refresh = { refreshing = true; attempt++ },
+        VersionTrackOptions(app, option, refreshing, refresh = { onPreferencesChanged(); refreshing = true; attempt++ },
             back = { configuring = false }) { position, tracks -> play(option, position, tracks) }
         return
     }
@@ -338,8 +355,6 @@ private fun VersionTrackOptions(
     back: () -> Unit, play: (Double, VersionTracks) -> Unit,
 ) {
     val file = option.file
-    val audio = remember(file) { file.audioTracks.orEmpty().mapIndexed { i, track -> track.audioOption(i) } }
-    val subtitles = remember(option) { listOf(TrackOption(-1, "Off")) + option.subtitles }
     // Keep one-play picks across preference updates only for the same inventory.
     var selection by remember(file.fileId, file.audioTracks, file.subtitleTracks) { mutableStateOf(VersionTracks(file, null, null)) }
     var page by remember { mutableStateOf<String?>(null) }
@@ -352,18 +367,18 @@ private fun VersionTrackOptions(
         }
         return
     }
-    val autoAudio = option.automaticAudio?.let { "Automatic: $it" } ?: "Automatic"
-    val autoSubtitle = option.automaticSubtitle(selection.audioIndex)?.let { "Automatic: $it" } ?: "Automatic"
     val kind = page
     if (kind != null) {
         val sound = kind == "Audio"
         val current = if (sound) selection.audioIndex else selection.subtitleIndex
-        val choices = listOf(null) + if (sound) audio else subtitles
+        val choices = listOf(null) + if (sound) option.audio else option.subtitles
         val active = choices.indexOfFirst { it?.id == current }
+        val automatic = if (sound) option.audioLabel(selection.copy(audioIndex = null))
+            else option.subtitleLabel(selection.copy(subtitleIndex = null))
         TvOptionList(kind, choices.map { track ->
             if (track?.unplayable == true) return@map track.unavailableOption()
             val index = track?.id
-            val label = track?.label ?: if (sound) autoAudio else autoSubtitle
+            val label = track?.label ?: automatic
             TvOption(if (index == current) "$label    ·    Selected" else label) {
                 selection = if (sound) selection.copy(audioIndex = index) else selection.copy(subtitleIndex = index)
                 page = null
@@ -374,12 +389,10 @@ private fun VersionTrackOptions(
     TvOptionList("Audio and subtitles", buildList {
         add(TvOption(option.start) { play(option.resume, selection) })
         if (option.resume > 0) add(TvOption("Start Over") { play(0.0, selection) })
-        if (audio.size > 1) {
-            val label = audio.firstOrNull { it.id == selection.audioIndex }?.label ?: autoAudio
-            add(TvOption("Audio    ·    $label") { page = "Audio" })
+        if (option.audio.size > 1) {
+            add(TvOption("Audio    ·    ${option.audioLabel(selection)}") { page = "Audio" })
         }
-        val label = subtitles.firstOrNull { it.id == selection.subtitleIndex }?.label ?: autoSubtitle
-        add(TvOption("Subtitles    ·    $label") { page = "Subtitles" })
+        add(TvOption("Subtitles    ·    ${option.subtitleLabel(selection)}") { page = "Subtitles" })
         when {
             option.detail.type == "movie" -> add(TvOption("Movie track preferences") { page = "Preferences" })
             option.detail.type == "episode" && !option.detail.seriesId.isNullOrBlank() ->

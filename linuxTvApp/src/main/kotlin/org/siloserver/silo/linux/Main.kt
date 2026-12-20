@@ -257,7 +257,7 @@ private fun SiloLinuxRoot(appState: SiloAppState, playerWindow: java.awt.Window?
             AppRoute.ManageProfiles -> ManageProfiles(appState)
             is AppRoute.AddProfile -> ManageProfiles(appState, route)
             AppRoute.Shell -> ShellScreen(appState, onExit)
-            is AppRoute.Detail -> key(route) { DetailScreen(appState, route, music) }
+            is AppRoute.Detail -> key(route) { DetailScreen(appState, route, music, useMpv = playerWindow != null) }
             is AppRoute.Extras -> ExtrasScreen(appState, route)
             AppRoute.ReceiveVideo -> ReceiveVideoScreen(appState, remote)
             is AppRoute.Player -> {

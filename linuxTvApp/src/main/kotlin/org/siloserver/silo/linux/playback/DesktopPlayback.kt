@@ -247,6 +247,15 @@ private fun SiloAppState.autoVideo(quality: String, cap: Int?, estimate: Int?, t
     return AutoVideoQuality(viewport.width, viewport.height, desktopCodecs, cap, estimate, toneMapHdr)
 }
 
+// Show the first part offered by the version picker, even when Resume crosses discs.
+internal suspend fun SiloAppState.previewVersion(detail: WatchDetail, owner: AuthScopeSnapshot, useMpv: Boolean): Int {
+    val estimate = connectionTests.currentEstimate(owner)
+    val quality = viewing.resolution
+    val auto = autoVideo(quality, viewing.bitrate, estimate, useMpv && mpvCanToneMap)
+    val file = selectPlaybackVersion(detail.versions, detail.userData?.lastFileId, quality, detail.playbackVariants, auto)
+    return firstPlaybackPart(detail.versions, file).fileId
+}
+
 private fun desktopPlaybackContext(
     caps: ClientCodecCapabilities,
     selectAudio: Boolean,
@@ -373,7 +382,11 @@ private suspend fun CatalogRepository.seriesTarget(seriesId: String, libraryId: 
 
 // The ordinals belong to this exact inventory. Null follows viewer settings;
 // -1 means subtitles were explicitly switched off and stays off the wire.
-data class VersionTracks(val version: FileVersion, val audioIndex: Int?, val subtitleIndex: Int?)
+data class VersionTracks(val version: FileVersion, val audioIndex: Int?, val subtitleIndex: Int?) {
+    internal fun matches(file: FileVersion) = version.fileId == file.fileId &&
+        (audioIndex == null || version.audioTracks == file.audioTracks) &&
+        ((subtitleIndex ?: -1) < 0 || version.subtitleTracks == file.subtitleTracks)
+}
 
 // A new launch of the same title still replaces the player. The first mount
 // uses the accepted plan; a local retry reads the tracks again for this owner.
@@ -517,10 +530,11 @@ suspend fun startDesktopPlayback(
     }
     val caps = desktopCodecs.copy(maxResolution = auto?.maxResolution(version))
     val audioTracks = version.audioTracks.orEmpty()
+    // Auto may change encodes after the viewer docks. Only the original file
+    // can use the menu's ordinals; other files resolve the saved track intent.
     val picks = route.versionTracks
-    if (picks != null && (picks.version.fileId != choice.fileId ||
-            picks.audioIndex != null && picks.version.audioTracks != choice.audioTracks ||
-            (picks.subtitleIndex ?: -1) >= 0 && picks.version.subtitleTracks != choice.subtitleTracks)) {
+    val changedAutoFile = selected == null && launch == null && picks?.version?.fileId != choice.fileId
+    if (picks != null && !changedAutoFile && !picks.matches(choice)) {
         return DesktopPlaybackResult.Failed("The tracks for this version changed. Choose them again.")
     }
     val pinned = route.fileId != null && launch?.pinsVersion != false
@@ -529,7 +543,7 @@ suspend fun startDesktopPlayback(
         else VideoSelections(owner, titleId, choice.takeIf { pinned }, picks, carried)
     } else null
     // A resume can land on a different disc than the one the picker showed.
-    val localPicks = picks?.takeIf { choice.fileId == version.fileId }
+    val localPicks = picks?.takeIf { !changedAutoFile && choice.fileId == version.fileId }
     val subtitleChoice = localPicks?.subtitleIndex ?: selections?.subtitle?.takeUnless { it.mode == EpisodeSubtitleMode.AUTO }
         ?.let { resolveEpisodeSubtitleIntent(it, version.episodeSubtitles()).trackIndex }
     val subtitleIndex = subtitleChoice?.takeIf { it >= 0 }

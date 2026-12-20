@@ -145,6 +145,10 @@ internal class ConnectionTests(private val app: SiloAppState) {
 
     suspend fun playbackStarting(scope: AuthScopeSnapshot): Int? {
         quietUntil = elapsedMs() + 60_000
+        return currentEstimate(scope)
+    }
+
+    suspend fun currentEstimate(scope: AuthScopeSnapshot): Int? {
         if (owner != scope || network?.metered != false) return null
         val best = currentReadings().maxOfOrNull { it.kbps } ?: return null
         return best.takeIf { withTimeoutOrNull(350) { link(scope.serverUrl) } == network }

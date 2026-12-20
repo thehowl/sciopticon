@@ -404,6 +404,12 @@ Added desktop platform actuals/sources:
     uncertain write and falls back to catalog membership on older servers. Owned
     collections can be created, renamed or deleted in For You. Renames
     and deletes use the server's edit token.
+  - The action row on a movie or series page lets you choose a version
+    before starting playback. **Audio** and **Subtitles** show the
+    current file and save choices for the movie or series on this profile.
+    **Automatic** clears the saved track preference. A failed save keeps
+    the picker open for retry. For one play, use **More → Play a version**
+    and open the file's track options.
   - On a series page, **More → Play a version** shows the episode that
     **Play** or **Resume** would start. Choosing another episode on the
     rail changes that target. The version picker groups files by edition
