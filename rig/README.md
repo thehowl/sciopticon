@@ -77,7 +77,7 @@ python3 rig/test_profile_return.py  # minimize on Xvfb; requires python3-xlib an
 python3 rig/test_alerts.py    # inbox, calendar, multi-episode previews and access changes (Tesseract with English data)
 python3 rig/test_series_links.py  # season and episode links, Specials, library scope, fallback and playback
 python3 rig/test_playback_control.py  # live session commands, markers and pause expiry
-python3 rig/test_alternate_version.py # chapters and markers when Silo switches files
+python3 rig/test_alternate_version.py # controls, chapters and markers when Silo switches files (Tesseract)
 python3 rig/test_version_switch.py # active track focus, reordered tracks and refused or late file switches
 python3 rig/test_video_parts.py # split movies and episodes, whole-title progress and phone control (Python 3.13+)
 python3 rig/test_seek_preview.py # thumbnail placement, title clock and buffered progress (Tesseract with English data)
@@ -95,8 +95,8 @@ python3 rig/test_track_preferences.py  # movie and series defaults, retry and on
 python3 rig/test_detail_actions.py  # description focus, track previews and trailers (Tesseract with English data)
 python3 rig/test_detail_playback.py  # title-row versions, profile tracks and episode selection (Tesseract with English data)
 python3 rig/test_detail_editions.py  # movie cuts, resume points and Auto within a cut (Tesseract with English data)
-python3 rig/test_remux.py     # start a growing HLS playlist with alternate audio
-python3 rig/test_remote_episode.py  # approved phone and reordered episode tracks (Python 3.13+)
+python3 rig/test_remux.py     # start a growing HLS playlist with alternate audio (Tesseract)
+python3 rig/test_remote_episode.py  # approved phone, playback controls and reordered tracks (Python 3.13+, Tesseract)
 python3 rig/test_remote_launch.py   # launch from a phone during standby or solo video (Python 3.13+)
 python3 rig/test_speed_hold.py      # temporary 2× and restoration of the previous rate (Python 3.13+)
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
@@ -110,6 +110,7 @@ python3 rig/test_library_rows.py  # profile-specific Home and library rows
 python3 rig/test_legacy_taps.py  # local audiobook skips and explicit import after upgrade
 python3 rig/test_badges.py    # profile isolation and badge placement at 1280×800
 python3 rig/test_buffering.py # throttle video, verify a lower plan and restore
+python3 rig/test_media_info.py # live throughput and playback in Media info (Tesseract with English data)
 python3 rig/test_connection.py # automatic test, redirects and four-stream comparison
 python3 rig/test_subtitle_style.py  # saved preferences and rendered subtitle color
 python3 rig/test_subtitle_scope.py  # profile and device changes from a paused video (Python 3.13+)
@@ -216,10 +217,11 @@ or device headers. It also checks cancellation, protocol and port editing,
 preservation of the base path and HTTP approval before setup.
 
 The remote episode test uses an approved SiloCast phone to change both
-audio and subtitles, then start the next episode. Both tracks move from
-second to first in the new file. During a delayed start the phone sees
-the new clock without stale track IDs. Once ready, the test checks the
-selected languages, pauses playback and stops the new session. It also
+audio and subtitles, then start the next episode. It reads the video size,
+codecs and track languages from the playback controls after each change.
+Both tracks move from second to first in the new file. During a delayed
+start the phone sees the new clock without stale track IDs. Once ready,
+the test checks the selected languages, pauses playback and stops the new session. It also
 checks temporary subtitle positioning with mpv, including older numeric
 values and changes made while Up Next is open. It measures the caption
 inside the video pane and again after returning to full screen. VLC
@@ -408,6 +410,10 @@ and a return to the original file. Any learned limit stays on that disposable
 server. Set `SCIOPTICON_RIG_REMOTE=1` with Python 3.13+ to check that an
 approved phone sees the stall and recovery separately from loading.
 
+The Media info suite uses the same stream. It reads two changing network
+measurements from the open panel, then checks that pausing there or
+switching tabs preserves the intended playback state.
+
 The seek preview suite supplies different thumbnail sheets for two discs.
 It measures the playhead, thumbnail and chapter gaps in screenshots, reads
 the target time and checks that cancellation doesn't move playback. On mpv
@@ -450,8 +456,8 @@ shuffle and verifies that changing autoplay leaves a cancelled countdown stopped
 The countdown suite pauses near the end from an approved phone, rewinds
 and verifies a single advance at the final frame. It delays episode lookups
 until after the prompt point and after playback ends, measures the five
-seconds allowed for a late choice and checks that navigation or dismissal
-keeps autoplay cancelled through the credits.
+seconds allowed for a late choice and checks that Up Next replaces live
+Media info. Navigation or dismissal keeps autoplay cancelled through the credits.
 The subtitle style suite checks that previewing a custom opacity preserves
 it, that confirmed profile edits reach a second display and that device
 overrides leave that display alone. It samples rendered text after a restart.

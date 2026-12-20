@@ -135,6 +135,14 @@ def rendered_text(frame: Path, *, threshold="62%") -> str:
     return subprocess.check_output(["tesseract", "stdin", "stdout", "--psm", "6"], input=ink).decode().lower()
 
 
+def rendered_stream_info(name: str) -> str:
+    frame = shot("info-" + name)
+    header = frame.with_name(frame.stem + "-header.png")
+    run(["convert", frame, "-gravity", "NorthEast", "-crop", "48%x13%+0+0",
+         "+repage", "-resize", "200%", header])
+    return rendered_text(header, threshold="48%")
+
+
 def image_mean(path: Path) -> float:
     out = run(["convert", str(path), "-colorspace", "Gray", "-format", "%[fx:mean]", "info:"]).stdout.strip()
     return float(out)

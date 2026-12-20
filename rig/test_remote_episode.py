@@ -42,6 +42,16 @@ def episode_tracks(folder):
     cue.unlink()
 
 
+def check_stream(name, width, audio, subtitles):
+    # Read the controls over the picture, independently of the phone's
+    # track list. Audio can change locally without a new server plan.
+    wait_screen(.65)
+    text = rig.rendered_stream_info(name)
+    assert str(width) in text and "264" in text and "aac" in text, text
+    assert re.findall("english|italian", text) == [audio, subtitles], text
+    print(f"PASS {name}: playback controls show {width}px video, {audio} audio and {subtitles} subtitles")
+
+
 def check_preview(send, receive):
     # The paused 16:9 picture has bars on the Deck. Change both sizing and
     # subtitle placement from the phone while Up Next owns the screen.
@@ -105,6 +115,7 @@ def exercise(root, link):
         assert "selected-tracks:audio=0:subtitle=0" in read_log()
         send("control", name="pause")
         receive(matches=lambda s: not s["isPlaying"])
+        check_stream("first", 640, "english", "english")
         mpv = "video-engine:mpv:" in read_log()
         assert first.get("supportsSubtitlePosition") == mpv, first.get("supportsSubtitlePosition")
         if mpv:
@@ -118,12 +129,13 @@ def exercise(root, link):
         else:
             assert first.get("subtitlePosition") is None
             send("control", name="set_subtitle_position", value="top")
-            assert receive("error")["code"] == "command_failed"
+            assert receive("error", skip_state=True)["code"] == "command_failed"
             print("PASS VLC declines unsupported subtitle positioning")
         for kind in ("audio", "subtitle"):
             track, = [t for t in first[kind + "Tracks"] if "Italian" in t["title"]]
             send("control", name="select_" + kind + "_track", trackId=track["trackId"])
             receive(matches=lambda s: not s["isLoading"] and s.get("selected" + kind.title() + "TrackId") == track["trackId"])
+            check_stream(kind, 640, "italian", "english" if kind == "audio" else "italian")
         assert "selected-tracks:audio=1:subtitle=1" in read_log()
         if mpv:
             receive(matches=lambda s: not s["isLoading"] and s.get("subtitlePosition") == "top")
@@ -153,6 +165,8 @@ def exercise(root, link):
             track, = [t for t in state[kind + "Tracks"] if t["trackId"] == selected]
             assert "Italian" in track["title"], (kind, track["title"])
         assert "selected-tracks:audio=0:subtitle=0" in read_log()[mark:]
+        check_stream("playing-next", 1280, "italian", "italian")
+        receive(matches=lambda s: s["isPlaying"] and s["currentTime"] > state["currentTime"] + .5)
         print("PASS next episode keeps Italian audio and captions when both track orders change")
         send("control", name="pause")
         receive(matches=lambda s: not s["isPlaying"] and not s["isLoading"])

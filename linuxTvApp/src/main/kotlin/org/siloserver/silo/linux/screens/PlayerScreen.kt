@@ -1093,7 +1093,7 @@ private fun PlayerAttempt(
                     shuffle == null && !finishedEpisode.value) {
                     rememberEpisode(finished = true)
                 }
-                if (advanced && !options && upNext == NextPrompt.Waiting && automaticNextUp() &&
+                if (advanced && !resumeAfterMenu && upNext == NextPrompt.Waiting && automaticNextUp() &&
                     party == null && (session.episode != null || shuffle != null) && session.nextPartId == null &&
                     NextUpPrompt.crossesPromptPoint(
                         before / 1000.0, positionMs / 1000.0, durationMs / 1000.0, viewing.nextPrompt,
@@ -1136,8 +1136,11 @@ private fun PlayerAttempt(
         }
     }
 
-    LaunchedEffect(upNext, next, ended) {
-        if (upNext == NextPrompt.Due && next != null && !ended) {
+    LaunchedEffect(upNext, next, ended, options, isPlaying) {
+        // A late successor shouldn't displace a paused menu. If playback
+        // resumes in Media info, let the prompt take over as usual.
+        if (upNext == NextPrompt.Due && next != null && !ended && (!options || isPlaying)) {
+            options = false
             upNext = NextPrompt.Early
             appState.trace("up-next:early")
         }
@@ -1495,6 +1498,12 @@ private fun PlayerAttempt(
                     bufferedMs = bufferedMs,
                     previews = previews,
                     throughput = buffering::throughput,
+                    infoPlaying = isPlaying.takeIf { soloVideo },
+                    onInfoToggle = {
+                        resumeAfterMenu = false
+                        togglePlayback()
+                    },
+                    onPauseForMenu = ::openOptions,
                     sizing = sizing.value,
                     onSizing = { sizing.value = it },
                     onSeek = { seekBy(it - positionMs) },
@@ -1554,7 +1563,7 @@ private fun PlayerAttempt(
                     else -> null
                 }
                 val holdDelta = if (soloVideo) gesture?.let { it.preview?.minus(it.origin) } else null
-                PlayerHud(session, globalMs, session.itemDurationMs ?: durationMs, bufferedMs, videoSpeed(), isPlaying,
+                PlayerHud(session, engine, globalMs, session.itemDurationMs ?: durationMs, bufferedMs, videoSpeed(), isPlaying,
                     canHoldSpeed, down, taps, holdDelta, ::togglePlayback) { seekBy(it, tap = true) }
             }
             if (spinner && !options && !upNext.visible && !ended && !changing && audio == null) PlayerSpinner()
@@ -1988,10 +1997,12 @@ private fun VideoFrame(engine: DesktopVideoEngine, frame: VlcFrame, sizing: Vide
     }
 }
 
-internal fun DesktopPlaybackSession.deliveryLabel() = when {
-    hls -> "HLS stream"
-    delivery == PlaybackDelivery.ORIGINAL_HTTP -> "Direct stream"
-    else -> delivery.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }
+internal fun DesktopPlaybackSession.deliveryLabel() = when (delivery) {
+    PlaybackDelivery.ORIGINAL_HTTP -> "Direct stream"
+    PlaybackDelivery.SERVER_REMUX_HLS -> "Remuxed HLS"
+    PlaybackDelivery.SERVER_REMUX_PROGRESSIVE -> "Progressive remux"
+    PlaybackDelivery.SERVER_TRANSCODE_HLS -> "Transcoded HLS"
+    PlaybackDelivery.CLIENT_LOCAL_NORMALIZATION -> "Converted locally"
 }
 
 @Composable
@@ -2162,6 +2173,7 @@ private fun TapIndicator(feedback: TapFeedback, durationMs: Long, compact: Boole
 @Composable
 private fun PlayerHud(
     session: DesktopPlaybackSession,
+    engine: VideoEngine?,
     positionMs: Long,
     durationMs: Long,
     bufferedMs: LongRange?,
@@ -2174,7 +2186,6 @@ private fun PlayerHud(
     onToggle: () -> Unit,
     onSeek: (Long) -> Unit,
 ) {
-    val deliveryLabel = session.deliveryLabel()
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
@@ -2183,7 +2194,7 @@ private fun PlayerHud(
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = .94f), .42f to Color.Black.copy(alpha = .72f),
+                        0f to Color.Black.copy(alpha = .94f), .46f to Color.Black.copy(alpha = .88f),
                         1f to Color.Transparent,
                     )
                 )
@@ -2216,7 +2227,7 @@ private fun PlayerHud(
                 if (!session.subtitle.isNullOrBlank()) {
                     Text(
                         text = session.subtitle,
-                        color = TvColors.SecondaryText,
+                        color = TvColors.OnSurface,
                         style = MaterialTheme.typography.bodyLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -2224,11 +2235,11 @@ private fun PlayerHud(
                 }
             }
             Spacer(Modifier.width(24.dp))
-            Text(
-                text = deliveryLabel,
-                color = TvColors.SecondaryText,
-                style = MaterialTheme.typography.labelMedium,
-            )
+            if (session.audio == null && engine != null) {
+                StreamInfo(session, engine)
+            } else {
+                Text(session.deliveryLabel(), color = TvColors.SecondaryText, style = MaterialTheme.typography.labelMedium)
+            }
         }
         Column(
             modifier = Modifier

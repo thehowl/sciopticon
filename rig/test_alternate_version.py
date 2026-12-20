@@ -70,6 +70,8 @@ def exercise(base):
     wait_screen(.65)
     drive.tap("X", .5)
     wait_log("video-state:PAUSED", after=mark)
+    alternate = rig.rendered_stream_info("alternate")
+    assert "alternate version" in alternate, alternate
     actions("Up Down Down Down Select")
     wait_log("playback-menu:Version:items=2:", after=mark)
     rig.shot("alternate-version")
@@ -84,6 +86,9 @@ def exercise(base):
     wait_log("player-started:", after=changed)
     wait_log("video-state:PAUSED", after=changed)
     wait_screen(.6)
+    original = rig.rendered_stream_info("original")
+    assert "direct stream" in original and "alternate version" not in original, original
+    print("PASS the playback controls identify the alternate file and clear it after a change")
     chapters(2)
     assert "skip-prompt:intro:" not in read_log()[changed:]
     assert "video-state:PLAYING" not in read_log()[changed:]

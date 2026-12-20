@@ -59,6 +59,9 @@ def exercise(root, link):
     position = int(re.search(r"player-pause:position_ms=(\d+)", log)[1])
     assert 1500 < position < 6500, position
     print(f"PASS growing HLS starts at the beginning ({len(link.segments)} segments, clock {position} ms)")
+    text = rig.rendered_stream_info("remux")
+    assert "remuxed hls" in text and "french" in text and "english" in text, text
+    print("PASS the playback controls show remuxed HLS, French audio and English subtitles")
 
 
 if __name__ == "__main__":

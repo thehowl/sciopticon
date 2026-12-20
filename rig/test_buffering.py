@@ -171,7 +171,7 @@ def exercise(root, link):
     print("PASS sustained stall lowers Auto, reports a measured slow link and allows restore")
 
 
-if __name__ == "__main__":
+def run_movie(exercise):
     if not __debug__:
         raise RuntimeError("Run with Python assertions enabled")
     rig.STATE.mkdir(parents=True, exist_ok=True)
@@ -198,3 +198,7 @@ if __name__ == "__main__":
                 link.release.set()
                 rig.stop_app()
                 link.shutdown()
+
+
+if __name__ == "__main__":
+    run_movie(exercise)

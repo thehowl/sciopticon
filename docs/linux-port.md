@@ -616,15 +616,20 @@ Added desktop platform actuals/sources:
     VLC doesn't report a buffered duration.
     The finish time uses the selected playback speed and the local clock.
     It follows a seek preview and keeps updating during a pause.
+    The video controls show how Silo is delivering the picture, the
+    decoded size and codecs, and the current audio and subtitle tracks.
+    They follow track changes from an approved phone even while paused.
     With video options open, the same shoulder controls switch between
     Audio, Subtitles and Playback above the timeline. The audio and
     subtitle menus open on the current track or **Off**. If Silo cannot
     play a subtitle, the track stays visible as **Unsupported format**.
     Navigation skips it, and it is left out of phone controls and
-    translation sources. **Media info** shows
-    decoder statistics, subtitle delivery and the source Silo actually
-    selected. Catalog sizes and audio tracks appear only when that file
-    matches the playback plan. When mpv maps HDR to SDR, **Player output**
+    translation sources. **Media info** shows live decoder statistics,
+    measured network throughput, subtitle delivery and the source Silo
+    selected. During solo playback you can play or pause here to watch
+    the measurements change. Switching to another tab pauses the picture
+    until you close the menu. Catalog sizes and audio tracks appear only
+    when that file matches the playback plan. When mpv maps HDR to SDR, **Player output**
     distinguishes that from the source range.
     Chapters, skip markers, audio options and seek previews follow the
     playing file when Silo switches versions. If that file isn't listed,

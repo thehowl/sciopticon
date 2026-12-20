@@ -22,8 +22,22 @@ from test_titles import media, setup
 class DelayedEpisode(SlowLink):
     def do_GET(self):
         if urlsplit(self.path).path.endswith("/seasons/1/episodes"):
-            assert self.server.release.wait(15)
+            assert self.server.release.wait(20)
         super().dispatch()
+
+
+def open_info(mark):
+    wait_log("video-state:PLAYING", after=mark)
+    actions("Up " + "Down " * 5 + "Select")
+    wait_log("playback-menu:Media info:", after=mark)
+    wait_log("video-state:PAUSED", after=mark)
+
+
+def resume_info():
+    mark = len(read_log())
+    drive.tap("X", .5)
+    wait_log("video-state:PLAYING", after=mark)
+    wait_log("up-next:early", after=mark)
 
 
 def exercise(root, link):
@@ -76,9 +90,12 @@ def exercise(root, link):
     # Let the episode cross 7s without a known successor.
     wait_screen(8)
     assert "next-ready:" not in read_log()[second:]
+    open_info(second)
     link.release.set()
     wait_log("next-ready:season=1:episode=3", after=second)
-    wait_log("up-next:early", 2, after=second)
+    wait_screen(.5)
+    assert "up-next:early" not in read_log()[second:]
+    resume_info()
     actions("Right Select")  # Keep watching.
     drive.tap("LB", .4)  # Cross the prompt point again.
     wait_log("player-seek:position_ms=0", after=second)
@@ -91,7 +108,7 @@ def exercise(root, link):
     link.release.clear()
     actions("Select")
     wait_log("episode=S01E03", after=third)
-    print("PASS late results open Up Next; Keep watching survives a rewind, a second crossing and playback end")
+    print("PASS late results wait for resume; Keep watching survives a rewind, a second crossing and playback end")
 
     wait_log("video-state:PLAYING", after=third)
     wait_screen(.5)
@@ -108,17 +125,18 @@ def exercise(root, link):
     elapsed = time.monotonic() - ready
     assert 4.7 <= elapsed <= 6.5, elapsed
     assert "up-next:early" not in read_log()[third:]
-    wait_log("episode=S01E04", after=third)
+    wait_log("episode=S01E04", after=fourth)
     print(f"PASS a successor first available after playback ends gets a full countdown ({elapsed:.1f}s)")
 
-    wait_log("up-next:early", after=fourth)
+    open_info(fourth)
+    resume_info()
     actions("Right Left")
     wait_log("player-ended:session=", 13, after=fourth)
     wait_screen(6)
     assert read_log()[fourth:].count("replace:Player") == 1
     actions("Select")
     wait_log("episode=S01E05", after=fourth)
-    print("PASS browsing the prompt cancels autoplay even after focus returns to Play next")
+    print("PASS Up Next replaces live Media info and browsing cancels autoplay even after returning to Play next")
 
 
 if __name__ == "__main__":

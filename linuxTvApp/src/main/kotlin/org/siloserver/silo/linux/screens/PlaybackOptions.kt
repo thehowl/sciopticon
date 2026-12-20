@@ -36,12 +36,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.serialization.json.JsonPrimitive
 import org.siloserver.silo.domain.player.IntroSkipMode
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.toDisplayString
-import org.siloserver.silo.linux.input.RegisterTvInput
+import org.siloserver.silo.linux.input.RegisterTimedTvInput
 import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.playback.DesktopPlaybackSession
 import org.siloserver.silo.linux.playback.MpvVideoEngine
@@ -53,6 +55,7 @@ import org.siloserver.silo.linux.playback.toneMapsOriginal
 import org.siloserver.silo.linux.playback.videoCodecLabel
 import org.siloserver.silo.linux.playback.VideoEngine
 import org.siloserver.silo.linux.playback.VideoSizing
+import org.siloserver.silo.linux.playback.VideoStats
 import org.siloserver.silo.linux.playback.VideoChoices
 import org.siloserver.silo.linux.playback.TrackOption
 import org.siloserver.silo.linux.cast.DiscoveryStatus
@@ -120,6 +123,67 @@ private fun String?.rangeLabel(): String? {
     }
 }
 
+private data class PlaybackSample(val stats: VideoStats, val audioId: Int?, val subtitleId: Int?, val kbps: Int?)
+
+// The decoder can switch tracks without a new plan or a moving clock.
+// Only sample while the controls or Media info are on screen.
+@Composable
+private fun playbackSample(media: VideoChoices, engine: VideoEngine, throughput: (() -> Int?)? = null): PlaybackSample {
+    fun read() = PlaybackSample(engine.stats(), media.audioId, media.subtitleId, throughput?.invoke())
+    var sample by remember(media) { mutableStateOf(read()) }
+    LaunchedEffect(media) {
+        while (isActive) {
+            delay(500)
+            sample = read()
+        }
+    }
+    return sample
+}
+
+private fun VideoStats.pictureLabel(): String? {
+    val size = if ((width ?: 0) > 0 && (height ?: 0) > 0) "$width × $height" else null
+    return listOfNotNull(size, videoCodecLabel(videoCodec)).joinToString(" · ").ifEmpty { null }
+}
+
+private fun VideoChoices.subtitleDelivery(): String? = with(session.plan.subtitle) {
+    when {
+        burnedIn -> "Burned into video"
+        hlsRendition != null -> "HLS track"
+        embedded != null -> "Embedded"
+        artifact != null -> if (mode == PlaybackSubtitleModeV3.CONVERT) "Converted file" else "Separate file"
+        else -> null
+    }
+}
+
+@Composable
+internal fun StreamInfo(session: DesktopPlaybackSession, engine: VideoEngine) {
+    val media = remember(session, engine) { VideoChoices(session, engine) }
+    val sample = playbackSample(media, engine)
+    val picture = listOfNotNull(
+        session.deliveryLabel(),
+        "Alternate version".takeIf { session.sourceFileId != session.request.fileId },
+        sample.stats.pictureLabel(),
+        if (session.toneMapsOriginal) "${session.plan.source.dynamicRange.rangeLabel() ?: "HDR"} → SDR" else null,
+    )
+    val audio = media.audio.find { it.id == sample.audioId }
+    val codec = audioCodecLabel(sample.stats.audioCodec).takeIf { sample.audioId != null }
+    val captions = media.subtitles.find { it.id == sample.subtitleId }
+    Column(Modifier.widthIn(max = 540.dp), horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(picture.joinToString("  ·  "), color = TvColors.OnSurface, style = MaterialTheme.typography.labelLarge,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            MediaIcon(MediaGlyph.Volume, TvColors.OnSurface, Modifier.size(20.dp), "Audio", fill = 0f)
+            Text(listOfNotNull(audio?.title, codec).joinToString(" · ").ifBlank { "Off" }, Modifier.weight(1f, fill = false),
+                color = TvColors.OnSurface, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(6.dp))
+            MediaIcon(MediaGlyph.Captions, TvColors.OnSurface, Modifier.size(20.dp), "Subtitles", fill = 0f)
+            Text(captions?.title ?: media.subtitleDelivery() ?: "Off", Modifier.weight(1f, fill = false),
+                color = TvColors.OnSurface, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 private data class Choice(
     val text: String,
     val selected: Boolean = false,
@@ -143,6 +207,9 @@ internal fun PlaybackOptions(
     bufferedMs: LongRange?,
     previews: TrickplayPreviews<PreviewTile>?,
     throughput: () -> Int?,
+    infoPlaying: Boolean?,
+    onInfoToggle: () -> Unit,
+    onPauseForMenu: () -> Unit,
     sizing: VideoSizing,
     onSizing: (VideoSizing) -> Unit,
     onSeek: (Long) -> Unit,
@@ -166,8 +233,9 @@ internal fun PlaybackOptions(
     var parentIndex by remember { mutableStateOf(0) }
     var editedPreference by remember { mutableStateOf<String?>(null) }
     val media = remember(session) { VideoChoices(session, engine) }
-    val audioId = media.audioId
-    val subtitleId = media.subtitleId
+    val sample = if (page == "Media info") playbackSample(media, engine, throughput) else null
+    val audioId = if (sample != null) sample.audioId else media.audioId
+    val subtitleId = if (sample != null) sample.subtitleId else media.subtitleId
     val activeAudio = media.audio.find { it.id == audioId }?.label ?: "Off"
     val activeSubtitle = media.subtitles.find { it.id == subtitleId }
     val tracks = media.tracks
@@ -199,6 +267,7 @@ internal fun PlaybackOptions(
         else -> 0
     }
     fun switchPanel(next: PlaybackPanel) {
+        if (sample != null && infoPlaying == true) onPauseForMenu()
         root = next
         page = next.name
         index = initialRow(page)
@@ -210,6 +279,7 @@ internal fun PlaybackOptions(
     }
     fun back() {
         if (page == root.name) onDismiss() else {
+            if (sample != null && infoPlaying == true) onPauseForMenu()
             page = root.name
             index = parentIndex
         }
@@ -253,8 +323,7 @@ internal fun PlaybackOptions(
         return
     }
     val remaining = listening.countdown()
-    val stats = if (page == "Media info") remember(engine) { engine.stats() } else null
-    val measured = if (page == "Media info") remember(engine) { throughput() } else null
+    val stats = sample?.stats
     val choices = when (page) {
         "Sleep timer" -> timers.map { minutes ->
             val label = if (minutes > 0) "$minutes minutes" else if (remaining == null) "Off" else "Cancel timer"
@@ -303,26 +372,18 @@ internal fun PlaybackOptions(
             row("Delivery", session.deliveryLabel())
             if (session.sourceFileId != session.request.fileId) row("Source", "Alternate version")
             row("Audio track", activeAudio)
-            val subtitle = plan.subtitle
-            val rendering = when {
-                media.burnedIn -> "Burned into video"
-                subtitle.hlsRendition != null -> "HLS track"
-                subtitle.embedded != null -> "Embedded"
-                subtitle.artifact != null -> if (subtitle.mode == PlaybackSubtitleModeV3.CONVERT) "Converted file" else "Separate file"
-                else -> null
-            }
+            val rendering = media.subtitleDelivery()
             row("Subtitles", activeSubtitle?.label ?: rendering ?: "Off")
             if (activeSubtitle != null) row("Subtitle delivery", rendering)
             chapters.getOrNull(currentChapter)?.let { row("Chapter", it.title.ifBlank { "Chapter ${currentChapter + 1}" }) }
-            stats?.let { sample ->
-                val size = if ((sample.width ?: 0) > 0 && (sample.height ?: 0) > 0) "${sample.width} × ${sample.height}" else null
-                row("Playing video", listOfNotNull(size, videoCodecLabel(sample.videoCodec)).joinToString(" · "))
-                sample.fps?.takeIf { it.isFinite() && it > 0 }?.let { row("Frame rate", String.format(Locale.ROOT, "%.3f fps", it)) }
-                row("Dropped frames", sample.droppedFrames?.toString())
-                row("Playing audio", audioCodecLabel(sample.audioCodec))
-                row("Lost audio buffers", sample.lostAudioBuffers?.toString())
+            if (stats != null) {
+                row("Playing video", stats.pictureLabel())
+                stats.fps?.takeIf { it.isFinite() && it > 0 }?.let { row("Frame rate", String.format(Locale.ROOT, "%.3f fps", it)) }
+                row("Dropped frames", stats.droppedFrames?.toString())
+                row("Playing audio", audioCodecLabel(stats.audioCodec))
+                row("Lost audio buffers", stats.lostAudioBuffers?.toString())
             }
-            measured?.let { row("Measured throughput", String.format(Locale.ROOT, "%.1f Mb/s", it / 1000.0)) }
+            sample?.kbps?.let { row("Measured throughput", String.format(Locale.ROOT, "%.1f Mb/s", it / 1000.0)) }
             engine.audioDelayMs()?.takeIf { it != 0 }?.let { row("Audio delay", "$it ms") }
             val container = (source.container ?: file?.container)?.uppercase()
             val stream = plan.stream.container?.uppercase()
@@ -473,6 +534,17 @@ internal fun PlaybackOptions(
         index = row
         list.requestScrollToItem(firstRow())
     }
+    if (sample != null) {
+        // Measurements may become available or drop out as the stream runs.
+        // Keep the highlighted detail in place even if a row above it changes.
+        val labels = choices.map { it.text }
+        var previous by remember { mutableStateOf(labels) }
+        LaunchedEffect(labels) {
+            val row = labels.indexOf(previous.getOrNull(index)).takeIf { it >= 0 } ?: index.coerceAtMost(labels.lastIndex)
+            if (row != index) focus(row)
+            previous = labels
+        }
+    }
     LaunchedEffect(media) {
         if (page == "Subtitles" && choices.getOrNull(index)?.enabled != true) focus(initialRow(page))
     }
@@ -483,10 +555,13 @@ internal fun PlaybackOptions(
         app.trace("playback-menu:$page:items=${choices.size}:audio=${media.decodedAudio.size}:subtitles=${media.inventory.size}:qualities=${qualities.size}")
     }
     val timing = page == "Audio" && media.audio.isNotEmpty() && index == choices.lastIndex
-    RegisterTvInput(priority = 10) { action ->
+    RegisterTimedTvInput(priority = 10) { action, heldMs ->
+        if (heldMs != 0L && (action == TvAction.SeekBack || action == TvAction.SeekForward || action == TvAction.PlayPause)) {
+            return@RegisterTimedTvInput
+        }
         if (timing && (action == TvAction.Left || action == TvAction.Right)) {
             adjustAudio(app.viewing.audioDelayMs + if (action == TvAction.Left) -50 else 50)
-            return@RegisterTvInput
+            return@RegisterTimedTvInput
         }
         when (action) {
             TvAction.Up -> focus(choices.nextEnabled(index, -1) { it.enabled })
@@ -499,7 +574,7 @@ internal fun PlaybackOptions(
                 switchPanel(panels[(panel.ordinal + delta).mod(panels.size)])
             }
             TvAction.Options, TvAction.Menu -> onDismiss()
-            else -> Unit
+            TvAction.PlayPause -> if (sample != null && infoPlaying != null) onInfoToggle()
         }
     }
     Column(
@@ -567,7 +642,8 @@ internal fun PlaybackOptions(
             }
             val hint = when {
                 timing -> "{Left} Earlier   {Right} Later   {Select} Reset\n{Back} Back"
-                page == "Media info" -> "{Up}{Down} Scroll   ·   {Back} Back"
+                page == "Media info" -> "{Up}{Down} Scroll   ·   " +
+                    (if (infoPlaying == null) "" else "{PlayPause} ${if (infoPlaying) "Pause" else "Play"}   ·   ") + "{Back} Back"
                 else -> "{Select} Select   ·   {Back} Back"
             }
             PromptText(hint,
