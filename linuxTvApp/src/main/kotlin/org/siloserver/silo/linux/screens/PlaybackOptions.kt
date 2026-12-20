@@ -236,7 +236,7 @@ internal fun PlaybackOptions(
         return
     }
     if (tools) {
-        SubtitleTools(app, session, positionMs, sync, onRefresh) { tools = false }
+        SubtitleTools(app, media, positionMs, sync, onRefresh) { tools = false }
         return
     }
     val remaining = listening.countdown()

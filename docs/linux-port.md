@@ -668,6 +668,11 @@ Added desktop platform actuals/sources:
     selected external captions without restarting video or changing the
     viewer’s delay. Subtitles set to **Off** stay off. If the decoder
     cannot load a correction, use **Reload tracks** in subtitle tools.
+    Translation accepts embedded text and external or downloaded SRT and
+    WebVTT tracks. The track pickers identify AI translations and
+    transcriptions. **Transcribe audio** checks the server’s allowance
+    each time it opens. An exhausted transcription limit still lets
+    viewers translate existing subtitles and check previous jobs.
   - Rig tests launch with `SCIOPTICON_MUTE_AUDIO=1`: VLC uses a dummy audio sink
     and mpv uses a null audio output. Normal launches keep audio.
 

@@ -90,6 +90,7 @@ python3 rig/test_buffering.py # throttle video, verify a lower plan and restore
 python3 rig/test_connection.py # automatic test, redirects and four-stream comparison
 python3 rig/test_subtitle_style.py  # saved preferences and rendered subtitle color
 python3 rig/test_subtitle_sync.py   # server timing, live updates and cue changes (Tesseract with English data)
+python3 rig/test_subtitle_ai.py     # translation sources and transcription limits (Tesseract with English data)
 
 # Optional: SDL3 physical and Steam virtual gamepad icons, hotplug, overlay focus and mixed entry (python3-evdev, libXtst, xprop).
 # Starts its own Xvfb to keep the simulated keypresses private.
@@ -330,6 +331,11 @@ one session to exercise polling. Timing edits, caption delivery and playback
 use a disposable Silo server. A second session uses live notifications.
 The suite checks the progress and result text, rendered cues, a rejected
 reload, local delay, subtitles Off and confirmation before a shared reset.
+
+The subtitle AI suite supplies a mixed subtitle inventory and simulates
+the server’s AI status, job responses and transcription limits. It checks
+the visible source labels and the exact file, session, language and track
+sent after confirmation. It requires no AI provider or quota.
 
 Useful environment switches:
 

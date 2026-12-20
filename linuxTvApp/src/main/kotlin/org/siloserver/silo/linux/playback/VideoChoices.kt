@@ -12,13 +12,17 @@ import org.siloserver.silo.model.playback.activePlaybackQualityId
 import org.siloserver.silo.model.playback.isUnplayableSubtitle
 import org.siloserver.silo.model.playback.playbackQualityMenu
 import org.siloserver.silo.model.playback.reportedQuality
+import org.siloserver.silo.model.playback.resolvedSelectedSubtitleIndex
 import org.siloserver.silo.playback.captureEpisodeSubtitleIntent
 import org.siloserver.silo.playback.episodeAudioIntent
 
-private fun subtitleCodecLabel(codec: String?): String? = when (codec) {
-    "mov_text" -> "MP4 text"
-    "hdmv_pgs_subtitle" -> "PGS"
-    "dvd_subtitle" -> "VobSub"
+private fun subtitleCodecLabel(codec: String?): String? = when (codec?.lowercase()) {
+    "subrip" -> "SRT"
+    "webvtt" -> "VTT"
+    "mov_text", "tx3g" -> "MP4 text"
+    "hdmv_pgs_subtitle", "pgssub", "sup" -> "PGS"
+    "dvd_subtitle", "dvdsub", "vobsub" -> "VobSub"
+    "dvb_subtitle", "dvbsub" -> "DVB"
     else -> codec?.uppercase()
 }
 
@@ -41,19 +45,29 @@ internal fun AudioTrack.optionLabel(index: Int): String {
         .filter(String::isNotBlank).distinct().joinToString(" · ").ifBlank { "Track ${index + 1}" }
 }
 
+// Silo appends a provider or generation marker to the release name. Keep the
+// original label for track matching and only shorten it for the picker.
+private val generatedSuffix = Regex("""(?i)(?:\s*\(\s*(?:AI|AI transcribed|translated|transcribed)\s*\))+$""")
+
 internal fun List<PlayerSubtitleInfo>.subtitleOptions(): List<TrackOption> {
     val externals = filter { it.source == "external" }.groupingBy { it.language }.eachCount()
     return map { track ->
         val language = trackLanguage(track.language)
         val codec = subtitleCodecLabel(track.codec)
         val external = track.source == "external"
+        val raw = (track.catalogLabel ?: track.label).orEmpty().trim()
+        val suffix = generatedSuffix.find(raw)?.value
+        val generated = suffix?.let {
+            if (it.contains("transcribed", ignoreCase = true)) "AI transcription" else "AI translation"
+        }
         // Keep filenames when they distinguish multiple sidecars in the same language.
-        val name = track.label?.takeUnless {
-            it.isBlank() || it.equals(track.codec, true) || it.equals(track.language, true) ||
+        val name = raw.removeSuffix(suffix.orEmpty()).takeUnless {
+            it.isBlank() || (generated != null && language != null) || it.equals(track.codec, true) ||
+                it.equals(track.language, true) || it.equals(language, true) ||
                 external && language != null && externals[track.language] == 1 && track.codec != null &&
                 it.endsWith(".${track.codec}", ignoreCase = true)
         }
-        val title = listOfNotNull(language, name).distinct().joinToString(" · ").ifBlank { "Track ${track.index + 1}" }
+        val title = listOfNotNull(language, name, generated).joinToString(" · ").ifBlank { "Track ${track.index + 1}" }
         val detail = listOfNotNull(codec, "External".takeIf { external }, "Downloaded".takeIf { track.source == "downloaded" },
             "Forced".takeIf { track.forced == true }, "SDH".takeIf { track.hearingImpaired == true }).joinToString(" · ")
         TrackOption(track.index, title, detail, track.serverTrackId?.let { PlaybackTrackIdentityV3(it, track.index) })
@@ -109,7 +123,7 @@ internal class VideoChoices(
     } else inventory.subtitleOptions()
 
     val audioId: Int? get() = engine.audioTrack().takeIf { it >= 0 }?.let { if (replanAudio) tracks.audio?.index else it }
-    val subtitleId: Int? get() = if (inventory.isEmpty()) engine.subtitleTrack().takeIf { it >= 0 } else tracks.subtitle?.index
+    val subtitleId: Int? get() = if (inventory.isEmpty()) engine.subtitleTrack().takeIf { it >= 0 } else session.plan.resolvedSelectedSubtitleIndex()
     val canDelay get() = engine.subtitleTrack() >= 0 || tracks.subtitle != null && session.plan.subtitle.artifact != null
 
     /** Returns the new selection only when the server must change the plan. */

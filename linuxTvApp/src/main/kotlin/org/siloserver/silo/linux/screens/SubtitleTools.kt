@@ -23,10 +23,11 @@ import org.siloserver.silo.common.ui.LanguageNames
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.app.toDisplayString
-import org.siloserver.silo.linux.playback.DesktopPlaybackSession
+import org.siloserver.silo.linux.playback.VideoChoices
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
+import org.siloserver.silo.model.playback.PlayerSubtitleInfo
 import org.siloserver.silo.model.subtitles.SUBTITLE_PROVIDER_STATUS_TIMEOUT_MS
 import org.siloserver.silo.model.subtitles.SubtitleAiJob
 import org.siloserver.silo.model.subtitles.SubtitleAiJobKind
@@ -40,6 +41,8 @@ import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.getOrNull
 import org.siloserver.silo.playback.SubtitleSyncController
 import org.siloserver.silo.playback.SubtitleTimingActions
+import org.siloserver.silo.playback.canonicalSubtitleLanguage
+import org.siloserver.silo.playback.isBitmapSubtitleCodecFamily
 import org.siloserver.silo.playback.timingActionsFor
 
 private enum class SubtitlePage(val title: String) {
@@ -47,10 +50,18 @@ private enum class SubtitlePage(val title: String) {
     Sources("Translate subtitles"), Audio("Transcribe audio"), Jobs("AI jobs"), Timing("Sync on server"),
 }
 
+// Silo can extract embedded text through ffmpeg, but its sidecar parser
+// accepts only SubRip and WebVTT.
+private fun PlayerSubtitleInfo.canTranslate(): Boolean = when (codec?.trim()?.lowercase()) {
+    "srt", "subrip", "vtt", "webvtt" -> true
+    "sup", "sub", "dvdsub" -> false
+    else -> source == "embedded" && !isBitmapSubtitleCodecFamily(codec)
+}
+
 @Composable
 internal fun SubtitleTools(
     app: SiloAppState,
-    session: DesktopPlaybackSession,
+    media: VideoChoices,
     positionMs: Long,
     controller: SubtitleSyncController,
     refreshTracks: () -> Unit,
@@ -58,8 +69,14 @@ internal fun SubtitleTools(
 ) {
     val repo = app.subtitles
     val scope = rememberCoroutineScope()
+    val session = media.session
     val file = session.sourceFileId
+    val sources = remember(media) { media.inventory.zip(media.subtitles).filter { (track, _) -> track.canTranslate() } }
+    val audio = remember(media) {
+        session.sourceVersion?.audioTracks.orEmpty().map { it.language }.ifEmpty { media.decodedAudio.map { null } }
+    }
     var page by remember { mutableStateOf(SubtitlePage.Tools) }
+    var canTranscribe by remember(page) { mutableStateOf(false) }
     var language by remember { mutableStateOf(LanguageNames.searchCode(app.activeProfile?.subtitleLanguage)) }
     val name = LanguageNames.displayName(language)
     var checked by remember { mutableStateOf(false) }
@@ -113,11 +130,36 @@ internal fun SubtitleTools(
         return null
     }
 
+    suspend fun checkQuota(refused: Boolean = false) {
+        val quota = withTimeoutOrNull(SUBTITLE_PROVIDER_STATUS_TIMEOUT_MS) { repo.aiQuota().getOrNull() }
+        canTranscribe = when {
+            quota == null -> !refused
+            else -> !quota.limited || quota.remaining > 0
+        }
+        val period = when (quota?.period?.lowercase()) {
+            "day" -> "today"
+            "week" -> "this week"
+            "month" -> "this month"
+            else -> "this period"
+        }
+        hint = when {
+            quota == null && refused -> "Transcription was refused. Reopen this menu to check your limit."
+            quota == null -> "Couldn’t check your transcription limit. The server will check when you confirm."
+            !quota.limited -> "Choose the audio track to transcribe."
+            !canTranscribe -> "Transcription limit reached. You’ve used ${quota.used} of ${quota.limit} $period."
+            else -> "${quota.remaining} of ${quota.limit} transcriptions left $period."
+        }
+    }
+
     // AI job polling belongs to the menu. Subtitle sync follows the playing file.
-    LaunchedEffect(page, saving && page != SubtitlePage.Results) {
+    LaunchedEffect(page, saving && page == SubtitlePage.Jobs) {
         if (saving) return@LaunchedEffect
         while (true) {
             when (page) {
+                SubtitlePage.Audio -> {
+                    checkQuota()
+                    return@LaunchedEffect
+                }
                 SubtitlePage.Results -> {
                     val data = read(repo.search(SubtitleSearchRequest(file, listOf(language)))) ?: return@LaunchedEffect
                     results = data.results
@@ -154,22 +196,22 @@ internal fun SubtitleTools(
         prompt = null
         scope.launch {
             val result = action()
+            // A second device can spend the last slot while confirmation is open.
+            if (page == SubtitlePage.Audio && result is ApiResult.Error && result.code == 429) {
+                checkQuota(refused = true)
+                if (canTranscribe) error = result.displayError("The server refused transcription. Try again later.")
+            } else if (result is ApiResult.Success) success(result.data)
+            else error = result.displayError("Couldn't save subtitles.")
             saving = false
-            if (result is ApiResult.Success) success(result.data) else error = result.displayError("Couldn't save subtitles.")
         }
     }
 
     fun start(kind: String, index: Int, source: String?, label: String) {
         val target = language.takeUnless { kind == SubtitleAiJobKind.Transcribe }
-        val languageName = LanguageNames.displayName(source)
-        val sourceCode = LanguageNames.dropdownOptions.firstOrNull { it.second == languageName }?.first
+        val sourceCode = canonicalSubtitleLanguage(source)?.takeIf { it.length == 2 }
         val request = SubtitleTranslateRequest(file, kind, index, sourceCode, target, positionMs / 1000.0, session.sessionId)
-        prompt = TvOption("$label? This uses the server's AI quota.") {
-            save({
-                val owner = repo.captureJobAuthority()
-                    ?: return@save ApiResult.Error(0, "identity_changed", "Sign in again.")
-                repo.translate(request, owner)
-            }) { open(SubtitlePage.Jobs, "Loading jobs…") }
+        prompt = TvOption("$label? This uses the server’s AI service.") {
+            save({ repo.translate(request, session.owner) }) { open(SubtitlePage.Jobs, "Loading jobs…") }
         }
     }
 
@@ -179,17 +221,21 @@ internal fun SubtitleTools(
     val options = buildList {
         when (page) {
             SubtitlePage.Tools -> {
-                if (search || ai.enabled || ai.transcribeEnabled) {
+                val translate = ai.enabled && sources.isNotEmpty()
+                val transcribe = ai.transcribeEnabled && audio.isNotEmpty()
+                if (search || translate || (transcribe && ai.enabled)) {
                     add(TvOption("Language    ·    $name") { open(SubtitlePage.Language) })
                 }
                 if (search) add(TvOption("Search for $name subtitles") {
                     results = emptyList()
                     open(SubtitlePage.Results, "Searching…")
                 })
-                if (ai.enabled && session.plan.subtitle.inventory.isNotEmpty()) {
+                if (translate) {
                     add(TvOption("Translate subtitles to $name") { open(SubtitlePage.Sources) })
                 }
-                if (ai.transcribeEnabled) add(TvOption("Transcribe audio") { open(SubtitlePage.Audio) })
+                if (transcribe) add(TvOption("Transcribe audio") {
+                    open(SubtitlePage.Audio, "Checking transcription limit…")
+                })
                 if (ai.enabled || ai.transcribeEnabled) add(TvOption("AI jobs") { open(SubtitlePage.Jobs, "Loading jobs…") })
                 if (checked && timing.available) add(TvOption("Sync on server") { open(SubtitlePage.Timing, "Loading timing…") })
                 if (checked) add(reload)
@@ -213,21 +259,20 @@ internal fun SubtitleTools(
                     }
                 })
             }
-            SubtitlePage.Sources -> session.plan.subtitle.inventory.forEach { track ->
-                val label = track.label ?: LanguageNames.displayName(track.language)
-                add(TvOption("$label    ·    ${track.source}") {
-                    start(SubtitleAiJobKind.Translate, track.combinedIndex, track.language, "Translate $label to $name")
+            SubtitlePage.Sources -> sources.forEach { (track, option) ->
+                val label = listOfNotNull(option.title, option.detail?.takeIf(String::isNotBlank)).joinToString("    ·    ")
+                add(TvOption(label) {
+                    start(SubtitleAiJobKind.Translate, track.index, track.language, "Translate ${option.title} to $name")
                 })
             }
-            SubtitlePage.Audio -> {
-                val audio = session.sourceVersion?.audioTracks.orEmpty().map { it.language }.ifEmpty { listOf(null) }
+            SubtitlePage.Audio -> if (canTranscribe) {
                 audio.forEachIndexed { index, source ->
                     val label = "Track ${index + 1}" + source?.takeUnless { it.isBlank() || it == "und" }
                         ?.let { "    ·    ${LanguageNames.displayName(it)}" }.orEmpty()
                     add(TvOption("Transcribe    ·    $label") {
                         start(SubtitleAiJobKind.Transcribe, index, source, "Transcribe $label")
                     })
-                    if (ai.enabled) add(TvOption("Transcribe and translate to $name    ·    $label") {
+                    if (ai.enabled && canonicalSubtitleLanguage(source) != language) add(TvOption("Transcribe and translate to $name    ·    $label") {
                         start(SubtitleAiJobKind.TranscribeTranslate, index, source, "Transcribe $label and translate to $name")
                     })
                 }
@@ -242,7 +287,7 @@ internal fun SubtitleTools(
                     val progress = job.progressMessage.ifBlank { "${(job.progress * 100).toInt()}%" }
                     add(TvOption("$kind    ·    ${job.status}    $progress") {
                         if (!job.isTerminal) prompt = TvOption("Cancel this ${kind.lowercase()} job?") {
-                            save({ repo.cancelJob(job.id) }) { hint = "Refreshing jobs…" }
+                            save({ repo.cancelJob(job.id, session.owner) }) { hint = "Refreshing jobs…" }
                         } else hint = job.errorMessage ?: "Reload tracks to check for new subtitles."
                     })
                 }
