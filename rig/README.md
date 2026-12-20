@@ -111,6 +111,7 @@ python3 rig/test_badges.py    # profile isolation and badge placement at 1280×8
 python3 rig/test_buffering.py # throttle video, verify a lower plan and restore
 python3 rig/test_connection.py # automatic test, redirects and four-stream comparison
 python3 rig/test_subtitle_style.py  # saved preferences and rendered subtitle color
+python3 rig/test_subtitle_scope.py  # profile and device changes from a paused video (Python 3.13+)
 python3 rig/test_caption_position.py  # mpv text placement on widescreen video (Python 3.13+)
 python3 rig/test_subtitle_sync.py   # server timing, live updates and cue changes (Tesseract with English data)
 python3 rig/test_subtitle_ai.py     # translation sources and transcription limits (Tesseract with English data)
@@ -445,6 +446,11 @@ it, that confirmed profile edits reach a second display and that device
 overrides leave that display alone. It samples rendered text after a restart.
 Set `SCIOPTICON_RIG_REMOTE=1` to also switch the audio from an approved loopback
 phone and check that changing subtitles keeps the new audio and pause state.
+
+The subtitle scope suite switches between profile and device settings from
+the player. It compares the paused decoder's delay with a second display's
+settings, refuses the last part of a reset and checks that temporary phone
+changes survive a successful retry.
 
 The caption position suite measures yellow text against the edges of a
 gray picture with and without black bars encoded in the file. It supplies

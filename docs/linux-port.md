@@ -757,13 +757,17 @@ Added desktop platform actuals/sources:
     `live_start_index=0`; VLC uses a one-millisecond start when opening at
     the beginning so it seeks away from the live edge.
     Subtitle edits stay on this device unless the viewer opts into
-    profile changes. Switching to the profile clears local overrides for
+    profile changes. **Save subtitle changes** is available in **Languages
+    and subtitles** and in the player's **Subtitle appearance** menu.
+    Switching to the profile clears local overrides for
     appearance, brightness and timing (timing from settings revision 19).
     Switching back seeds the effective style and all advertised brightness
     ranges. **Reset subtitle style** restores the dark caption style
     and SDR brightness for the selected scope after confirmation. It
     leaves language, timing, HDR and Dolby Vision brightness unchanged.
-    Phone adjustments stay temporary in either mode. A subtitle
+    The paused player picks up the profile's timing after Silo confirms
+    the switch. Temporary phone adjustments stay in effect without being
+    saved in either mode. A subtitle
     picker previews the focused value and opens at the current choice,
     including custom colors and percentages from another client.
     The color rows show the available swatches with a ring around the

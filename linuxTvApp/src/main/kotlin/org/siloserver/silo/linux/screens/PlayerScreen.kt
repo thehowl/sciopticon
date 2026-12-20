@@ -182,6 +182,8 @@ private class SeekGesture(val action: TvAction, val origin: Long, val duration: 
 
 private class TapFeedback(val deltaMs: Long, val targetMs: Long)
 
+private data class SubtitleDelay(val ms: Long, val fromPhone: Boolean)
+
 private class SpeedHold {
     var active by mutableStateOf(false)
 }
@@ -205,7 +207,7 @@ internal fun PlayerScreen(
     val buffering = remember { DesktopBuffering(appState, scope) }
     val sync = remember { PlayerSubtitleSync(appState, scope) }
     val sizing = remember { mutableStateOf(appState.viewing.videoSizing) }
-    val subtitleDelay = remember { mutableStateOf<Long?>(null) }
+    val subtitleDelay = remember { mutableStateOf<SubtitleDelay?>(null) }
     // Keep the last VLC frame on screen across a paused track/quality change.
     val frame = remember { VlcFrame() }
     DisposableEffect(frame) { onDispose { frame.bitmap.close() } }
@@ -275,7 +277,7 @@ private fun PlayerAttempt(
     remote: VideoRemote?,
     buffering: DesktopBuffering,
     sizing: MutableState<VideoSizing>,
-    subtitleDelay: MutableState<Long?>,
+    subtitleDelay: MutableState<SubtitleDelay?>,
     sync: PlayerSubtitleSync,
     finishedEpisode: MutableState<Boolean>,
     fallback: (DesktopPlaybackSession) -> Unit,
@@ -301,7 +303,7 @@ private fun PlayerAttempt(
     // A paused decoder can land on an adjacent keyframe. Keep the requested
     // time for the HUD and the next tap until the decoder starts moving again.
     var pausedSeek by remember { mutableStateOf(startPaused && route.party == null) }
-    fun subtitleDelayMs() = subtitleDelay.value ?: appState.viewing.subtitleDelayMs
+    fun subtitleDelayMs() = subtitleDelay.value?.ms ?: appState.viewing.subtitleDelayMs
     var subtitleOrigin by remember { mutableStateOf(0L) }
     var subtitleUrl by remember { mutableStateOf<String?>(null) }
     var durationMs by remember { mutableStateOf(0L) }
@@ -561,6 +563,15 @@ private fun PlayerAttempt(
     }
 
     val viewing = appState.viewing
+    val profileTiming = viewing.profileSubtitles && viewing.profileTimingSupported
+    LaunchedEffect(profileTiming) {
+        // Opting in removes the device delay only after Silo confirms the
+        // change. An approved phone's temporary adjustment stays in effect.
+        if (profileTiming && !loading && !stopped && subtitleDelay.value?.fromPhone != true) {
+            subtitleDelay.value = null
+            engine?.setSubtitleDelay(subtitleOrigin + viewing.subtitleDelayMs)
+        }
+    }
     val autoplay = viewing.autoplay
     fun automaticNextUp() = shuffle != null || viewing.showNextUp
 
@@ -1352,10 +1363,11 @@ private fun PlayerAttempt(
         else appState.replace(AppRoute.Player(pick.contentId, route.libraryId, startPosition = 0.0,
             titleHint = session?.title, automaticStarts = starts, selections = session?.selections))
     }
-    fun setDelay(delta: Long) {
+    fun setDelay(delta: Long, fromPhone: Boolean) {
         if (session == null || engine == null) return
-        subtitleDelay.value = delta
+        subtitleDelay.value = SubtitleDelay(delta, fromPhone)
         engine.setSubtitleDelay(subtitleOrigin + delta)
+        if (!fromPhone) viewing.rememberSubtitleDelay(delta)
         appState.trace("subtitle-delay:ms=$delta")
     }
     if (remote != null && remote.enabled && session != null && session.audio == null &&
@@ -1370,7 +1382,7 @@ private fun PlayerAttempt(
                 nextTitle = { next?.title }, toggle = ::togglePlayback, speed = ::videoSpeed,
                 onControl = { finishSpeedHold(true); viewerActive() },
                 seek = { seekBy(it - positionMs - session.itemOffsetMs) }, stop = ::back,
-                playNext = { playNext(false) }, delay = ::setDelay,
+                playNext = { playNext(false) }, delay = { setDelay(it, fromPhone = true) },
                 replan = { quality, tracks -> replacePlan(session, quality, tracks) },
             )
             onDispose { remote.player = null }
@@ -1443,10 +1455,7 @@ private fun PlayerAttempt(
                     sizing = sizing.value,
                     onSizing = { sizing.value = it },
                     onSeek = { seekBy(it - positionMs) },
-                    onDelay = { ms ->
-                        setDelay(ms)
-                        viewing.rememberSubtitleDelay(ms)
-                    },
+                    onDelay = { setDelay(it, fromPhone = false) },
                     onRefresh = {
                         replacePlan(session, session.request.qualityPreference, session.plan.selectedTracks, refresh = true)
                     },

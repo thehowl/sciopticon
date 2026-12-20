@@ -152,7 +152,7 @@ def exercise(root, base, password, headers):
     actions("Down " * 5 + "Select")
     wait_screen(.45)
     rig.shot("player-appearance")
-    change("Down " * 11 + "Select")
+    change("Down " * 12 + "Select")
     wait_screen(.45)
     rig.shot("full-brightness")
     actions("Back Back Back")

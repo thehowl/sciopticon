@@ -47,6 +47,31 @@ private fun ViewingSettings.tags(key: String, current: String?) =
     Languages.namedOptions(key, current, suggestions(key)).map { it.first }
         .sortedBy { if (Languages.isOriginalLanguage(it)) "" else language(it) }
 
+private fun ViewingSettings.subtitleScopeOption(open: () -> Unit): TvOption {
+    val scope = if (profileSubtitles) "Profile" else "This device"
+    return TvOption("Save subtitle changes    ·    $scope", open)
+}
+
+@Composable
+private fun ConfirmSubtitleScope(settings: ViewingSettings, close: () -> Unit) {
+    val share = !settings.profileSubtitles
+    val fields = buildList {
+        add("appearance")
+        if (settings.supports(Keys.SubtitleBrightness)) add("brightness")
+        if (settings.profileTimingSupported) add("timing")
+    }.joinToString(", ")
+    val prompt = if (share) {
+        "Remove overrides on this device and use your profile’s settings. Future changes will apply across devices."
+    } else {
+        "Copy the current style to this device. Future changes will stay here."
+    }
+    TvOptionList(if (share) "Use profile subtitles?" else "Keep changes on this device?",
+        listOf(TvOption("Cancel", close), TvOption(if (share) "Use profile" else "This device only") {
+            settings.changeSubtitleScope(share)
+            close()
+        }), close, "$prompt\n\nApplies to: $fields.")
+}
+
 @Composable
 internal fun LanguageOptions(app: SiloAppState, onBack: () -> Unit) {
     val settings = app.viewing
@@ -59,23 +84,7 @@ internal fun LanguageOptions(app: SiloAppState, onBack: () -> Unit) {
         return
     }
     if (key == "subtitle-scope") {
-        val share = !settings.profileSubtitles
-        val cancel = { picker = null }
-        val fields = buildList {
-            add("appearance")
-            if (settings.supports(Keys.SubtitleBrightness)) add("brightness")
-            if (settings.profileTimingSupported) add("timing")
-        }.joinToString(", ")
-        val prompt = if (share) {
-            "Remove overrides on this device and use your profile’s settings. Future changes will apply across devices."
-        } else {
-            "Copy the current style to this device. Future changes will stay here."
-        }
-        TvOptionList(if (share) "Use profile subtitles?" else "Keep changes on this device?",
-            listOf(TvOption("Cancel", cancel), TvOption(if (share) "Use profile" else "This device only") {
-                settings.changeSubtitleScope(share)
-                picker = null
-            }), cancel, "$prompt\n\nApplies to: $fields.")
+        ConfirmSubtitleScope(settings) { picker = null }
         return
     }
     if (key == Keys.SubtitleAppearance) {
@@ -145,8 +154,7 @@ internal fun LanguageOptions(app: SiloAppState, onBack: () -> Unit) {
             add(TvOption("Library preferences") { picker = "libraries" })
         }
         if (settings.supports(Keys.SubtitleAppearance)) {
-            val scope = if (settings.profileSubtitles) "Profile" else "This device"
-            add(TvOption("Save subtitle changes    ·    $scope") { picker = "subtitle-scope" })
+            add(settings.subtitleScopeOption { picker = "subtitle-scope" })
         }
         if (settings.overridden(forced)) add(TvOption("Use profile setting for forced subtitles") { settings.save(forced, null) })
         if (settings.overridden(Keys.SubtitleSyncMs) && settings.profileTimingSupported) {
@@ -290,6 +298,11 @@ internal fun SubtitleOptions(
     onBack: () -> Unit,
 ) {
     val focus = remember { mutableIntStateOf(0) }
+    var confirmingScope by remember { mutableStateOf(false) }
+    if (confirmingScope) {
+        ConfirmSubtitleScope(settings) { confirmingScope = false }
+        return
+    }
     var confirmingReset by remember { mutableStateOf(false) }
     if (confirmingReset) {
         val cancel = { confirmingReset = false }
@@ -390,10 +403,12 @@ internal fun SubtitleOptions(
                     SubtitleSample(shown, levels[i])
                 }
             })
-            if (settings.overridden(Keys.SubtitleBrightness)) add(TvOption("Use profile brightness") {
-                settings.save(Keys.SubtitleBrightness, null)
-            })
         }
+        // Keep this row above the overrides it can add or remove.
+        if (inPlayer) add(settings.subtitleScopeOption { confirmingScope = true })
+        if (settings.overridden(Keys.SubtitleBrightness)) add(TvOption("Use profile brightness") {
+            settings.save(Keys.SubtitleBrightness, null)
+        })
         if (settings.overridden(Keys.SubtitleAppearance)) add(TvOption("Use profile appearance") {
             positionOverride?.value = null
             settings.save(Keys.SubtitleAppearance, null)
