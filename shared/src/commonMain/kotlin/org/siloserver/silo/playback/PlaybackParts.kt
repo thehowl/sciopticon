@@ -2,6 +2,7 @@ package org.siloserver.silo.playback
 
 import org.siloserver.silo.model.catalog.FileVersion
 import org.siloserver.silo.model.catalog.PlaybackVariant
+import kotlin.math.roundToLong
 
 private val SEQUENTIAL_PART_KINDS = setOf("multipart_movie", "split_episode")
 
@@ -63,4 +64,34 @@ fun firstPlaybackPart(versions: List<FileVersion>, selected: FileVersion): FileV
     if (selected.presentationPartIndex == firstIndex) return selected
     val candidates = parts.filter { it.presentationPartIndex == firstIndex }
     return candidates.firstOrNull { it.resolution == selected.resolution } ?: candidates.first()
+}
+
+data class VideoPart(val file: FileVersion, val offsetMs: Long, val endMs: Long)
+
+/** Silo sessions and markers use file time; the resume point spans the whole title. */
+class VideoTimeline internal constructor(val parts: List<VideoPart>, val current: VideoPart) {
+    val durationMs = parts.last().endMs
+    fun at(positionMs: Long) = parts.firstOrNull { positionMs < it.endMs } ?: parts.last()
+}
+
+/** Only combine complete, numbered movies and episodes. Like Silo's variant
+ * builder, use the longest encode of each part so a switch cannot move the
+ * boundary. Prefer the playing resolution when moving between parts. */
+fun videoTimeline(versions: List<FileVersion>, playing: FileVersion?): VideoTimeline? {
+    if (playing == null || !playing.isSequentialPart()) return null
+    val count = playing.presentationPartTotal?.takeIf { it > 1 } ?: return null
+    val groups = versions.filter { it.isSamePresentationAs(playing) }.groupBy { it.presentationPartIndex }
+    if (groups.size != count) return null
+    var offset = 0L
+    val parts = (1..count).map { index ->
+        val files = groups[index] ?: return null
+        if (files.any { it.presentationPartTotal != count || !it.duration.isFinite() || it.duration <= 0 }) return null
+        val file = files.firstOrNull { it.fileId == playing.fileId }
+            ?: files.firstOrNull { it.resolution == playing.resolution } ?: files.first()
+        val end = offset + (files.maxOf { it.duration } * 1000).roundToLong()
+        if (end <= offset) return null
+        VideoPart(file, offset, end).also { offset = end }
+    }
+    val current = parts.firstOrNull { it.file.fileId == playing.fileId } ?: return null
+    return VideoTimeline(parts, current)
 }
