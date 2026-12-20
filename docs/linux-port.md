@@ -155,6 +155,13 @@ Added desktop platform actuals/sources:
     library stays selected if another library moves or reappears. The
     viewing preferences check runs at most once every 30 seconds after
     a successful read. A new edit takes priority over a pending refresh.
+  - While browsing in the foreground, Sciopticon checks Silo’s public
+    server information every 20 seconds. If the check fails, the top bar
+    shows **Silo offline** and checks repeat every eight seconds. Focus
+    the top bar to see the controller shortcut for **Retry**, or click the
+    message. A failed library refresh keeps the last list, applies new
+    visibility preferences and retries when Silo responds. These checks
+    pause during playback.
   - Home rows from `HomeViewModel`, with poster rows and 16:9 backdrop/progress
     rows, a preview of the focused item and per-card actions. Home refreshes
     watch status when you return to its tab or switch back to Sciopticon.

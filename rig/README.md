@@ -94,6 +94,7 @@ python3 rig/test_remote_launch.py   # launch from a phone during standby or solo
 python3 rig/test_speed_hold.py      # temporary 2× and restoration of the previous rate (Python 3.13+)
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
 python3 rig/test_foreground.py  # library visibility, viewing preferences and profile changes on Xvfb
+python3 rig/test_reconnect.py   # partial outages and automatic and manual reconnect on Xvfb
 python3 rig/test_up_next.py   # previews, spoilers and autoplay (Tesseract with English data)
 python3 rig/test_library_rows.py  # profile-specific Home and library rows
 python3 rig/test_legacy_taps.py  # local audiobook skips and explicit import after upgrade
@@ -375,6 +376,9 @@ list on a disposable server while the window is inactive. It checks which
 library stays selected and the saved profile count during an outage. It
 delays a settings response until after a new edit to verify that the
 viewer’s choice survives.
+The reconnect suite interrupts discovery and library reads independently.
+It checks tab visibility, controller retry, automatic recovery and anonymous
+server checks that pause during playback.
 The series links suite checks where focus lands after seeking over credits,
 playing into them while the next season loads and leaving a replay early.
 The Up Next suite checks both the artwork requests and the displayed

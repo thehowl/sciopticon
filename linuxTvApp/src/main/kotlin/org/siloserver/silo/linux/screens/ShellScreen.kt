@@ -148,6 +148,7 @@ private sealed interface TopItem {
 }
 
 internal val LocalContentFocused = compositionLocalOf { true }
+internal const val NAVIGATION_HINT = "{Left}{Right} Choose tab      {Select} Open      {Down} Browse"
 
 private fun BrowseItem.hasTitleActions() =
     boxSetCard == null && (type == "movie" || type == "series")
@@ -301,6 +302,7 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
                 TvAction.Left -> topIndex = (topIndex - 1).coerceAtLeast(0)
                 TvAction.Right -> topIndex = (topIndex + 1).coerceAtMost(topItems.lastIndex)
                 TvAction.Select -> activateTop(topIndex)
+                TvAction.Options -> if (heldMs == 0L) appState.retryServer()
                 TvAction.Down -> topFocused = false
                 TvAction.Back -> topFocused = false
                 TvAction.Menu -> openMenu()
@@ -344,6 +346,17 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
             topItems.forEachIndexed { index, item ->
                 if (item is TopItem.Profile) {
                     Spacer(Modifier.weight(1f))
+                    if (appState.serverOffline) {
+                        val status = when {
+                            appState.checkingServer -> "Checking Silo…"
+                            topFocused -> "Silo offline   {Options} Retry"
+                            else -> "Silo offline"
+                        }
+                        PromptText(status, Modifier.clip(CircleShape).background(TvColors.Error.copy(alpha = .14f))
+                            .clickable(onClick = appState::retryServer).padding(horizontal = 14.dp, vertical = 7.dp),
+                            color = TvColors.Error, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        Spacer(Modifier.width(10.dp))
+                    }
                     if (unread > 0) {
                         Text(if (unread > 99) "99+" else "$unread",
                             Modifier.background(TvColors.OnSurface, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
@@ -855,6 +868,7 @@ private fun SectionPreview(
                 color = TvColors.SecondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             PromptText(
                 when {
+                    !LocalContentFocused.current -> NAVIGATION_HINT
                     header -> "{Down} Browse      {PlayPause} Collections      {Options} Next list"
                     item == null -> "{Select} Open"
                     item.type == "episode" || item.type == "season" -> "{Select} Episodes      {PlayPause} Play      {Options} $options"
@@ -1402,7 +1416,8 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
             }
             Row(Modifier.fillMaxWidth().padding(start = 54.dp, end = 54.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                PromptText("$label$actions     ·     $info", color = TvColors.SecondaryText,
+                PromptText(if (LocalContentFocused.current) "$label$actions     ·     $info" else NAVIGATION_HINT,
+                    color = TvColors.SecondaryText,
                     modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (library != null && !loading && items.isNotEmpty()) {
                     val loaded = first + items.size
@@ -1416,7 +1431,8 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                 }
             }
         } else if (personal && recommendation == null) {
-            PromptText("$hint    ·    {Options} Next list$actions", color = TvColors.SecondaryText, modifier = Modifier.padding(start = 54.dp, bottom = 8.dp))
+            PromptText(if (LocalContentFocused.current) "$hint    ·    {Options} Next list$actions" else NAVIGATION_HINT,
+                color = TvColors.SecondaryText, modifier = Modifier.padding(start = 54.dp, bottom = 8.dp))
         }
         if (alphabetical) AlphabetRow(selectedLetter, letter, initials, ::chooseLetter)
         when {
@@ -1434,7 +1450,8 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                 error != null -> EmptyView(MediaGlyph.Stack, "Couldn’t load $title", "$error    ·    {Select} Retry")
                 prefix != null -> EmptyView(MediaGlyph.Stack, "No titles under $prefix", "{Up} Choose another letter or All")
                 filter.facets.hasActiveFilters || filter.kind.mediaType != null ->
-                    EmptyView(MediaGlyph.Stack, "No matching titles", "{Options} Change or reset filters")
+                    EmptyView(MediaGlyph.Stack, "No matching titles",
+                        if (LocalContentFocused.current) "{Options} Change or reset filters" else "")
                 source == "discover" -> EmptyView(MediaGlyph.Compass, "No recommendations yet",
                     "Watch or rate a few titles to get suggestions for this profile.")
                 source == "history" -> EmptyView(MediaGlyph.Clock, "No viewing history",
@@ -1681,7 +1698,7 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                 if (area == SearchArea.Titles && results.getOrNull(index)?.hasTitleActions() == true) {
                     PromptText("Hold {Select} Title actions")
                 }
-                if (query.isNotBlank()) PromptText("{Options} People")
+                if (LocalContentFocused.current && query.isNotBlank()) PromptText("{Options} People")
                 if (appState.searchError != null) {
                     Text(appState.searchError.orEmpty(), Modifier.widthIn(max = 320.dp), color = TvColors.Error,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)

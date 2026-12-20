@@ -270,7 +270,7 @@ internal fun CalendarContent(app: SiloAppState, input: ShellContentInput) {
             CalendarZone.Alternatives -> "{Left}{Right} Choose filter      {Select} Apply"
         }
         val jump = if (zone == CalendarZone.Week) "" else "      {Options} Jump by week"
-        PromptText("$action$jump      {PlayPause} Today      {SeekBack}{SeekForward} Switch tabs",
+        PromptText(if (focused) "$action$jump      {PlayPause} Today      {SeekBack}{SeekForward} Switch tabs" else NAVIGATION_HINT,
             style = MaterialTheme.typography.bodyMedium, color = TvColors.SecondaryText)
         when {
             state.isLoading || state.isRefreshing -> LoadingView("Loading calendar…")

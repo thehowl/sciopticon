@@ -50,6 +50,7 @@ internal fun ViewerUpdates(app: SiloAppState) {
         app.accessChanges.changes.collect { app.viewerAccessChanged() }
     }
     if (!LocalWindowInfo.current.isWindowFocused || !app.browsing) return
+    LaunchedEffect(app, profile.id) { app.watchServer() }
     val repo = app.notifications
     // The catalog connection reports viewer changes even with the inbox off.
     // HomeViewModel defers its row refreshes while another page is visible.

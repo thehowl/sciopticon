@@ -10,8 +10,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -51,6 +54,8 @@ import org.siloserver.silo.model.server.ServerEntry
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.api.PersonalDataApi
 import org.siloserver.silo.network.api.ProfileApi
+import org.siloserver.silo.network.apiv2.ApiV2Probe
+import org.siloserver.silo.network.apiv2.ApiV2ProbeResult
 import org.siloserver.silo.network.apiv2.PlaybackV2Api
 import org.siloserver.silo.repository.NotificationsRepository
 import org.siloserver.silo.network.ServerRegistry
@@ -435,6 +440,7 @@ class SiloAppState(
     val notInterested: org.siloserver.silo.repository.NotInterestedActions = koin.get()
     val serverRegistry: ServerRegistry = koin.get()
     val serverIdentity: ServerIdentityRepository = koin.get()
+    private val serverProbe: ApiV2Probe = koin.get()
     val tokenManager: TokenManager = koin.get()
     internal val newPlaybackControl = { koin.get<org.siloserver.silo.network.PlaybackRealtimeClient>() }
     val playbackRepository: PlaybackRepository = koin.get()
@@ -465,6 +471,11 @@ class SiloAppState(
         private set
 
     private var librariesJob: Job? = null
+    private val retryProbe = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    internal var serverOffline by mutableStateOf(false)
+        private set
+    internal var checkingServer by mutableStateOf(false)
+        private set
     private var foregroundRevision = 0L
     internal var accessRevision by mutableStateOf(0L)
         private set
@@ -918,6 +929,41 @@ class SiloAppState(
         viewing.refreshOnReturn()
     }
 
+    internal fun retryServer() {
+        if (serverOffline && !checkingServer) retryProbe.tryEmit(Unit)
+    }
+
+    // The focused browser owns this loop. Public discovery never gates playback
+    // or replaces an authenticated response from the catalog.
+    internal suspend fun watchServer() {
+        while (true) {
+            val owner = profileRepository.captureIdentityScope() ?: return
+            if (owner.profileId != activeProfile?.id || owner.credentialGenerationId != null) return
+            checkingServer = true
+            val reachable = try {
+                serverProbe.probeFresh(owner.serverUrl) is ApiV2ProbeResult.V2
+            } finally {
+                checkingServer = false
+            }
+            currentCoroutineContext().ensureActive()
+            if (profileRepository.identityScopeUnchanged(owner) && browsing) {
+                val reconnected = serverOffline && reachable
+                serverOffline = !reachable
+                trace("server-reachable:$reachable")
+                if (reconnected) {
+                    homeViewModel?.refreshFromRealtime()
+                    if (profilesJob?.isActive != true) loadProfiles(background = true)
+                    viewing.refreshOnReturn()
+                    scope.launch { requestsFeature.refresh() }
+                }
+                if (reachable && (reconnected || librariesError != null) && librariesJob?.isActive != true) {
+                    loadLibraries(onReturn = true)
+                }
+            }
+            withTimeoutOrNull(if (reachable) 20_000L else 8_000L) { retryProbe.first() }
+        }
+    }
+
     internal fun viewerAccessChanged() {
         accessRevision = accessChanges.revision.value
         if (accessRevision != foregroundRevision) {
@@ -940,12 +986,16 @@ class SiloAppState(
                 else personalDataRepository.recheckUserLibraries(known)
             ensureActive()
             librariesLoading = false
-            if (result !is ApiResult.Success) {
-                if (known.isEmpty()) librariesError = result.displayError("Couldn't load libraries.")
-                return@launch
+            // A successful visibility change still applies to the last good
+            // list when Silo can't return the full replacement yet.
+            if (result is ApiResult.Success) {
+                librariesError = null
+                updateLibraries(result.data.sortedBy { it.sortOrder })
+            } else {
+                librariesError = result.displayError("Couldn't load libraries.")
+                updateLibraries(personalDataRepository.withoutHidden(libraries))
             }
-            librariesError = null
-            updateLibraries(personalDataRepository.withoutHidden(result.data).sortedBy { it.sortOrder })
+            trace("library-tabs:count=${libraries.size}")
             if (onReturn && known != libraries.mapTo(mutableSetOf()) { it.id }) {
                 // A fresh probe can find a second change inside the window for
                 // duplicate socket reports. The tabs already have its answer.
@@ -1180,6 +1230,7 @@ class SiloAppState(
         searchError = null
         searchLoading = false
         librariesJob?.cancel()
+        serverOffline = false
         libraries = emptyList()
         librariesLoading = false
         librariesError = null
