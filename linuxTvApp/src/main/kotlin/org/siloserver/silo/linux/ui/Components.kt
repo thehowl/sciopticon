@@ -90,6 +90,7 @@ import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.model.catalog.ArtworkRef
 import org.siloserver.silo.model.catalog.isAudiobookItemType
 import org.siloserver.silo.model.catalog.isTvItemType
+import org.siloserver.silo.model.catalog.personInitials
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -323,7 +324,8 @@ fun PosterCard(
                 contentScale = if (book) ContentScale.Fit else ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().padding(if (book) 3.dp else 0.dp),
             ) {
-                MissingArtwork(fallbackLabel, when {
+                if (mediaType == "person") MissingArtwork(personInitials(title))
+                else MissingArtwork(fallbackLabel, when {
                     isTvItemType(mediaType) -> MediaGlyph.Tv
                     book -> MediaGlyph.Headphones
                     mediaType == "movie" -> MediaGlyph.Film

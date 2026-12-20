@@ -264,6 +264,10 @@ Added desktop platform actuals/sources:
     media filter. Cancellation, an empty transcript or a failed helper keeps
     the previous query. The app does not download tools or models.
   - Search and credits open a person's filmography on its media filters.
+    A cast member without a person ID uses the server's video-only people
+    search when available. One exact name match opens directly; partial or
+    ambiguous matches offer a choice. Returning follows the same credit
+    and person even if the server reorders them.
     Move up to read the full biography when available, or down to browse
     titles. Returning from a title keeps the filter and finds the poster
     by content ID. A failed filter can be selected again to retry.

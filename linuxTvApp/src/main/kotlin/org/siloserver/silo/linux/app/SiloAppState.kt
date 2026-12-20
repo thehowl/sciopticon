@@ -29,6 +29,7 @@ import org.siloserver.silo.linux.playback.VideoFileChange
 import org.siloserver.silo.linux.playback.VideoSelections
 import org.siloserver.silo.model.auth.isPasswordChangeRequired
 import org.siloserver.silo.model.catalog.BrowseItem
+import org.siloserver.silo.model.catalog.CastMember
 import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.catalog.TrailerRailEntry
 import org.siloserver.silo.model.catalog.toSearchCard
@@ -112,11 +113,13 @@ sealed interface AppRoute {
         val title: String,
         val cards: List<ShelfLink> = emptyList(),
         val peopleQuery: String? = null,
+        val castLookup: Boolean = false,
         val books: BookIndex? = null,
     ) : AppRoute {
         var focus by mutableStateOf(0)
         var collectionGroup by mutableStateOf<String?>(null)
         var returnCollection: String? = null
+        var returnPerson: Long? = null
     }
     class LibraryOptions(val title: String, val library: UserLibrary?, val collection: Shelf.Collection? = null) : AppRoute {
         val source = collection?.source ?: if (library == null) title.lowercase() else null
@@ -175,7 +178,7 @@ sealed interface AppRoute {
         val preview: ItemDetail? = null,
         val fromRecommendation: Boolean = false,
     ) : AppRoute {
-        var returnCast: Int? = null
+        var returnCast: CastMember? = null
         internal var returnPoster: DetailPosterFocus? = null
         var returnBookList: String? = null
         var returnBookMenu = 0

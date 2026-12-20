@@ -119,6 +119,8 @@ import org.siloserver.silo.viewmodel.WatchPartyItem
 
 private enum class DetailZone { Overview, Actions, Cast, Seasons, Episodes, Posters, Facts }
 
+private val CastMember.catalogId get() = personId?.trim()?.toLongOrNull()?.takeIf { it > 0 }
+
 private class DetailAction(
     val label: String,
     val icon: MediaGlyph? = null,
@@ -221,8 +223,12 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         }
         val item = result.data.withSeasonDisplayTitle()
         detail = item
-        route.returnCast?.let { index ->
-            if (index in item.cast.indices) {
+        route.returnCast?.let { previous ->
+            val index = item.cast.sortedBy { it.order }.indexOfFirst {
+                if (previous.catalogId != null) it.catalogId == previous.catalogId
+                else it.name.trim().equals(previous.name.trim(), ignoreCase = true) && it.character == previous.character
+            }
+            if (index >= 0) {
                 castIndex = index
                 zone = DetailZone.Cast
             }
@@ -578,9 +584,12 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
 
     fun selectCast(index: Int) {
         val member = cast.getOrNull(index) ?: return
-        val id = member.personId?.toLongOrNull() ?: return
-        route.returnCast = index
-        appState.navigate(Shelf.Person(id, member.name))
+        val name = member.name.trim()
+        val id = member.catalogId
+        if (id == null && name.isEmpty()) return
+        route.returnCast = member
+        if (id != null) appState.navigate(Shelf.Person(id, name))
+        else appState.navigate(AppRoute.Links(name, peopleQuery = name, castLookup = true))
     }
 
     var showGap by remember(season?.contentId) { mutableStateOf(false) }
@@ -1154,7 +1163,11 @@ private fun DetailHero(
                             is EpisodeRailEntry.Gap -> "{Select} Availability      {Back} Back"
                             else -> "{Options} Episode options      {Back} Back"
                         }
-                        zone == DetailZone.Cast && cast.getOrNull(castIndex)?.personId?.toLongOrNull() != null -> "{Select} View titles      {Back} Back"
+                        zone == DetailZone.Cast -> when {
+                            cast.getOrNull(castIndex)?.catalogId != null -> "{Select} View titles      {Back} Back"
+                            !cast.getOrNull(castIndex)?.name.isNullOrBlank() -> "{Select} Find titles      {Back} Back"
+                            else -> "{Back} Back"
+                        }
                         activeRow != null -> activeRow.prompt(activeRow.index(posterFocus?.key, item.contentId), item.contentId) +
                             "      {Back} Back"
                         book -> "{Options} Explore book      {Back} Back"
@@ -1428,7 +1441,7 @@ private fun CastRow(members: List<CastMember>, index: Int, focused: Boolean, onS
             Row(
                 Modifier.width(268.dp).clip(TvCardShape)
                     .background(if (selected) TvColors.FocusedContainer else TvColors.Scrim.copy(alpha = 0.3f))
-                    .clickable(enabled = member.personId?.toLongOrNull() != null) { onSelect(i) }.padding(6.dp),
+                    .clickable(enabled = member.catalogId != null || member.name.isNotBlank()) { onSelect(i) }.padding(6.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

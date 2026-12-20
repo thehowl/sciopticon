@@ -548,17 +548,31 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
                 }
             }
         } else {
-            app.catalogRepository.searchPeopleResult(requireNotNull(route.peopleQuery), app.peopleMediaScopes()).map { people ->
-                people.map { person -> ShelfLink(Shelf.Person(person.id, person.name), person.photoUrl, person.birthplace) }
+            // A cast credit belongs to the video library, independent of the last search filter.
+            val scopes = if (route.castLookup) listOf("video") else app.peopleMediaScopes()
+            app.catalogRepository.searchPeopleResult(requireNotNull(route.peopleQuery), scopes).map { people ->
+                people.map { person -> ShelfLink(Shelf.Person(person.id, person.name), person.photoUrl, person.birthplace, person.photoThumbhash) }
             }
         }
         loading = false
         if (result is ApiResult.Success) {
+            val previous = route.returnPerson
+            if (previous != null) {
+                val restored = result.data.indexOfFirst { (it.page as? Shelf.Person)?.id == previous }
+                if (restored >= 0) route.focus = restored
+            } else if (route.castLookup) {
+                // Ambiguous and partial names stay in the results for the viewer to choose.
+                val match = result.data.singleOrNull { it.page.title.trim().equals(route.peopleQuery, ignoreCase = true) }
+                if (match != null && app.route === route) {
+                    app.replace(match.page)
+                    return@LaunchedEffect
+                }
+            }
             links = if (cursor == null) result.data else links + result.data
             cursor = next
             if (next == null) route.focus = route.focus.coerceAtMost(links.lastIndex.coerceAtLeast(0))
             app.trace("links-loaded:${route.title}:count=${links.size}")
-        } else error = result.displayError()
+        } else error = if (route.castLookup) result.displayError("Couldn't look up this credit.") else result.displayError()
     }
     val index = route.focus.coerceIn(0, links.lastIndex.coerceAtLeast(0))
     LaunchedEffect(index, links.size, columns) { if (links.isNotEmpty()) scroll.animateScrollToItem(index / columns * columns) }
@@ -575,6 +589,7 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
     fun select(i: Int) {
         route.focus = i
         if (personal) route.returnCollection = (links[i].page as Shelf.Collection).id
+        if (route.peopleQuery != null) route.returnPerson = (links[i].page as? Shelf.Person)?.id
         app.navigate(links[i].page)
     }
     RegisterTvInput { action ->
@@ -623,7 +638,11 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
         if (links.isNotEmpty() && error != null) {
             PromptText("$error    ·    {Options} Retry", color = TvColors.Error, modifier = Modifier.padding(horizontal = 54.dp))
         }
+        if (route.castLookup && links.isNotEmpty()) {
+            PromptText("{Select} View titles      {Back} Back to cast", modifier = Modifier.padding(horizontal = 54.dp))
+        }
         when {
+            loading && route.castLookup -> LoadingView("Looking up this credit…      {Back} Cancel")
             loading -> LoadingView()
             links.isEmpty() && books != null && error == null -> EmptyView(MediaGlyph.Stack, "No ${route.title.lowercase()} found",
                 "Check the audiobook metadata or choose another library.")
@@ -631,6 +650,8 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
                 "{SeekBack}{SeekForward} Choose another group")
             links.isEmpty() && error == null && personal -> EmptyView(MediaGlyph.Stack, "Create your first collection",
                 "Add movies and series from My collections in title options.")
+            links.isEmpty() && error == null && route.castLookup -> EmptyView(MediaGlyph.Compass, "No matching people",
+                "People search requires a server that can filter by media type.\n{Back} Back to cast")
             links.isEmpty() && error == null && route.peopleQuery != null -> EmptyView(MediaGlyph.Compass, "No matching people",
                 "Try another name or media type. Your server needs to support people search by media type.")
             links.isEmpty() -> PromptText(error?.let { "$it   ·   {Select} Retry" } ?: "No matching titles.",
@@ -642,7 +663,11 @@ internal fun ShelfLinks(app: SiloAppState, route: AppRoute.Links) {
             ) {
                 itemsIndexed(links) { i, link ->
                     PosterCard(link.page.title, link.poster.artworkRef(link.thumbhash), i == index,
-                        mediaType = if (link.page is Shelf.Books) "audiobook" else null,
+                        mediaType = when (link.page) {
+                            is Shelf.Books -> "audiobook"
+                            is Shelf.Person -> "person"
+                            else -> null
+                        },
                         caption = link.caption, onClick = { select(i) })
                 }
             }
