@@ -75,15 +75,15 @@ internal data class RequestMatches(
 )
 
 @Composable
-internal fun requestMatches(app: SiloAppState, enabled: Boolean, retry: Int): RequestMatches {
+internal fun requestMatches(app: SiloAppState, enabled: Boolean): RequestMatches {
     val query = app.searchQuery
     val kind = app.searchKind
     if (!enabled || query.length < 2) return RequestMatches()
     val showAudio = app.viewing.showAudio
-    var matches by remember(query, kind, showAudio, retry) {
+    var matches by remember(query, kind, showAudio) {
         mutableStateOf(RequestMatches(feedback = RequestFeedback.Checking))
     }
-    LaunchedEffect(query, kind, showAudio, retry) {
+    LaunchedEffect(query, kind, showAudio) {
         val page = app.requests.search(query, kind.mediaType).getOrNull()
         val results = page?.results.orEmpty().visibleRequests(showAudio, kind.mediaType)
         matches = when {

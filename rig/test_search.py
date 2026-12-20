@@ -315,6 +315,14 @@ def exercise(root, password, headers, movie, series):
     rig.shot("combined")
     print("PASS a slow people search leaves library results and distinct missing videos usable")
 
+    mark = len(read_log())
+    actions("Back Select Select")
+    wait_log("search-people:2", after=mark)
+    wait_log("search-results:1:", after=mark)
+    wait_log("search-requests:2:ok=true", after=mark)
+    assert front.scopes == ["video"] * 2 and front.searches == [("film", "all")] * 2
+    print("PASS submitting the same query refreshes people, titles and requests once each")
+
     # This selection also has a tap action. The hold must consume its release.
     def favorite():
         movie_card, = [item for item in api(front.origin, "catalog", headers=headers)["items"]

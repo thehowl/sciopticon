@@ -41,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1499,9 +1500,16 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
     }
     var menu by remember { mutableStateOf<BrowseItem?>(null) }
     val gridState = rememberLazyGridState()
-    val people = peopleMatches(appState)
+    // Resubmitting unchanged text refreshes all three sources. Paging titles
+    // and retrying a failed request lookup must leave the other rows alone.
+    var submission by remember { mutableIntStateOf(0) }
     var requestRetry by remember { mutableIntStateOf(0) }
-    val (requests, feedback) = requestMatches(appState, requestsEnabled, requestRetry)
+    fun submit(query: String) {
+        submission++
+        appState.submitSearch(query)
+    }
+    val people = key(submission) { peopleMatches(appState) }
+    val (requests, feedback) = key(submission, requestRetry) { requestMatches(appState, requestsEnabled) }
     val checking = feedback == RequestFeedback.Checking
     val area = appState.searchArea
     val loading = appState.searchLoading
@@ -1560,7 +1568,7 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                 when {
                     query == null -> voiceError = "Voice search unavailable. Check your microphone and model."
                     query.isBlank() -> voiceError = "No speech detected. Try again or type a title."
-                    else -> appState.submitSearch(query)
+                    else -> submit(query)
                 }
             }
             dictating = false
@@ -1739,7 +1747,7 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
             subTitle = "Search across your libraries",
             initial = appState.searchQuery,
             onSubmit = { value ->
-                appState.submitSearch(value)
+                submit(value)
                 editing = false
             },
             onCancel = { editing = false },
