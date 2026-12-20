@@ -25,12 +25,16 @@ import org.siloserver.silo.linux.app.DetailPosterFocus
 import org.siloserver.silo.linux.app.DetailRow
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.titleCount
+import org.siloserver.silo.linux.app.toDisplayString
+import org.siloserver.silo.linux.ui.BackdropCard
 import org.siloserver.silo.linux.ui.PosterCard
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.artworkRef
+import org.siloserver.silo.model.catalog.ArtworkRef
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.CatalogBoxSetDetail
 import org.siloserver.silo.model.catalog.ItemDetail
+import org.siloserver.silo.model.catalog.TrailerRailEntry
 import org.siloserver.silo.model.catalog.boxSetCard
 import org.siloserver.silo.model.catalog.boxSetRowWindow
 import org.siloserver.silo.model.catalog.isAudiobookItemType
@@ -51,9 +55,10 @@ internal class DetailPosterRow(
     val title: String,
     val items: List<BrowseItem> = emptyList(),
     val collections: List<SectionCollectionCard> = emptyList(),
+    val extras: List<TrailerRailEntry> = emptyList(),
 ) {
     val boxSet = items.lastOrNull()?.boxSetCard
-    val keys = items.map { it.contentId } + collections.map { "\u0000${it.rowKey}" }
+    val keys = items.map { it.contentId } + collections.map { "\u0000${it.rowKey}" } + extras.map { it.key }
 
     fun index(key: String?, current: String): Int = keys.indexOf(key).takeIf { it >= 0 }
         ?: keys.indexOf(current).coerceAtLeast(0)
@@ -61,6 +66,7 @@ internal class DetailPosterRow(
     fun prompt(index: Int, current: String): String {
         val item = items.getOrNull(index)
         return when {
+            extras.isNotEmpty() -> if (extras[index] is TrailerRailEntry.Remote) "{Select} YouTube options" else "{Select} Play"
             item?.contentId == current -> "{PlayPause} Play"
             items.isEmpty() -> "{Select} View collection"
             item == null || item.boxSetCard != null -> "{Select} Explore all"
@@ -69,11 +75,16 @@ internal class DetailPosterRow(
         }
     }
 
-    fun open(app: SiloAppState, route: AppRoute.Detail, index: Int, play: Boolean) {
+    fun open(
+        app: SiloAppState, route: AppRoute.Detail, index: Int, play: Boolean, showTrailer: (TrailerRailEntry.Remote) -> Unit,
+    ) {
+        val extra = extras.getOrNull(index)
+        if (extra is TrailerRailEntry.Remote) return showTrailer(extra)
         val item = items.getOrNull(index)
         if (item?.contentId == route.contentId && !play) return
         route.returnPoster = DetailPosterFocus(kind, keys[index])
         when {
+            extra is TrailerRailEntry.Local -> app.playExtra(extra, route.libraryId)
             item == null -> app.openCollection(collections[index - items.size])
             kind == DetailRow.Similar && !play -> app.openDetail(item.contentId, null, item.title, item.type,
                 detailSeed(item, item.contentId), fromRecommendation = true)
@@ -106,8 +117,13 @@ internal fun rememberDetailRows(
         }
     }
     val slots = posterColumns() - 1
-    return remember(boxSet, groups, similar, slots, app.libraries, app.viewing.showAudio) {
+    val extras = remember(item.extras, item.videos) { item.playableExtras() }
+    return remember(boxSet, groups, similar, extras, slots, app.libraries, app.viewing.showAudio) {
         buildList {
+            val trailers = extras.takeIf { it.isNotEmpty() }?.let {
+                DetailPosterRow(DetailRow.Extras, "Trailers and extras", extras = it)
+            }
+            if (item.type == "movie" && trailers != null) add(trailers)
             boxSet?.takeIf { it.items.isNotEmpty() }?.let { detail ->
                 val current = detail.items.indexOfFirst { it.contentId == item.contentId }
                 val window = boxSetRowWindow(detail.items.size, current, slots)
@@ -125,6 +141,7 @@ internal fun rememberDetailRows(
                 val heading = if (titles.isEmpty()) "Also in" else collections.single().title
                 add(DetailPosterRow(DetailRow.Collections, heading, titles, collections))
             }
+            if (item.type == "series" && trailers != null) add(trailers)
             if (!similar.isNullOrEmpty()) {
                 val heading = when {
                     item.type != "series" -> "More like this"
@@ -139,7 +156,7 @@ internal fun rememberDetailRows(
 
 @Composable
 internal fun DetailPosters(
-    row: DetailPosterRow, current: String, selected: Int?, modifier: Modifier, open: (Int) -> Unit,
+    row: DetailPosterRow, current: String, artwork: ArtworkRef?, selected: Int?, modifier: Modifier, open: (Int) -> Unit,
 ) {
     val offset = ((selected ?: 0) - 1).coerceAtLeast(0)
     val state = rememberLazyListState(offset)
@@ -162,6 +179,15 @@ internal fun DetailPosters(
                 PosterCard(if (row.items.isEmpty()) card.title else "Explore all",
                     card.posterUrl.artworkRef(card.posterThumbhash), selected == index,
                     caption = card.itemCount.titleCount(), fallbackLabel = card.title, onClick = { open(index) })
+            }
+            itemsIndexed(row.extras, key = { _, entry -> entry.key }) { i, entry ->
+                // Browsing a title should not contact YouTube.
+                val still = when (entry) {
+                    is TrailerRailEntry.Local -> entry.thumbnailUrl.artworkRef(entry.thumbhash)
+                    is TrailerRailEntry.Remote -> artwork
+                }
+                BackdropCard(entry.title.toDisplayString(), still, selected == i, caption = entry.sourceLabel(),
+                    fallbackLabel = "", showPlayIcon = true, onClick = { open(i) })
             }
         }
     }

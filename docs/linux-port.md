@@ -356,8 +356,11 @@ Added desktop platform actuals/sources:
     the active profile and leaves access restrictions unchanged.
   - Configurable title art and opt-in theme music. On supported servers,
     catalog descriptions can be translated on demand or automatically.
-    Local extras start at zero with their own file ID. YouTube trailers
-    show a QR code and an **Open in browser** action. Only that action
+    Movie and series pages show **Trailers and extras** both in a row
+    and under **More**. Local extras show available stills and durations,
+    and start at zero with their own file ID. YouTube cards use the
+    title’s artwork so browsing doesn’t contact YouTube. Selecting a
+    trailer shows a QR code and **Open in browser**. Only that action
     sends the public watch URL to `xdg-open`. The QR code stays visible
     if the session has no browser. On servers that allow it, a movie
     or series menu can request a trailer search. A single POST

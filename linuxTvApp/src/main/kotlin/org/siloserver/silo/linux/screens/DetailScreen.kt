@@ -99,6 +99,7 @@ import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.catalog.titleRatings
 import org.siloserver.silo.model.catalog.LeafItemUserData
 import org.siloserver.silo.model.catalog.Season
+import org.siloserver.silo.model.catalog.TrailerRailEntry
 import org.siloserver.silo.model.catalog.initialSeasonDisplayPlan
 import org.siloserver.silo.model.catalog.isAudiobookItemType
 import org.siloserver.silo.model.catalog.personInitials
@@ -358,6 +359,11 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         zone = DetailZone.Posters
         posterFocus = DetailPosterFocus(row.kind, selected)
     }
+    var trailer by remember { mutableStateOf<TrailerRailEntry.Remote?>(null) }
+    fun openPoster(row: DetailPosterRow, index: Int, play: Boolean = false) {
+        enterRow(row, row.keys[index])
+        row.open(appState, route, index, play) { trailer = it }
+    }
     LaunchedEffect(rows) {
         route.returnPoster?.let { target ->
             rows.firstOrNull { it.kind == target.row }?.let {
@@ -574,6 +580,10 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         return
     }
     var options by remember { mutableStateOf<EpisodeListItem?>(null) }
+    trailer?.let { video ->
+        YouTubeTrailer(appState, video) { trailer = null }
+        return
+    }
     if ((titleOptions || chaptersOpen) && bookProgress != null && item != null) {
         BookContents(appState, route, item, similar, bookProgress, chaptersOpen) {
             chaptersOpen = false
@@ -658,7 +668,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                     TvAction.Down -> if (r < rows.lastIndex) enterRow(rows[r + 1])
                     TvAction.Left -> if (index > 0) enterRow(row, row.keys[index - 1])
                     TvAction.Right -> if (index < row.keys.lastIndex) enterRow(row, row.keys[index + 1])
-                    TvAction.Select, TvAction.PlayPause -> row.open(appState, route, index, action == TvAction.PlayPause)
+                    TvAction.Select, TvAction.PlayPause -> openPoster(row, index, action == TvAction.PlayPause)
                     else -> Unit
                 }
             }
@@ -749,10 +759,7 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 onSelectCast = ::selectCast,
                 rows = rows,
                 posterFocus = posterFocus.takeIf { zone == DetailZone.Posters },
-                onSelectPoster = { row, index ->
-                    enterRow(row, row.keys[index])
-                    row.open(appState, route, index, play = false)
-                },
+                onSelectPoster = ::openPoster,
                 seasonIndex = seasonIndex,
                 episodeIndex = episodeIndex,
                 partId = partId,
@@ -1322,7 +1329,7 @@ private fun DetailHero(
                 }
                 if (previewEntry == null) for (row in rows) key(row.kind) {
                     val selected = posterFocus?.takeIf { it.row == row.kind }?.let { row.index(it.key, item.contentId) }
-                    DetailPosters(row, item.contentId, selected, Modifier.onSizeChanged { heights[row.kind] = it.height }) {
+                    DetailPosters(row, item.contentId, hero, selected, Modifier.onSizeChanged { heights[row.kind] = it.height }) {
                         onSelectPoster(row, it)
                     }
                 }

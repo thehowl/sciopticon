@@ -327,7 +327,9 @@ visible and that navigation skips them in both directions. A loopback proxy vari
 description length, trailer permissions, responses and available trailers. It
 checks cancellation and decodes the selected trailer's QR code in memory.
 A private `xdg-open` records the browser request, refuses it once and
-accepts a retry without opening YouTube.
+accepts a retry without opening YouTube. The suite also opens trailers
+from the movie and series rows, supplies a real video as a local extra
+and checks its still, file ID, start position and focus after playback.
 
 The buffering suite creates its own server. A loopback proxy throttles a
 generated video after startup. The test checks the measured throughput, the

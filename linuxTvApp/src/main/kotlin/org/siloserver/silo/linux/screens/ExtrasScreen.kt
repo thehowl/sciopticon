@@ -33,6 +33,14 @@ import org.siloserver.silo.model.catalog.trailerRailDurationLabel
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+internal fun TrailerRailEntry.sourceLabel() =
+    trailerRailDurationLabel(this) ?: if (this is TrailerRailEntry.Remote) "YouTube" else "Silo"
+
+internal fun SiloAppState.playExtra(entry: TrailerRailEntry.Local, libraryId: Int?) {
+    openPlayer(entry.extra.contentId, libraryId, fileId = entry.extra.fileId, startPosition = 0.0,
+        titleHint = entry.title.toDisplayString())
+}
+
 @Composable
 internal fun ExtrasScreen(app: SiloAppState, page: AppRoute.Extras) {
     val focus = remember { mutableIntStateOf(page.focus) }
@@ -44,13 +52,10 @@ internal fun ExtrasScreen(app: SiloAppState, page: AppRoute.Extras) {
         return
     }
     val choices = page.entries.mapIndexed { index, entry ->
-        val title = entry.title.toDisplayString()
-        val source = trailerRailDurationLabel(entry) ?: if (entry is TrailerRailEntry.Remote) "YouTube" else "Silo"
-        TvOption("$title    ·    $source") {
+        TvOption("${entry.title.toDisplayString()}    ·    ${entry.sourceLabel()}") {
             page.focus = index
             when (entry) {
-                is TrailerRailEntry.Local -> app.openPlayer(entry.extra.contentId, page.libraryId,
-                    fileId = entry.extra.fileId, startPosition = 0.0, titleHint = title)
+                is TrailerRailEntry.Local -> app.playExtra(entry, page.libraryId)
                 is TrailerRailEntry.Remote -> remote = entry
             }
         }
@@ -61,7 +66,7 @@ internal fun ExtrasScreen(app: SiloAppState, page: AppRoute.Extras) {
 }
 
 @Composable
-private fun YouTubeTrailer(app: SiloAppState, trailer: TrailerRailEntry.Remote, back: () -> Unit) {
+internal fun YouTubeTrailer(app: SiloAppState, trailer: TrailerRailEntry.Remote, back: () -> Unit) {
     val id = trailer.video.siteKey // playableExtras accepts only 11-character YouTube IDs.
     val url = "https://youtu.be/$id"
     var opening by remember { mutableStateOf(false) }

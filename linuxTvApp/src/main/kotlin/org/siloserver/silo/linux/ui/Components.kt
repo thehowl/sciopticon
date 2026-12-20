@@ -376,6 +376,7 @@ fun BackdropCard(
     unavailable: String? = null,
     width: Dp = 276.dp * LocalCards.current.posterSize.posterScale,
     fallbackLabel: String = title,
+    showPlayIcon: Boolean = false,
     onClick: () -> Unit = {},
 ) {
     val scale by animateFloatAsState(if (focused) 1.055f else 1f, label = "backdropScale")
@@ -403,6 +404,10 @@ fun BackdropCard(
         ) {
             RemoteImage(image?.url, Modifier.fillMaxSize(), thumbhash = image?.thumbhash) {
                 MissingArtwork(fallbackLabel)
+            }
+            if (showPlayIcon) {
+                MediaIcon(MediaGlyph.Play, Color.White, Modifier.align(Alignment.Center)
+                    .background(TvColors.Scrim, TvPillShape).padding(9.dp).size(24.dp))
             }
             if (unavailable != null) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .52f)), contentAlignment = Alignment.Center) {

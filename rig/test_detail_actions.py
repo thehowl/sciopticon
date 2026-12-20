@@ -3,21 +3,22 @@
 import http.server
 import json
 import os
+import subprocess
 import tempfile
 import threading
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import test_linux_tv as rig
-from test_buffering import SlowLink
 from test_device_login import actions, decode_qr, qr_classpath
 from test_linux_tv import drive, read_log, wait_log, wait_screen
 from test_playback_control import login
 from test_server_features import api, server
 from test_titles import media, setup
+from test_version_switch import VersionLink
 
 
-class Actions(SlowLink):
+class Actions(VersionLink):
     def end_headers(self):
         # This HTTP/1.0 fixture closes each socket. Single-attempt requests cannot retry a stale one.
         self.send_header("Connection", "close")
@@ -63,6 +64,18 @@ class Actions(SlowLink):
             return self.reply(detail)
         if path.endswith("/capabilities/trailers"):
             return self.reply(dict(state="available", allowed=link.allowed, supported_types=["movie"]))
+        if path == "/extra-still":
+            link.still_read = not any(h.lower().startswith(("authorization", "x-profile-", "x-silo-")) for h in self.headers)
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(link.still)))
+            self.end_headers()
+            return self.wfile.write(link.still)
+        if path.endswith("/catalog/items/" + link.series):
+            return self.reply(link.show)
+        if path.endswith("/watch/" + link.extra["content_id"]):
+            link.watch_query = parse_qs(urlsplit(self.path).query)
+            return self.reply(link.extra)
         if path.endswith("/catalog/items/" + link.movie):
             if link.hold_detail:
                 link.loading.set()
@@ -91,7 +104,7 @@ class Actions(SlowLink):
             if link.receipt == "limited":
                 return self.reply({}, 429)
             return self.reply(dict(status=link.receipt), 202 if link.queued else 200)
-        return super().dispatch()
+        return super().do_POST()
 
 
 def move_and_select(direction):
@@ -104,7 +117,7 @@ def move_and_select(direction):
 
 
 def exercise(root, link):
-    password, headers, link.movie, _ = setup(link.origin)
+    password, headers, link.movie, link.series = setup(link.origin)
     # Keep browser requests inside the fixture, including in Gaming Mode.
     opener = root / "xdg-open"
     opener.write_text("""#!/bin/sh
@@ -116,10 +129,27 @@ test -f "$SCIOPTICON_DATA_DIR/accept"
     os.environ["PATH"] = str(root) + os.pathsep + os.environ["PATH"]
     links = root / "app" / "links"
     profile = headers["X-Profile-Id"]
-    library = next(lib["id"] for lib in api(link.origin, "user/libraries", headers=headers)["items"]
-                   if lib["type"] == "movies")
+    libraries = {lib["type"]: lib["id"] for lib in api(link.origin, "user/libraries", headers=headers)["items"]}
+    library = libraries["movies"]
     link.item = api(link.origin, "catalog/items/" + link.movie, headers=headers)
+    # Present a real file from the series library as a bookmarked local extra.
+    link.show = api(link.origin, "catalog/items/" + link.series, headers=headers)
+    first, episode = api(link.origin, f"catalog/series/{link.series}/seasons/1/episodes", headers=headers)["items"]
+    link.extra = api(link.origin, "watch/" + episode["content_id"], headers=headers)
+    link.extra.update(type="extra", title="On location", series_id=None,
+                      user_data=dict(position_seconds=40, duration_seconds=90, is_in_progress=True))
+    file_id = link.extra["versions"][0]["file_id"]
+    local = dict(content_id=episode["content_id"], title="On location", kind="featurette",
+                 file_id=file_id, still_url=f"http://127.0.0.1:{link.server_port}/extra-still", duration_seconds=90)
+    other = dict(content_id=first["content_id"], title="Interview", kind="interview")
+    link.show["extras"] = [dict(local, content_id=" "), other, local, local]
+    link.show["videos"] = [dict(site="YouTube", kind="teaser", site_key="Abcdef12345")]
+    link.still = subprocess.check_output(["convert", "-size", "320x180", "gradient:orange-navy", "png:-"])
+    link.still_read = False
+    link.watch_query = None
     link.requests, link.polls = [], []
+    link.starts, link.refuse, link.release = [], False, threading.Event()
+    link.release.set()
     link.hold_versions = link.hold_detail = None
     link.headers = headers
     link.queued = link.allowed = False
@@ -278,6 +308,50 @@ test -f "$SCIOPTICON_DATA_DIR/accept"
     wait_log("trailer-open:requested", after=mark)
     assert links.read_text().splitlines() == [watch, watch, watch.replace("abcdef", "Abcdef")]
     print("PASS explicit browser requests preserve the video ID, QR fallback, retry and extras focus")
+
+    mark = len(read_log())
+    actions("Back Back")
+    wait_log("detail-actions:", after=mark)
+    actions("Down Right")
+    text = rig.rendered_text(rig.shot("trailers-row"), threshold="48%")
+    assert "trailers and extras" in text and "original trailer" in text and "new trailer" in text, text
+    actions("Select")
+    assert decode_qr(jar).strip() == "https://youtu.be/abcdef12345"
+    actions("Back Select")
+    assert decode_qr(jar).strip() == "https://youtu.be/abcdef12345"
+    actions("Back Left Select")
+    assert decode_qr(jar).strip() == "https://youtu.be/Abcdef12345"
+    assert len(links.read_text().splitlines()) == 3 and link.requests == [profile] * 6
+    print("PASS movie trailers open directly from the row, skip unsupported videos and keep focus without launching a browser")
+
+    actions("Back Back")
+    drive.tap("RB", .6)
+    wait_log("library-loaded:Shows:")
+    actions("Select")
+    wait_log("episodes-loaded:season=1:count=2")
+    actions("Down Down Down Right")
+    wait_screen(.35)
+    text = rig.rendered_text(rig.shot("extras-row"), threshold="36%")
+    assert link.still_read and text.count("on location") == 1 and "1:30" in text, text
+    actions("Right Select")
+    assert decode_qr(jar).strip() == "https://youtu.be/Abcdef12345"
+    actions("Back Left")
+    mark = len(read_log())
+    drive.tap("X", .5)
+    session, start = rig.wait_player(mark, "On location")
+    assert link.watch_query == {"library_id": [str(libraries["series"])], "file_id": [str(file_id)]}, link.watch_query
+    request = link.starts[-1]
+    assert str(request["file_id"]) == str(file_id) and request["allow_alternate_versions"] is False
+    assert start == request["start_position"] == 0
+    wait_log("video-state:PLAYING", after=mark)
+    rig.check_video("extra")
+    actions("Back")
+    rig.check_stopped(session)
+    assert all(ok for ok, _, _ in rig.TESTS)
+    wait_log("episodes-loaded:", after=mark)
+    actions("Right Select")
+    assert decode_qr(jar).strip() == "https://youtu.be/Abcdef12345"
+    print("PASS series extras show the local still and duration, play the pinned file from zero and restore the second card")
 
 
 if __name__ == "__main__":
