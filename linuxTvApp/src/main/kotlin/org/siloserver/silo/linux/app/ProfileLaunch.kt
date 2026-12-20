@@ -3,6 +3,7 @@ package org.siloserver.silo.linux.app
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.siloserver.silo.model.server.AccountEntry
 import org.siloserver.silo.network.DesktopPreferences
 
 internal enum class ProfileLaunch(val label: String, val hours: Int? = null) {
@@ -17,6 +18,8 @@ internal class ProfileStartup(private val preferences: DesktopPreferences) {
     private val setting = "profile-launch"
     private val offer = "profile-launch-offer"
     private val lastExit = "profile-last-exit"
+    private val lastAccount = "last-viewer-account"
+    private val lastProfile = "last-viewer-profile"
     var offerPending = preferences.getBoolean(offer)
         private set
     var mode by mutableStateOf(ProfileLaunch.entries.firstOrNull { it.name == preferences.getString(setting) }
@@ -37,6 +40,21 @@ internal class ProfileStartup(private val preferences: DesktopPreferences) {
         offerPending = false
         mode = next
         return true
+    }
+
+    // The local account UUID belongs to one login on one server. PIN proof
+    // stays in that login's credential store and is never copied here.
+    fun rememberViewer(accountId: String, profileId: String) {
+        if (profileFor(accountId) == profileId) return
+        preferences.edit().putString(lastAccount, accountId).putString(lastProfile, profileId).apply()
+    }
+
+    fun profileFor(accountId: String?): String? =
+        preferences.getString(lastProfile)?.takeIf { accountId != null && preferences.getString(lastAccount) == accountId }
+
+    fun forgetRemovedAccount(accounts: List<AccountEntry>) {
+        val saved = preferences.getString(lastAccount) ?: return
+        if (accounts.none { it.localAccountId == saved }) preferences.edit().remove(lastAccount).remove(lastProfile).apply()
     }
 
     fun shouldAsk(): Boolean {

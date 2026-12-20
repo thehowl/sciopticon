@@ -59,6 +59,7 @@ import org.siloserver.silo.network.apiv2.ApiV2ProbeResult
 import org.siloserver.silo.network.apiv2.PlaybackV2Api
 import org.siloserver.silo.repository.NotificationsRepository
 import org.siloserver.silo.network.ServerRegistry
+import org.siloserver.silo.network.StaleProfileReport
 import org.siloserver.silo.repository.ServerIdentityRepository
 import org.siloserver.silo.network.TokenManager
 import org.siloserver.silo.network.requiresApproval
@@ -634,6 +635,13 @@ class SiloAppState(
                 route = AppRoute.ServerSetup
                 return@launch
             }
+            val ask = startup.shouldAsk()
+            // Connecting to another server can leave it at sign-in without
+            // an active login. Resolve the last viewer before checking tokens.
+            if (!ask && !tokenManager.hasTemporaryScope() && tokenManager.getProfileId().isNullOrBlank()) {
+                restoreLastAccount()
+                if (route != AppRoute.Starting) return@launch
+            }
             val token = runCatching { tokenManager.getAccessToken() }.getOrNull()
             if (token.isNullOrBlank()) {
                 val destination = signedOutDestination(entry)
@@ -647,7 +655,7 @@ class SiloAppState(
                 route = destination
                 return@launch
             }
-            restoreSession()
+            restoreSession(ask)
         }
     }
 
@@ -659,8 +667,7 @@ class SiloAppState(
         return AppRoute.Login(server.url, expired = active?.needsSignIn == true)
     }
 
-    private suspend fun restoreSession() {
-        val ask = startup.shouldAsk()
+    private suspend fun restoreSession(ask: Boolean) {
         if (ask) {
             profileRepository.clearProfile()
             trace("profile-prompt:${startup.mode.name}")
@@ -671,6 +678,26 @@ class SiloAppState(
         }
         route = AppRoute.Profiles
         loadProfiles(if (ask) ProfileLoad.SignIn else ProfileLoad.Restore)
+    }
+
+    private suspend fun restoreLastAccount() {
+        val account = serverRegistry.accounts.value.firstOrNull {
+            !it.needsSignIn && startup.profileFor(it.localAccountId) != null
+        } ?: return
+        if (account.localAccountId == serverRegistry.activeAccountId.value) return
+        val profileId = startup.profileFor(account.localAccountId) ?: return
+        val cached = account.cachedProfiles.find { it.id == profileId }
+        if (cached == null && account.cachedProfiles.isNotEmpty()) return
+        if (account.profileId != profileId && cached?.hasPin != false) return
+        val server = serverRegistry.entries.value.find { it.id == account.serverId } ?: return
+        if (cleartextConsent.requiresApproval(server.url)) return
+        val switched = runCatching { authRepository.switchToAccount(server.id, account.localAccountId) }
+        currentCoroutineContext().ensureActive()
+        if (switched.isFailure || serverRegistry.activeServerId.value != server.id ||
+            serverRegistry.activeAccountId.value != account.localAccountId ||
+            tokenManager.getAccessToken().isNullOrBlank()) {
+            route = AppRoute.Accounts
+        }
     }
 
     fun navigate(route: AppRoute) {
@@ -829,14 +856,30 @@ class SiloAppState(
             val result = profileRepository.householdProfiles()
             if (!profileRepository.identityScopeUnchanged(expected)) return@launch
             ensureActive()
+            val current = expected?.profileId
+            if (expected != null && current != null && expected.credentialGenerationId == null &&
+                result is ApiResult.Error && result.code == 404) {
+                // A deleted viewer can make the household request itself fail.
+                // Confirm absence using this account alone before clearing it.
+                val household = profileApi.listProfiles(expected.copy(profileId = null, profileToken = null))
+                ensureActive()
+                if (!profileRepository.identityScopeUnchanged(expected)) return@launch
+                if (household is ApiResult.Success && household.data.profiles.none { it.id == current }) {
+                    accessChanges.reportStaleProfile(StaleProfileReport(expected.serverUrl, current, expected.profileToken, expected))
+                    return@launch
+                }
+            }
             if (background && result !is ApiResult.Success) return@launch
             when (result) {
                 is ApiResult.Success -> {
-                    val saved = expected?.profileId.takeIf { purpose == ProfileLoad.Restore }
+                    val saved = if (purpose == ProfileLoad.Restore) {
+                        expected?.profileId ?: startup.profileFor(expected?.accountId)
+                    } else null
                     val viewers = result.data.profiles
                     val open = when {
-                        route != AppRoute.Profiles || expected == null -> null
-                        saved != null -> viewers.find { it.id == saved && (!it.hasPin || !expected.profileToken.isNullOrBlank()) }
+                        route != AppRoute.Profiles || expected == null || expected.credentialGenerationId != null -> null
+                        saved != null -> viewers.find { it.id == saved && (!it.hasPin ||
+                            (expected.profileId == it.id && !expected.profileToken.isNullOrBlank())) }
                         purpose == ProfileLoad.Restore || purpose == ProfileLoad.SignIn ->
                             viewers.singleOrNull()?.takeUnless { it.hasPin }
                         else -> null
@@ -918,6 +961,8 @@ class SiloAppState(
     }
 
     fun enterShell(tab: ShellTab = ShellTab.Home) {
+        val viewer = activeProfile ?: return
+        serverRegistry.activeAccountId.value?.let { startup.rememberViewer(it, viewer.id) }
         verifyingAgain = false
         selectedTab = tab
         backStack.clear()
@@ -1281,6 +1326,7 @@ class SiloAppState(
             trace("server-removed:active=$active")
         } else if (!active || serverRegistry.activeAccountId.value != account.localAccountId) {
             check(authRepository.signOutAccount(server.id, account.localAccountId))
+            startup.forgetRemovedAccount(serverRegistry.accounts.value)
             trace("account-removed:active=false")
             back()
             return
@@ -1289,6 +1335,7 @@ class SiloAppState(
             authRepository.logout()
             trace("account-removed:active=true")
         }
+        startup.forgetRemovedAccount(serverRegistry.accounts.value)
         if (!active) {
             back()
             return

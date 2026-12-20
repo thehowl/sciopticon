@@ -18,6 +18,10 @@ from test_titles import media, setup
 
 class ExpiryLink(SlowLink):
     def do_GET(self):
+        if self.server.missing and self.path.endswith("/profiles"):
+            if self.headers.get("X-Profile-Id"):
+                return self.send_error(404)
+            self.server.checked.set()
         if self.server.status and self.path.endswith(self.server.refuse):
             return self.send_error(401)
         super().do_GET()
@@ -115,6 +119,18 @@ def exercise(root, link):
     wait_log("home-loaded:")
     print("PASS relaunch offers both accounts and the other household opens without signing in again")
 
+    rig.stop_app()
+    link.checked.clear()
+    link.missing = True
+    rig.start_app(None)
+    assert link.checked.wait(6)
+    wait_screen(.6)
+    link.missing = False
+    assert "profile-verification:picker" not in read_log() and "shell:entered:" not in read_log()
+    actions("Select")
+    wait_log("home-loaded:")
+    print("PASS a generic 404 keeps the viewer when the household still includes that profile")
+
     def restart_during_renewal(status):
         rig.stop_app()
         link.checked.clear()
@@ -152,7 +168,7 @@ if __name__ == "__main__":
         media(root / "media", duration=45)
         with server(root / "media") as base, http.server.ThreadingHTTPServer(("127.0.0.1", 0), ExpiryLink) as link:
             link.origin, link.media, link.changes = base, None, []
-            link.status, link.checked = None, threading.Event()
+            link.status, link.checked, link.missing = None, threading.Event(), False
             link.refuse = "/requests/status"
             threading.Thread(target=link.serve_forever, daemon=True).start()
             try:
