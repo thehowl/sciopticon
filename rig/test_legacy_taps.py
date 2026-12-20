@@ -31,7 +31,8 @@ class OlderSettings(SlowLink):
             return
         if target.path == "/api/v2/settings/values/effective":
             keys = parse_qs(target.query).get("keys", [])
-            optional = ("player.video_skip_", "player.audiobook_skip_", "ui.theme_music_", "playback.next_up_enabled")
+            optional = ("player.video_skip_", "player.audiobook_skip_", "ui.theme_music_", "playback.next_up_enabled",
+                        "ui.app_language")
             if any(key.startswith(optional) for key in keys):
                 self.server.unsupported = True
                 self.send_error(400)

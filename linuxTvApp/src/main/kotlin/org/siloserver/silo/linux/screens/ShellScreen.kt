@@ -70,6 +70,7 @@ import org.siloserver.silo.catalog.filter.CatalogFacet
 import org.siloserver.silo.catalog.filter.CatalogFilterQueryBuilder
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.LocalSpoilers
+import org.siloserver.silo.linux.app.LocalStrings
 import org.siloserver.silo.linux.app.LibraryFilter
 import org.siloserver.silo.linux.app.SearchArea
 import org.siloserver.silo.linux.app.SectionFocus
@@ -142,14 +143,18 @@ import java.time.format.DateTimeFormatter
 
 private sealed interface TopItem {
     data object Search : TopItem
-    data class Tab(val tab: ShellTab, val label: String) : TopItem
+    data class Tab(val tab: ShellTab, val labelKey: String) : TopItem
     data object Profile : TopItem
 }
 
 private class ProfileShortcut(val label: String, val key: String = label, val select: () -> Unit)
 
 internal val LocalContentFocused = compositionLocalOf { true }
-internal const val NAVIGATION_HINT = "{Left}{Right} Choose tab      {Select} Open      {Down} Browse"
+@Composable
+internal fun navigationHint(): String {
+    val strings = LocalStrings.current
+    return "{Left}{Right} ${strings["library_page_a11ySections"]}      {Select} ${strings["detail_audiobook_open"]}      {Down} ${strings["nav_browse"]}"
+}
 
 private fun BrowseItem.hasTitleActions() =
     boxSetCard == null && (type == "movie" || type == "series")
@@ -185,17 +190,18 @@ internal class ShellContentInput(private val scope: CoroutineScope) {
 
 @Composable
 fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
+    val strings = LocalStrings.current
     val topItems = remember(appState.libraries, appState.viewing.showAudio) {
         buildList {
             add(TopItem.Search)
-            add(TopItem.Tab(ShellTab.Home, "Home"))
-            if (appState.hasMovieLibrary()) add(TopItem.Tab(ShellTab.Movies, "Movies"))
-            if (appState.hasShowLibrary()) add(TopItem.Tab(ShellTab.Shows, "Shows"))
+            add(TopItem.Tab(ShellTab.Home, "topBar_home"))
+            if (appState.hasMovieLibrary()) add(TopItem.Tab(ShellTab.Movies, "topBar_movies"))
+            if (appState.hasShowLibrary()) add(TopItem.Tab(ShellTab.Shows, "topBar_series"))
             if (appState.viewing.showAudio && appState.librariesFor(ShellTab.Audio).isNotEmpty()) {
-                add(TopItem.Tab(ShellTab.Audio, "Audio"))
+                add(TopItem.Tab(ShellTab.Audio, "search_filter_audio"))
             }
-            add(TopItem.Tab(ShellTab.ForYou, "For You"))
-            add(TopItem.Tab(ShellTab.Calendar, "Calendar"))
+            add(TopItem.Tab(ShellTab.ForYou, "topBar_forYou"))
+            add(TopItem.Tab(ShellTab.Calendar, "topBar_calendar"))
             add(TopItem.Profile)
         }
     }
@@ -213,34 +219,35 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
     // A server check can add or remove a shortcut while the menu is open.
     var menuKey by remember { mutableStateOf<String?>(null) }
     val updates = appState.updates
-    fun shortcut(label: String, key: String = label, open: () -> Unit) = ProfileShortcut(label, key) {
+    fun shortcut(key: String, label: String = strings[key], open: () -> Unit) = ProfileShortcut(label, key) {
         appState.profileMenuOpen = false
         open()
     }
     val menuItems = buildList {
         when (profileRow) {
-            ProfileMenuRow.SwitchProfile -> add(shortcut("Switch profile") {
+            ProfileMenuRow.SwitchProfile -> add(shortcut("menu_profileMenu_switchProfile") {
                 appState.loadProfiles()
                 appState.navigate(AppRoute.Profiles)
             })
-            ProfileMenuRow.AddProfile -> add(shortcut("Add profile") { appState.navigate(AppRoute.AddProfile(fromPicker = false)) })
+            ProfileMenuRow.AddProfile -> add(shortcut("profiles_addProfile") { appState.navigate(AppRoute.AddProfile(fromPicker = false)) })
             ProfileMenuRow.None -> Unit
         }
-        add(shortcut(if (unread > 0) "Settings   ·   $unread unread" else "Settings", "Settings") { appState.navigate(AppRoute.Settings) })
-        if (requestsEnabled) add(shortcut("Requests") { appState.navigate(AppRoute.Requests()) })
-        add(shortcut("History") {
+        val settings = strings["menu_settings"] + if (unread > 0) "   ·   $unread unread" else ""
+        add(shortcut("menu_settings", settings) { appState.navigate(AppRoute.Settings) })
+        if (requestsEnabled) add(shortcut("menu_requests") { appState.navigate(AppRoute.Requests()) })
+        add(shortcut("menu_history") {
             val tab = ShellTab.ForYou
             appState.switchSection(tab, personalSections.indexOf("History"))
             appState.selectedTab = tab
             topFocused = false
             appState.trace("tab:ForYou")
         })
-        add(shortcut("Accounts and servers") { appState.navigate(AppRoute.Accounts) })
-        add(shortcut("Play from phone") { appState.navigate(AppRoute.ReceiveVideo) })
-        if (partyEnabled) add(shortcut("Watch Party") { appState.navigate(AppRoute.Party()) })
+        add(shortcut("settings_category_accountServer") { appState.navigate(AppRoute.Accounts) })
+        add(shortcut("phone", "Play from phone") { appState.navigate(AppRoute.ReceiveVideo) })
+        if (partyEnabled) add(shortcut("menu_profileMenu_watchParty") { appState.navigate(AppRoute.Party()) })
         if (updates.enabled) add(ProfileShortcut(updates.label, "Updates") { updates.activate() })
-        add(shortcut("Sign out…", open = appState::signOut))
-        add(shortcut("Exit Sciopticon", open = onExit))
+        add(shortcut("common_signOut", strings["common_signOut"] + "…", appState::signOut))
+        add(shortcut("exit", "Exit Sciopticon", onExit))
     }
     fun menuIndex() = menuItems.indexOfFirst { it.key == menuKey }.coerceAtLeast(0)
     val activeProfile = appState.activeProfile
@@ -345,21 +352,26 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
                 .padding(horizontal = 44.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SciopticonLogo(dimmed = !topFocused)
-            Spacer(Modifier.width(34.dp))
+            // Leave room for the connection status beside long translated tabs.
+            if (!appState.serverOffline) {
+                SciopticonLogo(dimmed = !topFocused)
+                Spacer(Modifier.width(34.dp))
+            }
             topItems.forEachIndexed { index, item ->
                 if (item is TopItem.Profile) {
-                    Spacer(Modifier.weight(1f))
-                    if (appState.serverOffline) {
-                        val status = when {
-                            appState.checkingServer -> "Checking Silo…"
-                            topFocused -> "Silo offline   {Options} Retry"
-                            else -> "Silo offline"
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                        if (appState.serverOffline) {
+                            val offline = "Silo ${strings["diagnostics_availability_offline"]}"
+                            val status = when {
+                                appState.checkingServer -> "Checking Silo…"
+                                topFocused -> "$offline   {Options} ${strings["common_retry"]}"
+                                else -> offline
+                            }
+                            PromptText(status, Modifier.padding(end = 10.dp).clip(CircleShape)
+                                .background(TvColors.Error.copy(alpha = .14f))
+                                .clickable(onClick = appState::retryServer).padding(horizontal = 12.dp, vertical = 7.dp),
+                                color = TvColors.Error, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         }
-                        PromptText(status, Modifier.clip(CircleShape).background(TvColors.Error.copy(alpha = .14f))
-                            .clickable(onClick = appState::retryServer).padding(horizontal = 14.dp, vertical = 7.dp),
-                            color = TvColors.Error, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                        Spacer(Modifier.width(10.dp))
                     }
                     if (unread > 0) {
                         Text(if (unread > 99) "99+" else "$unread",
@@ -397,19 +409,20 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
                         TopItem.Search -> appState.selectedTab == ShellTab.Search
                         is TopItem.Tab -> appState.selectedTab == item.tab
                     }
-                    val label = if (item is TopItem.Tab) item.label else "Search"
+                    val label = strings[if (item is TopItem.Tab) item.labelKey else "topBar_search"]
                     TvPillButton(
                         label = label,
                         focused = focused,
                         selected = selected,
+                        compact = appState.serverOffline,
                         onClick = {
                             topFocused = true
                             topIndex = index
                             activateTop(index)
                         },
-                        modifier = Modifier.padding(horizontal = 3.dp),
+                        modifier = if (appState.serverOffline) Modifier else Modifier.padding(horizontal = 3.dp),
                     )
-                    Spacer(Modifier.width(6.dp))
+                    if (!appState.serverOffline) Spacer(Modifier.width(6.dp))
                 }
             }
         }
@@ -448,6 +461,7 @@ private fun ProfileMenuOverlay(
     onDismiss: () -> Unit,
 ) {
     val profile = appState.activeProfile
+    val strings = LocalStrings.current
     val server = appState.serverRegistry.activeEntry.value
     val username = if (server != null && appState.serverRegistry.accountsOn(server.id).size > 1) {
         appState.serverRegistry.activeAccount.value?.username?.takeIf { it.isNotBlank() }
@@ -512,7 +526,7 @@ private fun ProfileMenuOverlay(
                 )
             }
             PromptText(
-                "{Move} Move  ·  {Select} Select  ·  {Back} Close",
+                "{Move} Move  ·  {Select} ${strings["detail_picker_select"]}  ·  {Back} ${strings["player_menu_close"]}",
                 color = TvColors.TertiaryText,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -589,7 +603,7 @@ private fun ResolvedSection.homeRows(): List<ResolvedSection> {
     val complete = showsWholeList
     return buildList {
         if (video.isNotEmpty()) add(copy(items = video, totalCount = if (complete) video.size else totalCount))
-        add(copy(id = LISTENING + id, title = "Continue Listening", titleKey = null, titleArgs = null,
+        add(copy(id = LISTENING + id, title = "Continue Listening", titleKey = "home.section.continueListening", titleArgs = null,
             items = books, totalCount = if (complete) books.size else totalCount))
     }
 }
@@ -630,8 +644,10 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
             viewModel.onHidden()
         }
     }
-    val sections = remember(state.sections, appState.libraries) {
-        state.sections.mapNotNull(appState::visibleHomeSection).flatMap { it.homeRows() }.map { it.cappedForRow() }
+    val strings = LocalStrings.current
+    val sections = remember(state.sections, appState.libraries, strings) {
+        state.sections.mapNotNull(appState::visibleHomeSection).flatMap { it.homeRows() }
+            .map { strings.localized(it.cappedForRow()) }
     }
     val focus = remember(sections, appState.homeFocus) { sections.restore(appState.homeFocus, home = true) }
     val item = focus?.let { sections[it.row].items.getOrNull(it.column) }
@@ -700,9 +716,9 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
         sections.isEmpty() -> {
             val error = state.error
             val label = when {
-                error != null -> "Try again"
+                error != null -> strings["common_tryAgain"]
                 editRows -> "Edit Home rows"
-                else -> "Refresh"
+                else -> strings["states_refresh"]
             }
             LaunchedEffect(label) { appState.trace("home-empty:action=$label") }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -728,7 +744,7 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
         }
         focus != null -> Column(Modifier.fillMaxSize()) {
             SectionPreview(appState, sections, focus, !menuOpen && LocalContentFocused.current,
-                options = "More", onTranslated = viewModel::refresh)
+                options = strings["detail_more"], onTranslated = viewModel::refresh)
             SectionRows(sections, focus, home = true, highlighted = !menuOpen, open = ::open)
         }
     }
@@ -738,7 +754,7 @@ private fun HomeContent(appState: SiloAppState, shellInput: ShellContentInput) {
             onDispose { appState.trace("home-actions:closed") }
         }
         val dismiss = if (section.sectionType in HomeDismissal.sectionTypes) HomeDismissal.of(item)?.let {
-            CardDismissal(it.menuLabel) {
+            CardDismissal(it) {
                 // Home handles confirmation, cache updates and refresh in its own scope.
                 viewModel.dismissFromHome(item)
                 true
@@ -761,6 +777,7 @@ internal fun SectionPreview(
     onTranslated: () -> Unit,
 ) {
     val section = rows[focus.row]
+    val strings = LocalStrings.current
     val item = section.items.getOrNull(focus.column)
     val collection = section.collections.getOrNull(focus.column)
     val title = item?.cardTitle() ?: collection?.title ?: section.title
@@ -781,7 +798,7 @@ internal fun SectionPreview(
             ExternalRatings.primary(item.ratingImdb, item.ratingTmdb)?.let { add("${it.name} ${it.display}") }
         }
         item?.genres?.firstOrNull { it.isNotBlank() }?.let(::add)
-        if (item?.userState?.played == true) add("Watched")
+        if (item?.userState?.played == true) add(strings["detail_watched"])
         if (collection != null) add(collection.itemCount.titleCount())
         item?.overlaySummary?.formatSummary()?.let(::add)
     }.joinToString("    ·    ")
@@ -872,11 +889,13 @@ internal fun SectionPreview(
                 color = TvColors.SecondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             PromptText(
                 when {
-                    !LocalContentFocused.current -> NAVIGATION_HINT
-                    header -> "{Down} Browse      {PlayPause} Collections      {Options} Next list"
-                    item == null -> "{Select} Open"
-                    item.type == "episode" || item.type == "season" -> "{Select} Episodes      {PlayPause} Play      {Options} $options"
-                    else -> "{Select} Details      {PlayPause} Play      {Options} $options"
+                    !LocalContentFocused.current -> navigationHint()
+                    header -> "{Down} ${strings["nav_browse"]}      {PlayPause} ${strings["library_collections"]}      {Options} Next list"
+                    item == null -> "{Select} ${strings["detail_audiobook_open"]}"
+                    else -> {
+                        val action = if (item.type == "episode" || item.type == "season") "detail_episodes_title" else "detail_details"
+                        "{Select} ${strings[action]}      {PlayPause} ${strings["common_play"]}      {Options} $options"
+                    }
                 },
                 style = MaterialTheme.typography.labelMedium, color = TvColors.SecondaryText,
             )
@@ -1039,6 +1058,7 @@ internal fun GridCardActions(app: SiloAppState, item: BrowseItem, close: () -> U
 }
 
 private val personalSections = listOf("Watchlist", "Favorites", "History", "Discover")
+private val personalLabels = listOf("menu_watchlist", "menu_favorites", "menu_history", "requests_hub_discover")
 
 private fun SiloAppState.switchSection(tab: ShellTab, index: Int) {
     if (browseSection[tab] == index) return
@@ -1052,6 +1072,7 @@ private fun SiloAppState.switchSection(tab: ShellTab, index: Int) {
 
 @Composable
 private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: ShellContentInput) {
+    val strings = LocalStrings.current
     val columns = posterColumns()
     val personal = tab == ShellTab.ForYou
     val choices = remember(appState.libraries, tab) {
@@ -1089,9 +1110,9 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
     var menu by remember(discovery) { mutableStateOf<SectionItem?>(null) }
     DisposableEffect(discovery) { onDispose { discovery?.viewModelScope?.cancel() } }
     val feed = discovery?.uiState?.collectAsState()?.value
-    val rows = remember(feed?.sections) {
+    val rows = remember(feed?.sections, strings) {
         feed?.sections.orEmpty().map { row ->
-            row.copy(items = row.items.filterNot { isEbookLikeLibraryType(it.type) })
+            strings.localized(row.copy(items = row.items.filterNot { isEbookLikeLibraryType(it.type) }))
         }.filter { !it.isCollectionRow && it.items.isNotEmpty() }
     }
     val recommendation = remember(rows, appState.discoverFocus) { rows.restore(appState.discoverFocus, home = false) }
@@ -1386,21 +1407,25 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
             LaunchedEffect(section) { sectionRow.scrollToItem((section - 1).coerceAtLeast(0)) }
             LazyRow(state = sectionRow, contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp)) {
                 itemsIndexed(sections) { i, label ->
-                    TvPillButton(label, LocalContentFocused.current && header && section == i,
+                    TvPillButton(if (personal) strings[personalLabels[i]] else label, LocalContentFocused.current && header && section == i,
                         { letter = null; header = true; switchSection(i) }, selected = section == i)
                 }
             }
         } else {
-            Text(title, color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall,
+            Text(strings[when (tab) {
+                ShellTab.Movies -> "topBar_movies"
+                ShellTab.Shows -> "topBar_series"
+                else -> "search_filter_audio"
+            }], color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall,
                 modifier = Modifier.padding(horizontal = 48.dp, vertical = 10.dp))
         }
-        val hint = if (header || empty) "{PlayPause} Collections" else "{PlayPause} Play"
+        val hint = "{PlayPause} " + strings[if (header || empty) "library_collections" else "common_play"]
         val actions = if (!header && letter == null && items.getOrNull(focusNow())?.hasTitleActions() == true) {
-            "    ·    Hold {Select} Title actions"
+            "    ·    Hold {Select} ${strings["detail_more_title"]}"
         } else ""
         if (options != null) {
-            val info = (listOfNotNull(filter.kind.label.takeIf { filter.kind.mediaType != null }, filter.sort.label) + filter.facets.selections.map { (facet, values) ->
-                "${facet.label}: " + values.joinToString { facetLabel(facet, it) }
+            val info = (listOfNotNull(strings[filter.kind.labelKey].takeIf { filter.kind.mediaType != null }, filter.sort.label(strings)) + filter.facets.selections.map { (facet, values) ->
+                "${strings.facetName(facet)}: " + values.joinToString { strings.facetValue(facet, it) }
             }).joinToString("  ·  ")
             val cursor = letter
             val label = when {
@@ -1415,12 +1440,12 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                         else -> "{Select} Filter by $initial"
                     }
                 }
-                tab in appState.browseJump -> "{Back} Initials    ·    {Options} Filters"
-                else -> "{Options} Filters and sections"
+                tab in appState.browseJump -> "{Back} Initials    ·    {Options} ${strings["filters_title"]}"
+                else -> "{Options} ${strings["filters_title"]} / ${strings["library_page_a11ySections"]}"
             }
             Row(Modifier.fillMaxWidth().padding(start = 54.dp, end = 54.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                PromptText(if (LocalContentFocused.current) "$label$actions     ·     $info" else NAVIGATION_HINT,
+                PromptText(if (LocalContentFocused.current) "$label$actions     ·     $info" else navigationHint(),
                     color = TvColors.SecondaryText,
                     modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (library != null && !loading && items.isNotEmpty()) {
@@ -1435,7 +1460,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                 }
             }
         } else if (personal && recommendation == null) {
-            PromptText(if (LocalContentFocused.current) "$hint    ·    {Options} Next list$actions" else NAVIGATION_HINT,
+            PromptText(if (LocalContentFocused.current) "$hint    ·    {Options} Next list$actions" else navigationHint(),
                 color = TvColors.SecondaryText, modifier = Modifier.padding(start = 54.dp, bottom = 8.dp))
         }
         if (alphabetical) AlphabetRow(selectedLetter, letter, initials, ::chooseLetter)
@@ -1443,7 +1468,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
             loading -> LoadingView("Loading $title…")
             recommendation != null -> {
                 SectionPreview(appState, rows, recommendation, !header && menu == null && LocalContentFocused.current,
-                    options = if (header) "Next list" else "More", header = header, onTranslated = { discovery?.refresh() })
+                    options = if (header) "Next list" else strings["detail_more"], header = header, onTranslated = { discovery?.refresh() })
                 SectionRows(rows, recommendation, home = false, highlighted = !header && menu == null) { row, col ->
                     header = false
                     appState.discoverFocus = rows.select(row, col, home = false)
@@ -1503,6 +1528,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
 
 @Composable
 private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput) {
+    val strings = LocalStrings.current
     val columns = posterColumns()
     val kinds = appState.searchKinds
     val requestsEnabled by appState.requestsFeature.isEnabled.collectAsState()
@@ -1677,20 +1703,20 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                 ) {
                     MediaIcon(MediaGlyph.Search, TvColors.SecondaryText, Modifier.size(24.dp), fill = 0f)
                     Text(
-                        text = query.ifBlank { "Search by title or name" }, modifier = Modifier.weight(1f),
+                        text = query.ifBlank { strings["search_placeholder"] }, modifier = Modifier.weight(1f),
                         color = if (query.isBlank()) TvColors.SecondaryText else TvColors.OnSurface,
                         style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (fieldFocused && voice != null) PromptText("Hold {Select} for voice")
-                    if (fieldFocused && query.isNotEmpty()) PromptText("{Back} Clear")
+                    if (fieldFocused && query.isNotEmpty()) PromptText("{Back} ${strings["search_clear"]}")
                     if (kinds.size > 1) {
                         val arrows = if (fieldFocused) "{Left}{Right} " else ""
-                        PromptText(arrows + appState.searchKind.label, color = TvColors.OnSurface)
+                        PromptText(arrows + strings[appState.searchKind.labelKey], color = TvColors.OnSurface)
                     }
                 }
                 val count = appState.searchTotal
                 val label = when {
-                    appState.searchLoading -> "Searching…"
+                    appState.searchLoading -> strings["search_searching"]
                     appState.searchError != null -> null
                     query.isBlank() -> null
                     results.isEmpty() -> "No matching library titles"
@@ -1700,20 +1726,20 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                 }
                 if (label != null) Text(label, color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
                 if (area == SearchArea.Titles && results.getOrNull(index)?.hasTitleActions() == true) {
-                    PromptText("Hold {Select} Title actions")
+                    PromptText("Hold {Select} ${strings["detail_more_title"]}")
                 }
-                if (LocalContentFocused.current && query.isNotBlank()) PromptText("{Options} People")
+                if (LocalContentFocused.current && query.isNotBlank()) PromptText("{Options} ${strings["search_people"]}")
                 if (appState.searchError != null) {
                     Text(appState.searchError.orEmpty(), Modifier.widthIn(max = 320.dp), color = TvColors.Error,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    PromptText("{PlayPause} Retry", color = TvColors.Error)
+                    PromptText("{PlayPause} ${strings["common_retry"]}", color = TvColors.Error)
                 } else if (feedback == RequestFeedback.Failed) {
                     PromptText("{PlayPause} Retry requests")
-                } else if (requestsEnabled) PromptText("{PlayPause} Requests")
+                } else if (requestsEnabled) PromptText("{PlayPause} ${strings["menu_requests"]}")
             }
             voiceError?.let { Text(it, color = TvColors.Error) }
             if (query.isBlank()) {
-                EmptyView(MediaGlyph.Search, "Search your libraries", "{Select} Type    ·    {Move} Choose a result")
+                EmptyView(MediaGlyph.Search, strings["search_library"], "{Select} Type    ·    {Move} Choose a result")
                 return@Column
             }
             if (rows.size == 1 && !loading && people != null && !checking && appState.searchError == null) {
@@ -1721,7 +1747,7 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
                     EmptyView(MediaGlyph.Search, "Couldn't check requests", "{PlayPause} Retry requests    {Select} Edit search")
                 } else {
                     val hint = if (feedback == RequestFeedback.Empty) "${feedback.message} " else ""
-                    EmptyView(MediaGlyph.Search, "No matches", hint + "Try a different title or name.    {Select} Edit search")
+                    EmptyView(MediaGlyph.Search, strings["library_noMatchesShort"], hint + "Try a different title or name.    {Select} Edit search")
                 }
                 return@Column
             }
@@ -1762,7 +1788,7 @@ private fun SearchContent(appState: SiloAppState, shellInput: ShellContentInput)
     menu?.let { card -> GridCardActions(appState, card, { menu = null }) }
     if (editing) {
         TvTextEntry(
-            title = "Search",
+            title = strings["topBar_search"],
             subTitle = "Search across your libraries",
             initial = appState.searchQuery,
             onSubmit = { value ->

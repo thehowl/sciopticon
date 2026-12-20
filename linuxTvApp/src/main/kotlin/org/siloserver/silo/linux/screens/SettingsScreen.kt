@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import org.siloserver.silo.linux.app.AppRoute
+import org.siloserver.silo.linux.app.LocalStrings
 import org.siloserver.silo.linux.app.ProfileLaunch
 import org.siloserver.silo.linux.app.ShellTab
 import org.siloserver.silo.linux.app.SiloAppState
@@ -71,49 +72,50 @@ fun SettingsScreen(appState: SiloAppState, useMpv: Boolean) {
         return
     }
     val profile = appState.activeProfile
+    val strings = LocalStrings.current
     val unread by appState.notifications.unreadCount.collectAsState()
     val server = appState.serverRegistry.activeEntry.value
     val remote = rememberVideoRemote(appState, useMpv)
     val actions = listOfNotNull(
-        SettingsRow("Switch profile", "Choose who’s watching. Each profile has its own lists and history.", "Profile and server") {
+        SettingsRow(strings["menu_profileMenu_switchProfile"], "Choose who’s watching. Each profile has its own lists and history.", "Profile and server") {
             appState.loadProfiles()
             appState.navigate(AppRoute.Profiles)
         },
-        SettingsRow("Pair a device", "Enter the code shown on another device to sign it in to this account.") {
+        SettingsRow(strings["tvPair_title"], "Enter the code shown on another device to sign it in to this account.") {
             appState.navigate(AppRoute.PairDevice)
         },
-        SettingsRow(if (unread > 0) "Notifications    ·    $unread unread" else "Notifications",
+        SettingsRow(strings["notifications_inbox_title"] + if (unread > 0) "    ·    $unread unread" else "",
             "Read messages from your server and catch up on alerts.") {
             appState.navigate(AppRoute.Notifications())
         },
-        SettingsRow("Connection speed", "Test the connection to this server or review the last playback measurement.") {
+        SettingsRow(strings["settings_connection_speed"], "Test the connection to this server or review the last playback measurement.") {
             appState.navigate(AppRoute.Connection)
         },
-        SettingsRow("Experimental", "Check Watch Party availability or turn it on or off for this device.") {
+        SettingsRow(strings["settings_experimental_title"], "Check Watch Party availability or turn it on or off for this device.") {
             appState.navigate(AppRoute.Experimental)
         },
-        SettingsRow("Accounts and servers", "Add a server, switch accounts or manage saved logins on this device.") {
+        SettingsRow(strings["settings_category_accountServer"], "Add a server, switch accounts or manage saved logins on this device.") {
             appState.navigate(AppRoute.Accounts)
         },
-        SettingsRow("Playback and spoilers", "Set video quality, skip intervals and autoplay. Hide details of unwatched episodes.",
+        SettingsRow(strings["settings_category_playback"], "Set video quality, skip intervals and autoplay. Hide details of unwatched episodes.",
             "Playback and subtitles") { viewing = true },
-        SettingsRow("Languages and subtitles", "Set audio, subtitle and description languages. Choose a caption style.") { languages = true },
+        SettingsRow(strings["settings_section_languages"], "Set the app, audio, subtitle and description languages. Choose a caption style.") { languages = true },
         remote?.let {
-            SettingsRow("Remote Control    ·    " + if (it.enabled) "On" else "Off",
+            SettingsRow("${strings["topBar_remote_title"]}    ·    ${strings[if (it.enabled) "settings_on" else "settings_off"]}",
                 "Let phones find Sciopticon during solo video or in Play from phone. You approve each connection before a phone can see, start or control a video.",
                 select = it::toggle)
         },
         SettingsRow("Display and startup", "Adjust poster size, badges and title art. Choose when to ask who’s watching.",
-            "Appearance") { general = true },
-        SettingsRow("Home and library rows", "Show, hide and reorder rows on Home and in each library for this profile.") { home = true },
+            strings["settings_category_appearance"]) { general = true },
+        SettingsRow(strings["settings_appearance_customizeRows"], "Show, hide and reorder rows on Home and in each library for this profile.") { home = true },
         SettingsRow("Controller guide", "See shortcuts for browsing and playing with your current controller.", "Help and information") { guide = true },
         SettingsRow("System information", "Check the app version, display, controller and video player.") { diagnostics = true },
-        SettingsRow("Sign out…", "Remove this account’s saved login from this device. Other accounts stay signed in.", "Account") { appState.signOut() },
-        SettingsRow("Back", "Return to browsing.") { appState.back() },
+        SettingsRow(strings["common_signOut"] + "…", "Remove this account’s saved login from this device. Other accounts stay signed in.", "Account") { appState.signOut() },
+        SettingsRow(strings["common_back"], "Return to browsing.") { appState.back() },
     )
     val hint = listOfNotNull(profile?.name, server?.displayName).joinToString("   ·   ") +
         "\nSciopticon $SCIOPTICON_VERSION"
-    TvOptionList("Settings", actions.map { TvOption(it.label, it.select) }, { appState.back() }, hint,
+    TvOptionList(strings["menu_settings"], actions.map { TvOption(it.label, it.select) }, { appState.back() }, hint,
         focus = focus, heading = { actions[it].heading }) {
         Text(actions[focus.intValue].description, color = TvColors.OnSurface, style = MaterialTheme.typography.bodyLarge,
             minLines = 4, maxLines = 4, overflow = TextOverflow.Ellipsis)

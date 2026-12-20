@@ -23,6 +23,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.siloserver.silo.linux.app.LocalStrings
 import org.siloserver.silo.linux.playback.atBrightness
 import org.siloserver.silo.linux.ui.TvCardShape
 import org.siloserver.silo.model.settings.SubtitleAppearance
@@ -64,7 +65,7 @@ internal fun SubtitleSample(appearance: SubtitleAppearance, brightness: Int) {
         .background(Brush.linearGradient(listOf(Color(0xFF96ABBC), Color(0xFF233244))), TvCardShape)
         .padding(12.dp), contentAlignment = if (style.position == SubtitlePositionPreset.Top) Alignment.TopCenter else Alignment.BottomCenter) {
         val box = if (style.backgroundStyle == SubtitleBackgroundStylePreset.Box) back else Color.Transparent
-        val sample = "Subtitle preview"
+        val sample = LocalStrings.current["settings_subtitles_preview"]
         Box(Modifier.padding(bottom = if (style.position == SubtitlePositionPreset.LowerThird) 32.dp else 0.dp)
             .background(box).padding(horizontal = 6.dp, vertical = 2.dp)) {
             if (style.textOutline || style.backgroundStyle == SubtitleBackgroundStylePreset.Outline) {

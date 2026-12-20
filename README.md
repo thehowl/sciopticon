@@ -19,7 +19,7 @@ Watch the 28-second demo (silent, 60 fps): [WebM](https://drop.howl.moe/87672343
 
 ## Feature comparison
 
-Sciopticon on `main` and [Silo for Android](https://github.com/Silo-Server/silo-android/tree/ee5370fbe436bac748aa22a1513ad194ed6f81ee) as of 20 December 2026. Availability depends on your server, profile permissions, media and hardware.
+Sciopticon on `main` and [Silo for Android](https://github.com/Silo-Server/silo-android/tree/ee5370fbe436bac748aa22a1513ad194ed6f81ee) as of 21 December 2026. Availability depends on your server, profile permissions, media and hardware.
 
 **All three apps support:**
 
@@ -42,7 +42,7 @@ Sciopticon on `main` and [Silo for Android](https://github.com/Silo-Server/silo-
 | Choose a file version | Before or during playback | Before or during playback | Before playback; **Playback → Version** switches files for the same cut and part during solo video |
 | Watch Party | On by default | On by default | On by default; turn off in **Settings → Experimental** |
 | Search | Text and voice | Text and voice | Text; optional local voice search with PipeWire and whisper.cpp |
-| Interface language | Selectable | Selectable | English only |
+| Interface language | Selectable | Selectable | 39 languages for navigation, row titles and common actions. Some screens remain in English. |
 | Main controls | Remote or gamepad | Touch, double-tap to skip, hold for 2× | Gamepad or keyboard, hold for 2× during solo video |
 | Resume from the device home screen | Watch Next | No | No |
 | YouTube trailers | Open in another app | Open in another app | Open in a browser if available, or scan a QR code |
@@ -61,6 +61,8 @@ Sciopticon on `main` and [Silo for Android](https://github.com/Silo-Server/silo-
 **Settings → Controller guide** shows shortcuts for your current controller. When seeking, a tap skips 10 seconds by default. Hold to preview, then release to jump. Move down twice during playback to browse **On deck**.
 
 ## Configuration
+
+**Settings → Languages and subtitles → App language** follows your device by default. Choose a language for your profile without changing audio, subtitles or descriptions.
 
 Since 0.3.7, all variables use the `SCIOPTICON_` prefix. Update any custom Steam settings in **Properties → Launch Options**, for example `SCIOPTICON_SOFTWARE_DECODE=1 %command%`.
 

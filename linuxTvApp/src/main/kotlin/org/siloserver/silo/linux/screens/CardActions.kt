@@ -14,6 +14,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.launch
+import org.siloserver.silo.linux.app.LocalStrings
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
@@ -26,6 +27,7 @@ import org.siloserver.silo.repository.MembershipActions
 import org.siloserver.silo.repository.port.MembershipPort.Disposition
 import org.siloserver.silo.repository.port.MembershipPort.Kind
 import org.siloserver.silo.repository.withMembership
+import org.siloserver.silo.viewmodel.HomeDismissal
 
 /** The card and the server capability must both belong to the profile that opened the menu. */
 @Composable
@@ -50,8 +52,8 @@ internal fun recommendationOption(
         busy -> "Saving…"
         pending?.completion?.disposition == Disposition.PAUSED -> "Recommendations unchanged · Retry"
         pending != null -> "Couldn't update recommendations · Check again"
-        marked -> "Show in recommendations"
-        else -> "Not interested"
+        marked -> LocalStrings.current["cardMenu_showInRecommendations"]
+        else -> LocalStrings.current["cardMenu_notInterested"]
     }
     LaunchedEffect(id, marked) { app.trace("recommendation-option:marked=$marked") }
     return TvOption(label) {
@@ -67,7 +69,9 @@ internal fun recommendationOption(
     }
 }
 
-internal class CardDismissal(val label: String, val perform: suspend () -> Boolean)
+internal class CardDismissal(val target: HomeDismissal, val perform: suspend () -> Boolean)
+
+private enum class CardChange { Watched, Unwatched, Dismiss }
 
 @Composable
 internal fun CardActions(
@@ -80,6 +84,7 @@ internal fun CardActions(
     dismiss: CardDismissal? = null,
     changed: (MediaItemUserState) -> Unit,
 ) {
+    val strings = LocalStrings.current
     val scope = rememberCoroutineScope()
     val media = app.mediaActions
     val memberships = media.memberships
@@ -88,7 +93,7 @@ internal fun CardActions(
     val state = currentState
     val focus = remember(id) { mutableIntStateOf(0) }
     var collections by remember(id) { mutableStateOf(false) }
-    var confirm by remember { mutableStateOf<TvOption?>(null) }
+    var confirm by remember(id, dismiss?.target?.surface, dismiss?.target?.anchor) { mutableStateOf<CardChange?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     // Silo may remove a completed movie asynchronously, depending on the profile.
@@ -124,28 +129,25 @@ internal fun CardActions(
         changed(state.copy(notInterested = state.notInterested != true))
         close()
     }
+    fun label(change: CardChange) = when (change) {
+        CardChange.Watched -> strings["detail_more_markWatched"]
+        CardChange.Unwatched -> strings["detail_more_markUnwatched"]
+        CardChange.Dismiss -> if (dismiss?.target?.surface == "next_up") dismiss.target.menuLabel
+            else strings["cardMenu_removeContinueWatching"]
+    }
     val actions = buildList {
-        add(TvOption(if (state.inWatchlist) "Remove from Watchlist" else "Add to Watchlist") {
+        add(TvOption(strings[if (state.inWatchlist) "detail_watchlistRemove" else "cardMenu_addWatchlist"]) {
             toggle(Kind.WATCHLIST, !state.inWatchlist)
         })
-        add(TvOption(if (state.isFavorite) "Remove from Favorites" else "Add to Favorites") {
+        add(TvOption(strings[if (state.isFavorite) "detail_more_removeFavorite" else "detail_more_addFavorite"]) {
             toggle(Kind.FAVORITE, !state.isFavorite)
         })
-        val label = if (state.played) "Mark unwatched" else "Mark watched"
-        add(TvOption(label) {
-            confirm = TvOption(label) {
-                save(state.withPlayed(!state.played)) {
-                    val intent = media.beginWatched(id, !state.played)
-                    media.performPersonalWrite(intent) is ApiResult.Success && media.isCurrent(intent)
-                }
-            }
-        })
-        if (dismiss != null) add(TvOption(dismiss.label) {
-            confirm = TvOption(dismiss.label) { save(null, dismiss.perform) }
-        })
+        val change = if (state.played) CardChange.Unwatched else CardChange.Watched
+        add(TvOption(label(change)) { confirm = change })
+        if (dismiss != null) add(TvOption(label(CardChange.Dismiss)) { confirm = CardChange.Dismiss })
         interest?.let { add(it) }
         if (type == "movie" || type == "series") add(TvOption("My collections") { collections = true })
-        add(TvOption("Back", close))
+        add(TvOption(strings["common_back"], close))
     }
     LaunchedEffect(id) { app.trace("card-actions:$type") }
     Box(Modifier.fillMaxSize().background(TvColors.Background)) {
@@ -156,10 +158,21 @@ internal fun CardActions(
             TvOptionList(title, actions, close, error = error, busy = busy, focus = focus)
         } else {
             val cancel = { confirm = null; error = null }
-            val prompt = if (pending.label == dismiss?.label && (isEpisodeItemType(type) || type == "series")) {
+            val option = TvOption(label(pending)) {
+                if (pending == CardChange.Dismiss) {
+                    if (dismiss != null) save(null, dismiss.perform)
+                } else {
+                    val played = pending == CardChange.Watched
+                    save(state.withPlayed(played)) {
+                        val intent = media.beginWatched(id, played)
+                        media.performPersonalWrite(intent) is ApiResult.Success && media.isCurrent(intent)
+                    }
+                }
+            }
+            val prompt = if (pending == CardChange.Dismiss && (isEpisodeItemType(type) || type == "series")) {
                 "Remove this show from Continue Watching and Next Up until you watch it again?"
-            } else "${pending.label} for this profile?"
-            TvOptionList(title, listOf(TvOption("Cancel", cancel), pending), cancel, prompt, error, busy)
+            } else "${option.label} for this profile?"
+            TvOptionList(title, listOf(TvOption(strings["common_cancel"], cancel), option), cancel, prompt, error, busy)
         }
     }
 }

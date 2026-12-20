@@ -26,6 +26,7 @@ import org.siloserver.silo.common.i18n.SharedString
 import org.siloserver.silo.common.i18n.UiText
 import org.siloserver.silo.domain.MediaActionsCoordinator
 import org.siloserver.silo.linux.platform.DesktopCleartextConsent
+import org.siloserver.silo.linux.platform.DesktopLanguage
 import org.siloserver.silo.linux.platform.AppUpdates
 import org.siloserver.silo.linux.playback.EpisodeLocation
 import org.siloserver.silo.linux.playback.PhoneLaunch
@@ -97,8 +98,9 @@ enum class ShellTab { Home, Movies, Shows, Audio, ForYou, Calendar, Search }
 
 enum class SearchArea { Field, Titles, People, Requests }
 
-enum class SearchKind(val label: String, val mediaType: String?) {
-    All("All titles", null), Movies("Movies", "movie"), Series("Shows", "series"), Audiobooks("Audiobooks", "audiobook"),
+enum class SearchKind(val labelKey: String, val mediaType: String?) {
+    All("search_filter_all", null), Movies("topBar_movies", "movie"), Series("topBar_series", "series"),
+    Audiobooks("search_filter_audiobooks", "audiobook"),
 }
 
 data class LibraryFilter(
@@ -415,6 +417,7 @@ class SiloAppState(
     internal val settings: SettingsRepository = koin.get()
     internal val settingsApi: org.siloserver.silo.network.apiv2.SettingsV2Api = koin.get()
     internal val libraryPlayback: org.siloserver.silo.repository.LibraryPlaybackPrefsRepository = koin.get()
+    internal val language: DesktopLanguage = koin.get()
     internal val viewing = ViewingSettings(this, settings, koin.get(), koin.get())
     internal val homeLayouts: ProfileHomeLayoutRepository = koin.get()
     private val layoutChanges: HomeLayoutChanges = koin.get()

@@ -15,6 +15,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
+import org.siloserver.silo.linux.app.LocalStrings
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.toDisplayString
 import org.siloserver.silo.linux.input.RegisterTvInput
@@ -43,6 +44,7 @@ private fun ProfileSectionSetting.visibleOnTv(types: Map<Int, String>): Boolean 
 
 @Composable
 internal fun HomeRows(app: SiloAppState, homeOnly: Boolean = false, onBack: () -> Unit) {
+    val strings = LocalStrings.current
     val profile = app.activeProfile?.id
     val generation by app.mediaActions.memberships.generation.collectAsState()
     key(profile, generation) {
@@ -71,17 +73,17 @@ internal fun HomeRows(app: SiloAppState, homeOnly: Boolean = false, onBack: () -
                 }
             }
             val choices = buildList {
-                add(TvOption("Home") { selected = pages.page(null) })
+                add(TvOption(strings["topBar_home"]) { selected = pages.page(null) })
                 libraries.forEach { library ->
                     add(TvOption(library.name) { selected = pages.page(library.id) })
                 }
                 if (app.librariesError != null) add(TvOption("Retry libraries", app::loadLibraries))
-                add(TvOption("Back", onBack))
+                add(TvOption(strings["common_back"], onBack))
             }
             LaunchedEffect(libraries, app.librariesLoading) {
                 if (!app.librariesLoading) app.trace("row-pages:libraries=${libraries.size}")
             }
-            TvOptionList("Home and library rows", choices, onBack,
+            TvOptionList(strings["settings_appearance_customizeRows"], choices, onBack,
                 "Choose a page to change its rows. Changes follow this profile across devices.",
                 error = app.librariesError, focus = focus,
                 heading = { if (it == 1 && libraries.isNotEmpty()) "Libraries" else null })
@@ -104,18 +106,20 @@ internal fun HomeRows(app: SiloAppState, homeOnly: Boolean = false, onBack: () -
 
 @Composable
 private fun RowEditor(app: SiloAppState, title: String, editor: SectionPageEditor, closing: Boolean, onBack: () -> Unit) {
+    val strings = LocalStrings.current
     LaunchedEffect(editor) { editor.loadIfNeeded() }
     val state by editor.state.collectAsState()
     val rows = state.rows.filterNot { it.id in state.excludedIds }
     val saving = state.pendingSaves > 0
     val labels = buildList {
-        if (state.loadError != null) add("Try again")
+        if (state.loadError != null) add(strings["common_tryAgain"])
         for (row in rows) {
-            val name = row.title.ifBlank { row.defaultTitle.ifBlank { row.sectionType.replace('_', ' ') } }
+            val name = strings.sectionTitle(row.title, row.titleKey, row.titleArgs)
+                .ifBlank { row.defaultTitle.ifBlank { row.sectionType.replace('_', ' ') } }
             add("$name    ·    ${if (row.hidden) "Hidden" else "Visible"}")
         }
-        state.separateNextUp?.let { add("Next Up    ·    ${if (it) "Separate" else "Combined"}") }
-        add("Done")
+        state.separateNextUp?.let { add("${strings["home_section_nextUp"]}    ·    ${if (it) "Separate" else "Combined"}") }
+        add(strings["common_done"])
     }
     var position by remember { mutableIntStateOf(0) }
     var selectedId by remember { mutableStateOf<String?>(null) }

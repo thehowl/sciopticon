@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.siloserver.silo.linux.app.LocalStrings
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
 
@@ -59,7 +60,7 @@ internal fun TvOptionList(
     title: String,
     items: List<TvOption>,
     onBack: () -> Unit,
-    hint: String = "{Select} Select     {Back} Back",
+    hint: String = "{Select} ${LocalStrings.current["detail_picker_select"]}     {Back} ${LocalStrings.current["common_back"]}",
     error: String? = null,
     busy: Boolean = false,
     busyLabel: String = "Saving…",
@@ -162,7 +163,7 @@ internal fun OptionPanel(
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                     option?.accessory?.invoke(color)
                     if (option?.deviceOverride == true) {
-                        Text("This device", Modifier.clip(RoundedCornerShape(5.dp))
+                        Text(LocalStrings.current["settings_subtitles_thisDeviceOnly"], Modifier.clip(RoundedCornerShape(5.dp))
                             .background(color.copy(alpha = .12f)).padding(horizontal = 8.dp, vertical = 2.dp),
                             color = color, style = MaterialTheme.typography.labelSmall)
                     }

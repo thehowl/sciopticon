@@ -32,6 +32,7 @@ import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.BookIndex
 import org.siloserver.silo.linux.app.LibraryFilter
 import org.siloserver.silo.linux.app.LibrarySort
+import org.siloserver.silo.linux.app.LocalStrings
 import org.siloserver.silo.linux.app.ShellTab
 import org.siloserver.silo.linux.app.ShelfLink
 import org.siloserver.silo.linux.app.SiloAppState
@@ -153,6 +154,7 @@ internal class LibraryRows(
 
 @Composable
 internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
+    val strings = LocalStrings.current
     val library = route.library
     val collection = route.collection
     if (library != null && collection == null && app.librariesFor(app.selectedTab).none { it.id == library.id }) {
@@ -193,7 +195,7 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         if (groups is ApiResult.Success) collections = groups.data.menus(library.id, mediaScope) else optionsError = groups.displayError()
         loadedOptions = true
     }
-    val sections = layout?.sections.orEmpty()
+    val sections = remember(layout?.sections, strings) { layout?.sections.orEmpty().map(strings::localized) }
     val error = rowError ?: optionsError
     if (library != null && collection == null) {
         val focused = LocalWindowInfo.current.isWindowFocused
@@ -262,10 +264,11 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         val entries = listOf(LibrarySort.Default) + sorts.map { LibrarySort(it) }
         val selected = entries.indexOfFirst { it.key == filter.sort.key }
         val choices = entries.mapIndexed { i, sort ->
+            val title = strings.sortTitle(sort.key)
             val label = when {
-                i != selected -> sort.title
-                sort.key == null -> "${sort.title}    ·    Selected"
-                else -> "${sort.title}    ·    ${filter.sort.direction}"
+                i != selected -> title
+                sort.key == null -> "$title    ·    ${strings["settings_menu_selected"]}"
+                else -> "$title    ·    ${strings.sortDirection(sort.key.directionStyle, filter.sort.order == "asc")}"
             }
             TvOption(label) {
                 val next = if (i == selected && sort.key != null) sort.copy(reversed = !filter.sort.reversed) else sort
@@ -273,7 +276,7 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
                 sorting = false
             }
         }
-        TvOptionList("Sort by", choices, { sorting = false },
+        TvOptionList(strings["library_sortBy"], choices, { sorting = false },
             "Choose a field. Select it again to reverse the order.", focus = remember { mutableIntStateOf(selected) })
         return
     }
@@ -291,8 +294,11 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     val shuffleId = collection?.id ?: library?.takeIf { isShuffleLibraryType(it.type) }?.id?.toString()
     // Shuffle operates on the entire source, even from a media-specific tab.
     val canShuffle = mediaScope == null && shuffleId != null && shuffle.supports(kind)
-    val bookIndexes = if (audio && collection == null)
-        listOf("Authors" to "author", "Book series" to "series", "Narrators" to "narrator") else emptyList()
+    val bookIndexes = if (audio && collection == null) listOf(
+        strings["detail_audiobook_authors"] to "author",
+        strings["menu_section_bookSeries"] to "series",
+        strings["detail_audiobook_narrators"] to "narrator",
+    ) else emptyList()
     val kinds = if (library == null && collection == null) app.searchKinds else emptyList()
     val mediaRow = if (kinds.size > 1) 3 else -1
     val applyRow = if (mediaRow >= 0) 4 else 3
@@ -303,14 +309,14 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
     val firstSection = shuffleIndex + if (canShuffle) 1 else 0
     val firstCollection = firstSection + sections.size
     val labels = buildList {
-        add("Sort    ·    ${filter.sort.label}")
+        add("${strings["library_sort"]}    ·    ${filter.sort.label(strings)}")
         val count = filter.facets.activeFacetCount
-        add("Filter titles    ·    " + if (count > 0) "$count active" else "All titles")
-        add("Match    ·    " + if (filter.facets.matchAll) "All filters" else "Any filter")
-        if (mediaRow >= 0) add("Media type    ·    ${filter.kind.label}")
-        add("Show results")
-        add("Reset filters")
-        if (preserveRow >= 0) add("Remember sort and filters    ·    " + if (preserve) "On" else "Off")
+        add("${strings["filters_eyebrowList"]}    ·    " + if (count > 0) "$count" else strings["search_filter_all"])
+        add("${strings["filters_match"]}    ·    ${strings[if (filter.facets.matchAll) "filters_matchAll" else "filters_matchAny"]}")
+        if (mediaRow >= 0) add("${strings["personal_mediaType"]}    ·    ${strings[filter.kind.labelKey]}")
+        add(strings["curation_apply"])
+        add(strings["filters_reset"])
+        if (preserveRow >= 0) add("${strings["filters_preserve"]}    ·    ${strings[if (preserve) "settings_on" else "settings_off"]}")
         bookIndexes.forEach { add(it.first) }
         if (canShuffle) add(if (collection != null) "Shuffle entire collection" else "Shuffle entire library")
         sections.forEach { add(it.title) }
@@ -318,7 +324,7 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
             val label = it.cards.singleOrNull()?.page?.title ?: "${it.cards.size} collections"
             add("${it.title}    ·    $label")
         }
-        if (error != null) add("Retry")
+        if (error != null) add(strings["common_retry"])
     }
     fun focusedIndex() = route.focus.coerceIn(0, labels.lastIndex)
     fun step(i: Int, delta: Int) {
@@ -410,26 +416,22 @@ internal fun LibraryOptions(app: SiloAppState, route: AppRoute.LibraryOptions) {
         selected == preserveRow -> "Turn off to clear the saved choices for this library. Current filters stay until you change profiles or quit.\n{Select} Change"
         else -> "{Left}{Right} Change value\n{Select} Choose\n{Back} Apply and go back"
     }
-    OptionPanel(route.title, hint, shuffle.error ?: error, labels, selected, ::select, heading = { i ->
+    val heading = when (route.source) {
+        "watchlist" -> strings["menu_watchlist"]
+        "favorites" -> strings["menu_favorites"]
+        else -> route.title
+    }
+    OptionPanel(heading, hint, shuffle.error ?: error, labels, selected, ::select, heading = { i ->
         when {
-            i == firstSection && sections.isNotEmpty() -> "Sections"
-            i == firstCollection && collections.isNotEmpty() -> "Collections"
+            i == firstSection && sections.isNotEmpty() -> strings["library_page_a11ySections"]
+            i == firstCollection && collections.isNotEmpty() -> strings["library_collections"]
             else -> null
         }
     }, preview = {
         if (library != null && collection == null) {
-            TvActionButton("{PlayPause} Recommended", focused = false, onClick = ::recommended)
+            TvActionButton("{PlayPause} ${strings["library_recommended"]}", focused = false, onClick = ::recommended)
         }
     })
-}
-
-internal fun facetLabel(facet: CatalogFacet, value: String): String = when (facet) {
-    CatalogFacet.WatchStatus -> if (value == "inProgress") "In progress" else value.replaceFirstChar { it.uppercase() }
-    CatalogFacet.DynamicRange -> if (value == "hdr") "HDR" else "Dolby Vision"
-    CatalogFacet.Decade -> "${value}s"
-    CatalogFacet.AudioLanguage, CatalogFacet.SubtitleLanguage, CatalogFacet.OriginalLanguage ->
-        if (value == "und") "Unknown" else language(value)
-    else -> value
 }
 
 @Composable
@@ -441,6 +443,7 @@ private fun LibraryFacets(
     update: (CatalogFilterState) -> Unit,
     close: () -> Unit,
 ) {
+    val strings = LocalStrings.current
     val focus = remember { mutableIntStateOf(0) }
     var active by remember { mutableStateOf<CatalogFacet?>(null) }
     val choices = remember(type, options) {
@@ -476,31 +479,37 @@ private fun LibraryFacets(
             failed || scope == null -> initial.filter { it.startsWith(query, ignoreCase = true) }
             else -> emptyList()
         }
+        val selected = "    ·    ${strings["settings_menu_selected"]}"
+        val title = strings.facetName(facet)
         val rows = buildList {
-            add(TvOption(if (values.isEmpty()) "All    ·    Selected" else "All") { update(filters.clear(facet)); active = null })
-            if (field != null) add(TvOption(if (query.isEmpty()) "Search by prefix" else "Search    ·    $query") { editing = true })
-            if (failed) add(TvOption("Retry search") { retry++ })
+            add(TvOption(strings["filters_all"] + if (values.isEmpty()) selected else "") {
+                update(filters.clear(facet))
+                active = null
+            })
+            if (field != null) add(TvOption(if (query.isEmpty()) strings["filters_searchByPrefix"]
+                else "${strings["topBar_search"]}    ·    $query") { editing = true })
+            if (failed) add(TvOption(strings["common_retry"]) { retry++ })
             for (value in visible) {
-                val label = facetLabel(facet, value) + if (value in values) "    ·    Selected" else ""
+                val label = strings.facetValue(facet, value) + if (value in values) selected else ""
                 add(TvOption(label) {
                     update(filters.toggle(facet, value))
                     if (facet == CatalogFacet.WatchStatus) active = null
                 })
             }
-            if (query.isNotEmpty()) add(TvOption("Clear search") { query = "" })
+            if (query.isNotEmpty()) add(TvOption(strings["search_clear"]) { query = "" })
         }
         val hint = when {
-            query.isEmpty() -> "{Select} Change selection     {Back} Done"
-            failed || scope == null -> "Only names from the initial list are shown."
-            matches == null -> "Searching…"
-            matches.hasMore -> "More matches available. Type a longer prefix."
-            visible.isEmpty() -> "No matches. Try a shorter prefix."
-            else -> "${values.size} selected     {Back} Done"
+            query.isEmpty() -> "{Select} ${strings["detail_picker_select"]}     {Back} ${strings["common_done"]}"
+            failed || scope == null -> strings["filters_limitedList"]
+            matches == null -> strings["search_searching"]
+            matches.hasMore -> strings["filters_moreMatches"]
+            visible.isEmpty() -> strings["library_noMatchesShort"]
+            else -> "${strings["settings_menu_selected"]}: ${values.size}     {Back} ${strings["common_done"]}"
         }
-        TvOptionList(facet.label, rows, { active = null }, hint,
-            error = if (failed) "Couldn’t search the full list." else null,
+        TvOptionList(title, rows, { active = null }, hint,
+            error = if (failed) strings["filters_searchFailed"] else null,
             focus = remember(query, retry) { mutableIntStateOf(if (query.isEmpty()) 0 else 1) })
-        if (editing) TvTextEntry("Search by prefix", facet.label, initial = query, onSubmit = {
+        if (editing) TvTextEntry(strings["filters_searchByPrefix"], title, initial = query, onSubmit = {
             query = it.trim()
             editing = false
         }, onCancel = { editing = false })
@@ -510,12 +519,12 @@ private fun LibraryFacets(
         for ((key, optionsForKey) in choices) {
             val selected = filters.valuesFor(key)
             if (optionsForKey.isEmpty() && selected.isEmpty()) continue
-            val summary = selected.joinToString { facetLabel(key, it) }.ifEmpty { "All" }
-            add(TvOption("${key.label}    ·    $summary") { active = key })
+            val summary = selected.joinToString { strings.facetValue(key, it) }.ifEmpty { strings["filters_all"] }
+            add(TvOption("${strings.facetName(key)}    ·    $summary") { active = key })
         }
-        add(TvOption("Clear all filters") { update(filters.resetFilters()) })
-        add(TvOption("Done", close))
+        add(TvOption(strings["filters_reset"]) { update(filters.resetFilters()) })
+        add(TvOption(strings["common_done"], close))
     }
-    TvOptionList("Filter titles", rows, close, "Select a category to change it. Titles can match any value within a category.",
+    TvOptionList(strings["filters_eyebrowList"], rows, close, "Select a category to change it. Titles can match any value within a category.",
         focus = focus)
 }

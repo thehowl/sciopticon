@@ -65,6 +65,7 @@ import org.siloserver.silo.linux.app.DetailPosterFocus
 import org.siloserver.silo.linux.app.DetailRow
 import org.siloserver.silo.linux.app.LocalShowAdvisoryAge
 import org.siloserver.silo.linux.app.LocalSpoilers
+import org.siloserver.silo.linux.app.LocalStrings
 import org.siloserver.silo.linux.app.ShelfLink
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
@@ -598,12 +599,13 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
         // A newer save in More supersedes the title row's track picks. Keep its edition and file.
         selection = selection?.let { TitleSelection(it.option, it.pinned) }
     }
+    val strings = LocalStrings.current
     val playLabel = when {
-        retry -> "Try again"
-        hasEpisodeRail && target == null -> if (episodesLoading || seasons.isEmpty()) "Loading…" else "No episodes"
-        resume > 0 -> "Resume$episodeLabel  ${formatPlayerTime((resume * 1000).toLong())}"
-        bookProgress?.finished == true -> "Play Again"
-        else -> "Play$episodeLabel"
+        retry -> strings["common_tryAgain"]
+        hasEpisodeRail && target == null -> strings[if (episodesLoading || seasons.isEmpty()) "status_loading" else "detail_episodes_empty"]
+        resume > 0 -> "${strings["detail_resume"]}$episodeLabel  ${formatPlayerTime((resume * 1000).toLong())}"
+        bookProgress?.finished == true -> strings["detail_playAgain"]
+        else -> strings["common_play"] + episodeLabel
     }
     val startOver = !retry && resume > 0
     val resumeFraction = playData?.durationSeconds?.takeIf { startOver && it.isFinite() && it > 0 }
@@ -625,19 +627,21 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
     }
     val actions = buildList {
         add(DetailAction(playLabel, MediaGlyph.Play.takeUnless { retry || hasEpisodeRail && target == null },
-            progress = resumeFraction) {
+            progress = resumeFraction, key = "play") {
             if (retry) reload++ else play(target, resume)
         })
-        if (startOver) add(DetailAction("Start Over") { play(target, 0.0) })
-        if (!bookProgress?.timeline?.chapters.isNullOrEmpty()) add(DetailAction("Chapters") { chaptersOpen = true })
+        if (startOver) add(DetailAction(strings["detail_startOver"], key = "start-over") { play(target, 0.0) })
+        if (!bookProgress?.timeline?.chapters.isNullOrEmpty()) {
+            add(DetailAction(strings["detail_audiobook_chapters"], key = "chapters") { chaptersOpen = true })
+        }
         lists.forEach { kind ->
             val watchlist = kind == MembershipPort.Kind.WATCHLIST
-            val name = if (watchlist) "Watchlist" else "Favorites"
+            val name = strings[if (watchlist) "menu_watchlist" else "menu_favorites"]
             val tip = when {
                 busy == kind -> "Saving…"
                 listError == kind -> "Retry $name"
-                present[kind] == true -> "Remove from $name"
-                present[kind] == false -> "Add to $name"
+                present[kind] == true -> strings[if (watchlist) "detail_watchlistRemove" else "detail_more_removeFavorite"]
+                present[kind] == false -> strings[if (watchlist) "cardMenu_addWatchlist" else "detail_more_addFavorite"]
                 else -> "Checking $name…"
             }
             add(DetailAction("", if (watchlist) MediaGlyph.Bookmark else MediaGlyph.Heart,
@@ -651,14 +655,16 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
                 appState.trace("rating-open:${score ?: 0}")
             })
         }
-        if (partyItem != null) add(DetailAction("Watch Party") { appState.navigate(AppRoute.Party(partyItem)) })
+        if (partyItem != null) add(DetailAction(strings["menu_profileMenu_watchParty"], key = "party") {
+            appState.navigate(AppRoute.Party(partyItem))
+        })
         if (playbackId != null && !retry) {
             val versionCount = target?.files?.size ?: edition?.firstPartVersions?.size ?: item?.versions.orEmpty().size
             for (menu in TitlePicker.entries) {
                 if (menu == TitlePicker.Edition && !multipleCuts) continue
                 if (menu == TitlePicker.Version && versionCount < 2) continue
-                val value = selection?.label(menu) ?: edition?.label?.takeIf { menu == TitlePicker.Edition } ?: "Automatic"
-                add(DetailAction("", menu.icon, filled = false, tooltip = "${menu.name} · $value") { picker = menu })
+                val value = selection?.label(menu) ?: edition?.label?.takeIf { menu == TitlePicker.Edition } ?: strings["detail_auto"]
+                add(DetailAction("", menu.icon, filled = false, tooltip = "${strings[menu.labelKey]} · $value") { picker = menu })
             }
         }
         if (isBook) {
@@ -666,9 +672,9 @@ fun DetailScreen(appState: SiloAppState, route: AppRoute.Detail, music: ThemeMus
             val change = WatchedChange(contentId, "audiobook", !done)
             add(DetailAction(if (done) "Finished" else change.label, MediaGlyph.Check.takeIf { done },
                 tooltip = change.label.takeIf { done }, key = "book-completion") { finish = change })
-            add(DetailAction("About") { information = true })
+            add(DetailAction(strings["audiobook_about_title"], key = "about") { information = true })
         }
-        if (hasOptions || related.isNotEmpty()) add(DetailAction(if (isBook) "Explore book" else "More") {
+        if (hasOptions || related.isNotEmpty()) add(DetailAction(if (isBook) "Explore book" else strings["detail_more"], key = "more") {
             if (hasOptions) titleOptions = true
             else appState.navigate(AppRoute.Links(item?.title ?: "Crew and collections", cards = related))
         })
@@ -1236,37 +1242,38 @@ private fun DetailHero(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 SciopticonLogo(dimmed = true)
+                val strings = LocalStrings.current
                 val descriptionHint = if (zone == DetailZone.Actions && truncated) "{Up} Description      " else ""
                 val activeRow = rows.firstOrNull { it.kind == posterFocus?.row }
                 val browseHint = when {
                     zone != DetailZone.Episodes && !(zone == DetailZone.Actions && !hasEpisodeRail && cast.isEmpty()) -> ""
-                    rows.isNotEmpty() -> "{Down} Browse      "
-                    facts.isNotEmpty() -> "{Down} Details      "
+                    rows.isNotEmpty() -> "{Down} ${strings["nav_browse"]}      "
+                    facts.isNotEmpty() -> "{Down} ${strings["detail_details"]}      "
                     else -> ""
                 }
+                val actionHint = when {
+                    actions.isEmpty() -> null
+                    zone == DetailZone.Overview -> "{Select} Read more      {Down} Actions"
+                    zone == DetailZone.Facts -> "{Select} About this title"
+                    zone == DetailZone.Episodes -> when (cards.getOrNull(episodeIndex)) {
+                        null -> "{Up} Seasons"
+                        is EpisodeRailEntry.Stack -> "{Select} Expand"
+                        is EpisodeRailEntry.Fold -> "{Select} Collapse"
+                        is EpisodeRailEntry.Gap -> "{Select} Availability"
+                        else -> "{Options} Episode options"
+                    }
+                    zone == DetailZone.Cast -> when {
+                        cast.getOrNull(castIndex)?.catalogId != null -> "{Select} View titles"
+                        !cast.getOrNull(castIndex)?.name.isNullOrBlank() -> "{Select} Find titles"
+                        else -> null
+                    }
+                    activeRow != null -> activeRow.prompt(activeRow.index(posterFocus?.key, item.contentId), item.contentId)
+                    book -> "{Options} Explore book"
+                    item.type in listOf("movie", "series", "episode") -> "{Options} ${strings["detail_moreOptions"]}"
+                    else -> null
+                }
                 PromptText(
-                    descriptionHint + browseHint + when {
-                        actions.isEmpty() -> "{Back} Back"
-                        zone == DetailZone.Overview -> "{Select} Read more      {Down} Actions      {Back} Back"
-                        zone == DetailZone.Facts -> "{Select} About this title      {Back} Back"
-                        zone == DetailZone.Episodes -> when (cards.getOrNull(episodeIndex)) {
-                            null -> "{Up} Seasons      {Back} Back"
-                            is EpisodeRailEntry.Stack -> "{Select} Expand      {Back} Back"
-                            is EpisodeRailEntry.Fold -> "{Select} Collapse      {Back} Back"
-                            is EpisodeRailEntry.Gap -> "{Select} Availability      {Back} Back"
-                            else -> "{Options} Episode options      {Back} Back"
-                        }
-                        zone == DetailZone.Cast -> when {
-                            cast.getOrNull(castIndex)?.catalogId != null -> "{Select} View titles      {Back} Back"
-                            !cast.getOrNull(castIndex)?.name.isNullOrBlank() -> "{Select} Find titles      {Back} Back"
-                            else -> "{Back} Back"
-                        }
-                        activeRow != null -> activeRow.prompt(activeRow.index(posterFocus?.key, item.contentId), item.contentId) +
-                            "      {Back} Back"
-                        book -> "{Options} Explore book      {Back} Back"
-                        item.type in listOf("movie", "series", "episode") -> "{Options} Title options      {Back} Back"
-                        else -> "{Back} Back"
-                    },
+                    descriptionHint + browseHint + listOfNotNull(actionHint, "{Back} ${strings["common_back"]}").joinToString("      "),
                     color = TvColors.SecondaryText,
                     style = MaterialTheme.typography.labelMedium,
                 )

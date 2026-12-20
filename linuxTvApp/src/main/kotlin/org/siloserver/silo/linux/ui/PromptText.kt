@@ -21,6 +21,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.em
+import org.siloserver.silo.linux.app.LocalStrings
 import org.siloserver.silo.linux.input.LocalTvInputRegistry
 import org.siloserver.silo.linux.input.TvAction
 
@@ -62,7 +63,8 @@ internal fun PromptText(
     overflow: TextOverflow = TextOverflow.Clip,
 ) {
     val art = LocalTvInputRegistry.current.controller
-    val (label, icons) = remember(text, art, color) {
+    val rtl = LocalStrings.current.rtl
+    val (label, icons) = remember(text, art, color, rtl) {
         val content = mutableMapOf<String, InlineTextContent>()
         val label = buildAnnotatedString {
             var start = 0
@@ -72,7 +74,11 @@ internal fun PromptText(
                 val key = keys[name]
                 if (svg == null && key == null) return@forEach
                 append(text.substring(start, match.range.first))
+                // Compose places inline images in insertion order. Separate
+                // the RTL runs so each action stays with its own image.
+                if (rtl) append('\u200E')
                 appendInlineContent(name, name)
+                if (rtl) append('\u200E')
                 start = match.range.last + 1
                 // Keep a button and its action on the same line when a hint wraps.
                 if (text.getOrNull(start) == ' ' && text.getOrNull(start + 1)?.isLetter() == true) {

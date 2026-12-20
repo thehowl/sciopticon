@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.siloserver.silo.linux.app.AppRoute
+import org.siloserver.silo.linux.app.LocalStrings
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.input.RegisterTvInput
 import org.siloserver.silo.linux.input.TvAction
@@ -45,12 +46,14 @@ internal fun LibraryRecommendations(
     refresh: () -> Unit,
 ) {
     val library = requireNotNull(route.library).id
+    val strings = LocalStrings.current
     val memberships = app.mediaActions.memberships
     val actions by memberships.actions.collectAsState()
     val generation by memberships.generation.collectAsState()
-    val sections = remember(layout, layout?.sections, actions, generation) {
+    val sections = remember(layout, layout?.sections, actions, generation, strings) {
         layout?.membership?.project(layout.sections, actions, generation, discover = false).orEmpty()
             .filter { it.hasCards && (!it.featured || it.isCollectionRow) }.distinctBy { it.id }
+            .map(strings::localized)
     }
     // Keep the entire profile slice available to Explore all.
     val rows = remember(sections) { sections.map { it.cappedForRow() } }
@@ -100,26 +103,26 @@ internal fun LibraryRecommendations(
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 52.dp, vertical = 22.dp),
             horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Recommended    ·    ${route.title}", Modifier.weight(1f), color = TvColors.OnSurface,
+            Text("${strings["library_recommended"]}    ·    ${route.title}", Modifier.weight(1f), color = TvColors.OnSurface,
                 style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (focus != null && error != null) PromptText("Couldn’t update all rows   ·   {SeekForward} Retry", color = TvColors.Error)
-            PromptText("{Back} Library options", color = TvColors.SecondaryText)
+            if (focus != null && error != null) PromptText("Couldn’t update all rows   ·   {SeekForward} ${strings["common_retry"]}", color = TvColors.Error)
+            PromptText("{Back} ${strings["filters_options"]}", color = TvColors.SecondaryText)
         }
         when {
             focus != null -> {
-                SectionPreview(app, rows, focus, !menu, options = "More", onTranslated = refresh)
+                SectionPreview(app, rows, focus, !menu, options = strings["detail_more"], onTranslated = refresh)
                 SectionRows(rows, focus, home = true, highlighted = !menu, open = ::open)
             }
-            loading -> LoadingView("Loading recommendations…")
-            error != null -> EmptyView(MediaGlyph.Stack, "Couldn’t load library rows", "$error    ·    {Select} Retry")
-            else -> EmptyView(MediaGlyph.Compass, "No recommendations yet",
-                "Check Home and library rows in Settings.    {Select} Refresh")
+            loading -> LoadingView(strings["status_loading"])
+            error != null -> EmptyView(MediaGlyph.Stack, strings["library_error_loadRecommendations"], "$error    ·    {Select} ${strings["common_retry"]}")
+            else -> EmptyView(MediaGlyph.Compass, strings["library_noRecommendations"],
+                "${strings["library_noRecommendationsBody"]}    {Select} ${strings["states_refresh"]}")
         }
     }
     if (menu && item != null && layout != null) {
         val progress = rows[focus.row].sectionType in HomeDismissal.sectionTypes
         val dismiss = if (progress) HomeDismissal.of(item)?.let { target ->
-            CardDismissal(target.menuLabel) {
+            CardDismissal(target) {
                 val repo = app.sectionRepository
                 val result = repo.dismissHomeItem(target.surface, item.contentId, target.anchor, layout.owner)
                 if (result !is ApiResult.Success || !repo.isLibrarySectionAuthorityCurrent(layout.owner)) return@CardDismissal false

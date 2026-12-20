@@ -38,6 +38,7 @@ import org.siloserver.silo.catalog.filter.CatalogFilterQueryBuilder
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.AppRoute.Shelf
 import org.siloserver.silo.linux.app.LocalCards
+import org.siloserver.silo.linux.app.LocalStrings
 import org.siloserver.silo.linux.app.ShelfLink
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
@@ -249,7 +250,7 @@ private fun ShelfGrid(app: SiloAppState, page: Shelf.Grid) {
     }
     menu?.let { item ->
         val dismissal = if (progress) HomeDismissal.of(item)?.let { target ->
-            CardDismissal(target.menuLabel) {
+            CardDismissal(target) {
                 val repo = app.sectionRepository
                 val scope = repo.captureHomeAuthority() ?: return@CardDismissal false
                 if (scope.identityGeneration != generation || item !in items) return@CardDismissal false
@@ -380,7 +381,7 @@ private fun ShelfGrid(app: SiloAppState, page: Shelf.Grid) {
         if (page is Shelf.Collection && (error == null || items.isEmpty())) {
             val count = page.filter.facets.activeFacetCount
             val summary = if (count > 0) "    ·    $count active" else ""
-            PromptText("{Options} Collection options    ·    ${page.filter.sort.label}$summary",
+            PromptText("{Options} Collection options    ·    ${page.filter.sort.label(LocalStrings.current)}$summary",
                 color = TvColors.SecondaryText, modifier = Modifier.padding(horizontal = 54.dp))
         }
         when {

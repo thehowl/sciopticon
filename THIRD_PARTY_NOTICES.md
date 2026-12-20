@@ -4,6 +4,11 @@ Sciopticon is based on [Silo Android](https://github.com/Silo-Server/silo-androi
 
 ## Linux TV
 
+The [interface translations](https://github.com/Silo-Server/silo-android/tree/ee5370fbe436bac748aa22a1513ad194ed6f81ee/android-shared/src/androidMain/res)
+come from Silo Android's `strings_catalog.xml` files (AGPL-3.0-or-later).
+Sciopticon uses a subset in UTF-8 properties files and adapts some English
+labels to the Linux interface.
+
 The Linux build includes [VLCJ 4.12.1](https://github.com/caprica/vlcj)
 and [VLCJ natives 4.12.0](https://github.com/caprica/vlcj-natives) by Caprica
 Software Limited, under the GNU GPL v3. It includes

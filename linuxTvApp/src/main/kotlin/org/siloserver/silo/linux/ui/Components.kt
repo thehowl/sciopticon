@@ -112,6 +112,7 @@ fun TvPillButton(
     selected: Boolean = false,
     enabled: Boolean = true,
     destructive: Boolean = false,
+    compact: Boolean = false,
 ) {
     val background = when {
         focused -> TvColors.FocusedContainer
@@ -133,7 +134,7 @@ fun TvPillButton(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 18.dp, vertical = 9.dp),
+            .padding(horizontal = if (compact) 14.dp else 18.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

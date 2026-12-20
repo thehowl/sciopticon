@@ -1,5 +1,9 @@
 package org.siloserver.silo.linux.platform
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -9,6 +13,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.koin.dsl.module
 import org.siloserver.silo.linux.ui.DesktopArtworkLayout
+import org.siloserver.silo.model.settings.DesktopStrings
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.CleartextOriginConsent
 import org.siloserver.silo.network.DesktopPreferences
@@ -60,8 +65,15 @@ class DesktopPlaybackJournalStore(private val file: java.nio.file.Path) : Playba
     }
 }
 
-class DesktopDeviceMetadataProvider(
+/** The UI and Silo requests follow the same viewer, including during a switch. */
+internal class DesktopLanguage {
+    var choice by mutableStateOf<String?>(null)
+    val strings by derivedStateOf { DesktopStrings.forLanguage(choice) }
+}
+
+internal class DesktopDeviceMetadataProvider(
     private val prefs: DesktopPreferences,
+    private val language: DesktopLanguage,
 ) : DeviceMetadataProvider {
     override suspend fun current(): SiloDeviceMetadata {
         val deviceId = prefs.getString(KEY_DEVICE_ID, null) ?: UUID.randomUUID().toString().also {
@@ -81,7 +93,7 @@ class DesktopDeviceMetadataProvider(
             // This is the TV application ported to Linux, so it keeps the TV
             // server-side profile-client scope while reporting a Linux device.
             clientFamily = "tv",
-            acceptLanguage = null,
+            acceptLanguage = language.strings.tag,
         )
     }
 
@@ -258,7 +270,8 @@ fun desktopPlatformModule(paths: DesktopPaths) = module {
     single { DesktopTokenManagerImpl(get(), get(), get()) }
     single<TokenManager> { get<DesktopTokenManagerImpl>() }
     single<DurableLoginAuthorityProvider> { get<DesktopTokenManagerImpl>() }
-    single<DeviceMetadataProvider> { DesktopDeviceMetadataProvider(get()) }
+    single { DesktopLanguage() }
+    single<DeviceMetadataProvider> { DesktopDeviceMetadataProvider(get(), get()) }
     single<org.siloserver.silo.repository.port.HomeCachePort> { org.siloserver.silo.repository.port.NoOpHomeCachePort }
     single { DesktopUserItemStatePort(get()) }
     single<org.siloserver.silo.repository.port.UserItemStatePort> { get<DesktopUserItemStatePort>() }

@@ -91,6 +91,7 @@ import org.siloserver.silo.domain.player.MarkerKind
 import org.siloserver.silo.domain.player.NextUpPrompt
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.LocalSpoilers
+import org.siloserver.silo.linux.app.LocalStrings
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.ViewingSettings
 import org.siloserver.silo.linux.cast.RemotePlayer
@@ -2259,16 +2260,17 @@ private fun PlayerHud(
                     Text("$sign${formatPlayerTime(abs(holdDelta))}",
                         color = TvColors.OnSurface, style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.weight(1f))
-                    PromptText("Release to seek   ·   {Back} Cancel",
+                    PromptText("Release to seek   ·   {Back} ${LocalStrings.current["common_cancel"]}",
                         color = TvColors.OnSurface, style = MaterialTheme.typography.labelLarge)
                     return@Row
                 }
+                val strings = LocalStrings.current
                 TransportButton(MediaGlyph.SeekBack, "Back ${taps.backSeconds} seconds", TvAction.Left, taps.backSeconds) {
                     onSeek(-taps.backMs)
                 }
                 TransportButton(
                     if (isPlaying) MediaGlyph.Pause else MediaGlyph.Play,
-                    if (isPlaying) "Pause" else "Play",
+                    strings[if (isPlaying) "player_controls_pause" else "common_play"],
                     TvAction.Select,
                     onClick = onToggle,
                 )
@@ -2277,8 +2279,8 @@ private fun PlayerHud(
                 }
                 Spacer(Modifier.weight(1f))
                 PromptText(
-                    text = (if (canHoldSpeed) "Hold {PlayPause} for 2×  ·  " else "") + "{Up}{Menu} Options  ·  " +
-                        (if (down != null) "{Down} $down  ·  " else "") + "{Back} Back",
+                    text = (if (canHoldSpeed) "Hold {PlayPause} for 2×  ·  " else "") + "{Up}{Menu} ${strings["player_hud_options"]}  ·  " +
+                        (if (down != null) "{Down} $down  ·  " else "") + "{Back} ${strings["common_back"]}",
                     color = TvColors.OnSurface,
                     style = MaterialTheme.typography.labelMedium,
                 )

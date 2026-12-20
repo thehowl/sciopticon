@@ -26,6 +26,7 @@ import org.siloserver.silo.audiobook.AudioPlaybackTrack
 import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.DetailPosterFocus
 import org.siloserver.silo.linux.app.DetailRow
+import org.siloserver.silo.linux.app.LocalStrings
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.titleCount
 import org.siloserver.silo.linux.app.toDisplayString
@@ -72,17 +73,17 @@ internal class DetailPosterRow(
     fun index(key: String?, current: String): Int = keys.indexOf(key).takeIf { it >= 0 }
         ?: keys.indexOf(current).coerceAtLeast(0)
 
+    @Composable
     fun prompt(index: Int, current: String): String {
+        val strings = LocalStrings.current
         val item = items.getOrNull(index)
         return when {
             parts.isNotEmpty() -> "{Select} Play part"
-            extras.isNotEmpty() -> if (extras[index] is TrailerRailEntry.Remote) "{Select} YouTube options" else "{Select} Play"
-            item?.contentId == current -> "{PlayPause} Play"
+            extras.isNotEmpty() -> if (extras[index] is TrailerRailEntry.Remote) "{Select} YouTube options" else "{Select} ${strings["common_play"]}"
+            item?.contentId == current -> "{PlayPause} ${strings["common_play"]}"
             items.isEmpty() -> "{Select} View collection"
-            item == null || item.boxSetCard != null -> "{Select} Explore all"
-            item.type == "movie" -> "{Select} View movie      {PlayPause} Play"
-            isAudiobookItemType(item.type) -> "{Select} View book      {PlayPause} Play"
-            else -> "{Select} View title      {PlayPause} Play"
+            item == null || item.boxSetCard != null -> "{Select} ${strings["rows_exploreAll"]}"
+            else -> "{Select} ${strings["detail_details"]}      {PlayPause} ${strings["common_play"]}"
         }
     }
 
@@ -192,13 +193,13 @@ internal fun DetailPosters(
                     TvActionButton(row.bookLabel(item), selected == i, Modifier.widthIn(max = 680.dp),
                         icon = { MediaIcon(MediaGlyph.Headphones, it, Modifier.size(24.dp)) }) { open(i) }
                 } else if (item.boxSetCard != null) {
-                    PosterCard("Explore all", item.posterUrl.artworkRef(item.posterThumbhash), selected == i,
+                    PosterCard(LocalStrings.current["rows_exploreAll"], item.posterUrl.artworkRef(item.posterThumbhash), selected == i,
                         caption = item.caption(), fallbackLabel = item.title, onClick = { open(i) })
                 } else TitlePoster(item, selected == i, item.contentId == current) { open(i) }
             }
             itemsIndexed(row.collections, key = { i, _ -> row.keys[row.items.size + i] }) { i, card ->
                 val index = row.items.size + i
-                PosterCard(if (row.items.isEmpty()) card.title else "Explore all",
+                PosterCard(if (row.items.isEmpty()) card.title else LocalStrings.current["rows_exploreAll"],
                     card.posterUrl.artworkRef(card.posterThumbhash), selected == index,
                     caption = card.itemCount.titleCount(), fallbackLabel = card.title, onClick = { open(index) })
             }

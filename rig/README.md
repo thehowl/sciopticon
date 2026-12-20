@@ -103,6 +103,7 @@ python3 rig/test_speed_hold.py      # temporary 2× and restoration of the previ
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
 python3 rig/test_playback_modes.py  # Next episode and Theme music on a disposable household
 python3 rig/test_foreground.py  # library visibility, viewing preferences and profile changes on Xvfb
+python3 rig/test_app_language.py  # profile language and translated controller screens (Xvfb, Tesseract)
 python3 rig/test_reconnect.py   # partial outages and automatic and manual reconnect on Xvfb
 python3 rig/test_session_expiry.py  # saved login renewal and account switching on Xvfb
 python3 rig/test_up_next.py   # previews, spoilers and autoplay (Tesseract with English data)
@@ -289,6 +290,13 @@ The Recommended suite uses real playback and a synthetic library layout.
 It checks cancellation, stale progress after dismissal, a new position,
 temporary failure, loss of access, retry, an empty library and a profile
 hiding the library while a card menu is open.
+
+The app language suite checks translated and custom row titles, film
+actions, subtitle controls, sort and filter queries, request headers and
+localized server errors on a disposable Silo. It covers device overrides,
+cancellation, rejected writes and recovery. It switches profiles to exercise
+Arabic and long Lithuanian tab names, verifies that media language
+preferences are unchanged and checks fallback on older servers.
 
 The box-set suite adds a synthetic collection to two real movies on a
 disposable Silo. It checks Favorites, Watchlist, a refused watched change,

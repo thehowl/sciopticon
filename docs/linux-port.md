@@ -773,6 +773,22 @@ Added desktop platform actuals/sources:
     for the next start. A pause, counted stall or outage restarts that
     window. Short HLS segments count only after eight qualifying downloads
     and contribute 40% of their measured rate.
+  - **App language** in **Languages and subtitles** uses the profile's
+    `ui.app_language` on servers with settings API 1, revision 28 or
+    newer and batched reads. The effective device override wins until a
+    profile choice succeeds. The app then clears that device's override
+    and reads the effective preference again. **Match device** saves
+    a null preference. An unsupported language falls back to the display
+    language, then English, without changing the saved tag.
+    The 39 bundled catalogs cover navigation, common actions, library
+    sorting and filters, subtitle appearance and Silo's named rows on
+    Home, Discover and Recommended. Requests send the displayed language
+    in `Accept-Language`. For a known v2 error, a translated field message
+    takes priority over the general error. When neither has a translation
+    or the display language is English, the server's own detail remains.
+    Custom row names, unknown keys and unexpected arguments keep the
+    supplied title. Audio, subtitles and catalog descriptions have
+    independent preferences. Some menus and help text remain in English.
   - Audio and subtitle preferences use the effective settings for the
     selected profile and device. Language and subtitle mode lists open on
     the current choice. **No preference** clears the subtitle language on

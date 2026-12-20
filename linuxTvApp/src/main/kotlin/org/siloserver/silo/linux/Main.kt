@@ -40,6 +40,7 @@ import org.siloserver.silo.linux.app.LocalCards
 import org.siloserver.silo.linux.ui.overlays.LocalCardOverlayUiState
 import org.siloserver.silo.linux.app.LocalShowAdvisoryAge
 import org.siloserver.silo.linux.app.LocalSpoilers
+import org.siloserver.silo.linux.app.LocalStrings
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.cast.rememberVideoRemote
 import org.siloserver.silo.linux.input.GamepadReader
@@ -50,6 +51,7 @@ import org.siloserver.silo.linux.input.TvInputRegistry
 import org.siloserver.silo.linux.playback.nativePlaybackAvailable
 import org.siloserver.silo.linux.playback.rememberThemeMusic
 import org.siloserver.silo.linux.platform.DesktopPaths
+import org.siloserver.silo.linux.platform.DesktopLanguage
 import org.siloserver.silo.linux.platform.followDisplay
 import org.siloserver.silo.linux.platform.requestFullscreen
 import org.siloserver.silo.linux.platform.packageRoot
@@ -89,6 +91,7 @@ import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.SiloLinuxTheme
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.network.SiloUserAgent
+import org.siloserver.silo.network.apiv2.ProblemText
 import org.siloserver.silo.repository.ImageCapabilitiesSession
 import java.awt.GraphicsEnvironment
 import java.awt.KeyboardFocusManager
@@ -111,6 +114,8 @@ fun main() {
         modules(sharedModules() + desktopPlatformModule(paths))
     }
     val artwork = koinApp.koin.get<DesktopArtworkLayout>()
+    val language = koinApp.koin.get<DesktopLanguage>()
+    ProblemText.localize = { language.strings.problem(it) }
     val fullscreen = when (System.getenv("SCIOPTICON_FULLSCREEN") ?: System.getProperty("silo.fullscreen")) {
         "0" -> false
         "1" -> true
@@ -206,6 +211,7 @@ fun main() {
                 val scale = minOf(maxWidth.value / 1280f, maxHeight.value / 720f).coerceAtLeast(0.5f)
                 CompositionLocalProvider(
                     LocalTvInputRegistry provides inputRegistry,
+                    LocalStrings provides language.strings,
                     LocalSpoilers provides appState.viewing.spoilers,
                     LocalShowAdvisoryAge provides appState.viewing.showAdvisoryAge,
                     LocalCards provides appState.viewing.cards,

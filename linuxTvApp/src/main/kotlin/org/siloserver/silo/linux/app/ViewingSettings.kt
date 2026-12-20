@@ -23,7 +23,9 @@ import org.siloserver.silo.linux.playback.VideoSizing
 import org.siloserver.silo.linux.ui.DesktopArtworkLayout
 import org.siloserver.silo.linux.ui.overlays.CardOverlayUiState
 import org.siloserver.silo.model.playback.DefaultResumeRewindSeconds
+import org.siloserver.silo.model.settings.AppLanguage
 import org.siloserver.silo.model.settings.CardPresentation
+import org.siloserver.silo.model.settings.DesktopStrings
 import org.siloserver.silo.model.settings.EffectiveSettingValue
 import org.siloserver.silo.model.settings.EpisodeSpoilerPrefs
 import org.siloserver.silo.model.settings.EpisodeSpoilers
@@ -50,6 +52,7 @@ import kotlin.time.TimeSource
 internal val LocalSpoilers = compositionLocalOf { EpisodeSpoilerPrefs.NONE }
 internal val LocalShowAdvisoryAge = compositionLocalOf { false }
 internal val LocalCards = compositionLocalOf { CardPresentation.DEFAULT }
+internal val LocalStrings = compositionLocalOf { DesktopStrings.forLanguage(null) }
 
 /** The server resolves profile/device precedence. Keep a separate local rewind time per viewer. */
 internal class ViewingSettings(
@@ -82,6 +85,8 @@ internal class ViewingSettings(
     private var subtitleScopeKey = ""
     private var allowProfileSubtitles by mutableStateOf(false)
     private var contractRevision by mutableStateOf(0)
+    val appLanguageSupported get() = contractRevision >= AppLanguage.MIN_CONTRACT_REVISION && supports(AppLanguage.KEY)
+    val appLanguage get() = app.language.choice
     val profileTimingSupported get() = contractRevision >= Keys.SubtitleSyncProfileMinRevision && supports(Keys.SubtitleSyncMs)
     private val subtitleKeys get() = buildList {
         add(Keys.SubtitleAppearance)
@@ -218,6 +223,7 @@ internal class ViewingSettings(
         contractRevision = 0
         operation = null
         values = emptyMap()
+        app.language.choice = null
         cards = CardPresentation.DEFAULT
         badgeConfig = null
         badges = null
@@ -465,7 +471,19 @@ internal class ViewingSettings(
                     else repo.setProfileDeviceValue(id, setting, owner)
                     if (!isActive) return@launch
                 }
-                if (key == SettingKeys.CATALOG_METADATA_LANGUAGE) {
+                if (key == AppLanguage.KEY && value != null) {
+                    // The picker follows the profile. A failed save must leave
+                    // this device's language override intact.
+                    val saved = repo.setProfileValue(key, value, owner)
+                    if (!isActive) return@launch
+                    if (saved !is ApiResult.Success) {
+                        error = saved.displayError("Couldn't save the app language. Try again.")
+                        return@launch
+                    }
+                    // The override may have changed since we opened the picker.
+                    repo.clearProfileDeviceValue(key, owner)
+                    if (!isActive) return@launch
+                } else if (key == SettingKeys.CATALOG_METADATA_LANGUAGE) {
                     // This write also invalidates cached descriptions in the old language.
                     val result = profileSettings.setMetadataLanguage((value as? JsonPrimitive)?.contentOrNull.orEmpty())
                     if (!isActive) return@launch
@@ -499,10 +517,19 @@ internal class ViewingSettings(
                     tapChanges.isEmpty() && styleReset.isEmpty()
                 val manifest = if (refresh) app.settingsApi.contractKeys() else null
                 if (!isActive) return@launch
+                val languageAvailable = if (manifest is ApiResult.Success && AppLanguage.KEY in manifest.data) {
+                    when (val caps = repo.contractCapabilities()) {
+                        is ApiResult.Success -> AppLanguage.isSupported(caps.data)
+                        is ApiResult.Error -> caps.code != 404 && appLanguageSupported
+                        is ApiResult.NetworkError -> appLanguageSupported
+                    }
+                } else appLanguageSupported
+                if (!isActive) return@launch
                 val extras = (badgeKeys + mode + Keys.SubtitleBrightness + SettingKeys.CATALOG_SHOW_ADVISORY_AGE +
                     Keys.AutoSkipRecap + Keys.NextUpEnabled + Keys.ThemeMusicEnabled + Keys.ThemeMusicLoop +
-                    Keys.VideoGravity + SeekIntervals.KEYS).filter { id ->
-                    if (manifest is ApiResult.Success) id in manifest.data else supports(id)
+                    Keys.VideoGravity + AppLanguage.KEY + SeekIntervals.KEYS).filter { id ->
+                    (id != AppLanguage.KEY || languageAvailable) &&
+                        (if (manifest is ApiResult.Success) id in manifest.data else supports(id))
                 }
                 val available = mode in extras
                 val result = app.settingsApi.effectiveValues(keys + extras, emptyList(), emptyList(), owner)
@@ -519,6 +546,11 @@ internal class ViewingSettings(
                         app.preferences.edit().putString(cardsKey, cards.serialize()).apply()
                     }
                     contractRevision = result.data.revision
+                    app.language.choice = this@ViewingSettings.value(AppLanguage.KEY)?.takeIf { appLanguageSupported && it.isNotBlank() }
+                    if (key == AppLanguage.KEY && (overridden(key) || !appLanguageSupported ||
+                            appLanguage != (value as? JsonPrimitive)?.contentOrNull)) {
+                        error = "Saved for the profile. Couldn't confirm the language on this device."
+                    }
                     if (tapChanges.isNotEmpty()) {
                         val missing = tapChanges.filter { (id, seconds) -> !supports(id) || tapSeconds(id) != seconds }
                         app.trace("audiobook-import:requested=${tapChanges.size}:unconfirmed=${missing.size}")
