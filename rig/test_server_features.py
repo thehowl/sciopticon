@@ -342,9 +342,10 @@ def party(base, headers, jar):
     wait_log("video-state:PLAYING", after=mark)
     wait_screen(1.3)
     mark = len(read_log())
-    drive.tap("X", .4)
+    drive.tap("X", .4, hold=.8)
     wait_log("party-toggle:Sent", after=mark)
     wait_log("video-state:PAUSED", after=mark)
+    assert "mpv-speed:2.0" not in read_log()[mark:]
     actions("Right")
     wait_log("party-seek:Sent", after=mark)
     wait_log("party-landed:", after=mark)
@@ -693,8 +694,10 @@ def audiobook():
     print("PASS Chapters starts on the resumed chapter and restarts it in the same part")
 
     mark = len(read_log())
-    actions("Select")
+    drive.tap("X", .4, hold=.8)
     wait_log("player-pause:", after=mark)
+    assert "mpv-speed:2.0" not in read_log()[mark:]
+    print("PASS a long press still pauses narration at the selected audiobook speed")
     bookmarks = "Up Down Down Select Down"
     actions(bookmarks)
     rig.shot("saved-bookmark")

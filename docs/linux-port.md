@@ -491,7 +491,10 @@ Added desktop platform actuals/sources:
     selected file.
     The solo playback rate follows the viewer across plans and episodes.
     An approved phone sees it too.
-    Changing the speed on the Deck sets the device default. Changes
+    Choosing a speed in the playback menu sets the device default. During
+    solo video, holding the play/pause control for half a second switches
+    to 2× until release. This also updates the phone’s live clock. A pause,
+    a menu or loss of input focus ends the hold. Changes
     made from the phone and video sizing changes during playback are
     temporary. Default video sizing uses `player.video_gravity` for this
     profile on this device when the server supports it. Fit is the fallback.

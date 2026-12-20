@@ -128,6 +128,7 @@ private fun ControllerGuide(onBack: () -> Unit) {
         "{Back}" to "Go back, close a menu or cancel a held seek during solo video.",
         "{SeekBack}  {SeekForward}" to "Switch tabs or video menus. During playback, tap to skip or hold to seek.",
         "{PlayPause}" to "Play the highlighted title, pause or resume.",
+        "Hold {PlayPause}" to "While watching solo video, play at 2×. Release to return to your chosen speed.",
         "{Options}" to "Open title or library options, choose tracks for a version or skip a marked segment.",
         "{Menu}" to "Open the profile menu. During playback, open options and pause solo video.",
         "{Left}  {Right}" to "Tap to skip. Hold to preview the timeline, then release to seek.",

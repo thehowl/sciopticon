@@ -159,12 +159,19 @@ def exercise():
     def changed():
         return sum(abs(a - b) > 45 for a, b in zip(masked, field()))
 
-    for blur in (False, True):
+    for interruption in (None, "overlay", "focus"):
         drive.raw_press("Y", 1)
         try:
             wait_screen(.45)
             assert changed() > 50
-            if blur:
+            if interruption == "overlay":
+                focused_app("GAMESCOPE_FOCUSED_APP", 769)
+                wait_screen(.35)
+                assert changed() < 15
+                focused_app("GAMESCOPE_FOCUSED_APP", 1234)
+                wait_screen(.35)
+                assert changed() < 15
+            elif interruption == "focus":
                 focus(x.XDefaultRootWindow(display))
                 assert changed() < 15
                 focus(window)
@@ -175,7 +182,7 @@ def exercise():
         assert changed() < 15
     assert "sampletext" not in read_log()
     x.XCloseDisplay(display)
-    print("PASS password reveal ends on release or focus loss without submitting or logging the value")
+    print("PASS password reveal ends on release, Steam overlay or focus loss without submitting or logging the value")
 
 
 if __name__ == "__main__":

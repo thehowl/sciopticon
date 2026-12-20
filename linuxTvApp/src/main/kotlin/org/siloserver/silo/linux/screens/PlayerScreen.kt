@@ -164,6 +164,10 @@ private class SeekGesture(val action: TvAction, val origin: Long, val duration: 
 
 private class TapFeedback(val deltaMs: Long, val targetMs: Long)
 
+private class SpeedHold {
+    var active by mutableStateOf(false)
+}
+
 @Composable
 internal fun PlayerScreen(
     appState: SiloAppState,
@@ -279,6 +283,8 @@ private fun PlayerAttempt(
     var controlsVisible by remember { mutableStateOf(true) }
     var controlsTick by remember { mutableStateOf(0) }
     var gesture by remember { mutableStateOf<SeekGesture?>(null) }
+    var speedHold by remember { mutableStateOf<SpeedHold?>(null) }
+    fun videoSpeed() = if (speedHold?.active == true) 2.0 else remote?.speed ?: 1.0
     var tapFeedback by remember { mutableStateOf<TapFeedback?>(null) }
     LaunchedEffect(tapFeedback) {
         val current = tapFeedback ?: return@LaunchedEffect
@@ -821,7 +827,7 @@ private fun PlayerAttempt(
                 return@LaunchedEffect
             }
             if (state != State.ENDED) {
-                buffering.sample(state, video, monitorFrames = focused && (remote?.speed ?: 1.0) == 1.0)
+                buffering.sample(state, video, monitorFrames = focused && videoSpeed() == 1.0)
             }
             if (changing) continue
             if (loading && System.nanoTime() - startedAt > 30_000_000_000L) {
@@ -1105,11 +1111,34 @@ private fun PlayerAttempt(
         if (hold.resume && !seekingPart) engine?.resume()
     }
 
+    // Only defer pause during running solo video. The temporary rate belongs
+    // to this decoder, never to the saved preference or the next episode.
+    val canHoldSpeed = soloVideo && isPlaying && !stopped && !changing && !options && !showNext && remote?.pending == null
+    fun finishSpeedHold(cancelled: Boolean) {
+        val hold = speedHold ?: return
+        speedHold = null
+        if (hold.active) engine?.setRate(videoSpeed().toFloat())
+        else if (!cancelled && canHoldSpeed) togglePlayback()
+    }
+    LaunchedEffect(speedHold, canHoldSpeed) {
+        val hold = speedHold ?: return@LaunchedEffect
+        if (!canHoldSpeed) return@LaunchedEffect finishSpeedHold(true)
+        delay(500)
+        if (speedHold !== hold) return@LaunchedEffect
+        hold.active = true
+        controlsVisible = false
+        tapFeedback = null
+        engine?.setRate(2f)
+    }
+
     // References to the local function compare equal even after its captured
     // intervals change. Give the input handler the current taps on release.
-    RegisterTimedTvInput(onRelease = { action, cancelled -> finishSeek(action, cancelled) }) { action, heldMs ->
+    RegisterTimedTvInput(onRelease = { action, cancelled ->
+        if (action == TvAction.PlayPause) finishSpeedHold(cancelled) else finishSeek(action, cancelled)
+    }) { action, heldMs ->
         if (heldMs != 0L) return@RegisterTimedTvInput
         viewerActive()
+        finishSpeedHold(true)
         gesture?.let { hold ->
             finishSeek(hold.action, true)
             if (action == TvAction.Back && soloVideo && hold.preview != null) return@RegisterTimedTvInput
@@ -1138,7 +1167,7 @@ private fun PlayerAttempt(
             loading || ended || changing -> Unit
             else -> when (action) {
                 TvAction.Select -> if (controlsVisible) togglePlayback() else showControls()
-                TvAction.PlayPause -> togglePlayback()
+                TvAction.PlayPause -> if (canHoldSpeed) speedHold = SpeedHold() else togglePlayback()
                 TvAction.Left, TvAction.SeekBack, TvAction.Right, TvAction.SeekForward -> {
                     val active = activeSession ?: return@RegisterTimedTvInput
                     if (!soloVideo) showControls()
@@ -1211,7 +1240,8 @@ private fun PlayerAttempt(
                 isPlaying = { isPlaying }, busy = { options || stopped || shuffling || gesture != null }, changing = { changing },
                 positionMs = { positionMs + session.itemOffsetMs }, durationMs = { session.itemDurationMs ?: durationMs },
                 delayMs = ::subtitleDelayMs,
-                nextTitle = { next?.title }, toggle = ::togglePlayback, onControl = ::viewerActive,
+                nextTitle = { next?.title }, toggle = ::togglePlayback, speed = ::videoSpeed,
+                onControl = { finishSpeedHold(true); viewerActive() },
                 seek = { seekBy(it - positionMs - session.itemOffsetMs) }, stop = ::back,
                 playNext = { playNext(false) }, delay = ::setDelay,
                 replan = { quality, tracks -> replacePlan(session, quality, tracks) },
@@ -1333,6 +1363,8 @@ private fun PlayerAttempt(
                         }
                     },
                 )
+            } else if (speedHold?.active == true && notice == null) {
+                Box(Modifier.align(Alignment.TopCenter).padding(top = 34.dp)) { HudChip("2×") }
             } else if (controlsVisible) {
                 val down = when {
                     party != null -> "Watch Party"
@@ -1340,8 +1372,8 @@ private fun PlayerAttempt(
                     else -> null
                 }
                 val holdDelta = if (soloVideo) gesture?.let { it.preview?.minus(it.origin) } else null
-                PlayerHud(session, globalMs, session.itemDurationMs ?: durationMs, remote?.speed ?: 1.0, isPlaying,
-                    down, taps, holdDelta, ::togglePlayback) { seekBy(it, tap = true) }
+                PlayerHud(session, globalMs, session.itemDurationMs ?: durationMs, videoSpeed(), isPlaying,
+                    canHoldSpeed, down, taps, holdDelta, ::togglePlayback) { seekBy(it, tap = true) }
             }
             if (!options && !showNext && !ended && !changing && !pill.isVisible &&
                 remote?.pending == null && notice == null
@@ -1761,6 +1793,7 @@ private fun PlayerHud(
     durationMs: Long,
     speed: Double,
     isPlaying: Boolean,
+    canHoldSpeed: Boolean,
     down: String?,
     taps: SeekIntervalPair,
     holdDelta: Long?,
@@ -1859,7 +1892,7 @@ private fun PlayerHud(
                 }
                 Spacer(Modifier.weight(1f))
                 PromptText(
-                    text = "{Up}{Menu} Options  ·  " +
+                    text = (if (canHoldSpeed) "Hold {PlayPause} for 2×  ·  " else "") + "{Up}{Menu} Options  ·  " +
                         (if (down != null) "{Down} $down  ·  " else "") + "{Back} Back",
                     color = TvColors.OnSurface,
                     style = MaterialTheme.typography.labelMedium,

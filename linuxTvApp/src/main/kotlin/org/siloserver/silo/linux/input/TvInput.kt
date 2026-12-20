@@ -309,15 +309,17 @@ internal class GamepadReader(
         }
     }
 
+    private fun cancelForOverlay(): Boolean {
+        if (!running.get() || gamescope?.overlayHasInput() != true) return false
+        presses.keys.toList().forEach {
+            if (presses.remove(it) != null) registry.release(it, true)
+        }
+        return true
+    }
+
     private fun emit(action: TvAction, repeat: Press? = null) {
         SwingUtilities.invokeLater {
-            if (!enabled || !running.get()) return@invokeLater
-            if (gamescope?.overlayHasInput() == true) {
-                presses.keys.toList().forEach {
-                    if (presses.remove(it) != null) registry.release(it, true)
-                }
-                return@invokeLater
-            }
+            if (!enabled || !running.get() || cancelForOverlay()) return@invokeLater
             // A queued repeat may outlive its press, even across a quick re-press.
             if (repeat != null && presses[action] !== repeat) return@invokeLater
             val heldMs = if (repeat == null) 0L else nowMs() - repeat.start
@@ -331,6 +333,11 @@ internal class GamepadReader(
         )
         while (running.get()) {
             runCatching { Thread.sleep(80) }
+            // Steam can take the pad without changing keyboard focus. A hold
+            // such as 2× playback sends no more events until release.
+            if (gamescope != null && presses.keys.any { it !in repeatable }) {
+                SwingUtilities.invokeLater { cancelForOverlay() }
+            }
             val now = nowMs()
             for ((action, press) in presses) {
                 if (action !in repeatable || now < press.nextRepeat) continue

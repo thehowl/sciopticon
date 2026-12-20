@@ -43,7 +43,7 @@ Sciopticon on `main` and [Silo for Android](https://github.com/Silo-Server/silo-
 | Watch Party | On by default | On by default | Turn on in **Settings → Experimental** |
 | Search | Text and voice | Text and voice | Text only |
 | Interface language | Selectable | Selectable | English only |
-| Main controls | Remote or gamepad | Touch, double-tap to skip, hold for 2× | Gamepad or keyboard |
+| Main controls | Remote or gamepad | Touch, double-tap to skip, hold for 2× | Gamepad or keyboard, hold for 2× during solo video |
 | Resume from the device home screen | Watch Next | No | No |
 | YouTube trailers | Open in another app | Open in another app | Scan a QR code on another device |
 | Notifications | No inbox in the menu | Push alerts and linked inbox | In-app inbox |

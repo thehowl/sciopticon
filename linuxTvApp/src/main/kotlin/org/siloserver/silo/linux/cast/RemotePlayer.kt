@@ -40,6 +40,7 @@ internal class RemotePlayer(
     private val sizing: MutableState<VideoSizing>,
     private val onControl: () -> Unit,
     private val isPlaying: () -> Boolean,
+    private val speed: () -> Double,
     private val busy: () -> Boolean,
     private val changing: () -> Boolean,
     private val positionMs: () -> Long,
@@ -72,7 +73,7 @@ internal class RemotePlayer(
             videoGravity = sizing.value.wire, supportsVideoGravity = true, hdrEnabled = false, supportsHDRToggle = false,
             supportsSubtitleDelay = choices?.canDelay == true, subtitleSyncMs = delayMs().toInt(),
             supportsSubtitlePosition = mpv != null, subtitlePosition = mpv?.subtitlePosition?.wire,
-            playbackSpeed = remote.speed, volume = remote.volume, isMuted = remote.muted,
+            playbackSpeed = speed(), volume = remote.volume, isMuted = remote.muted,
             hasNextEpisode = nextTitle() != null, nextEpisodeTitle = nextTitle(),
         )
 
