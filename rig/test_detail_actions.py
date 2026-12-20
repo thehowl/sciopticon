@@ -58,6 +58,7 @@ class Actions(SlowLink):
                         dict(language="ita", codec="mov_text"),
                         dict(language="eng", codec="hdmv_pgs_subtitle"),
                         dict(language="en", codec="application/x-subrip", hearing_impaired=True),
+                        dict(language="eng", title="Legacy"),
                     ])
             return self.reply(detail)
         if path.endswith("/capabilities/trailers"):
@@ -198,10 +199,19 @@ test -f "$SCIOPTICON_DATA_DIR/accept"
     assert text.count("srt") == 3 and text.index("srt") < text.index("forced") < text.index("sdh") < text.index("pgs"), text
     assert text.index("pgs") < text.rindex("italian"), text
     print("PASS preferred language groups dialogue, forced and SDH text before bitmap captions")
-    actions("Select Up Select Down Select")
+    assert "legacy" in text and "unsupported format" in text, text
+    # Move the highlight off the subtitle value so OCR can read it.
+    actions("Down " * 5 + "Select Up")
+    text = rig.rendered_text(rig.shot("manual-italian"), threshold="50%")
+    assert "italian" in text and "mp4 text" in text and "automatic:" not in text, text
+    actions("Down Select " + "Up " * 5 + "Select Up Select Down Select")
     text = rig.rendered_text(rig.shot("explicit-off"), threshold="50%")
     assert "off" in text and "automatic:" not in text, text
-    actions("Back Down")
+    print("PASS a track with no recognized format is visible and skipped in both directions")
+    actions("Down Down Select Down Select Down")
+    text = rig.rendered_text(rig.shot("saved-choices"), threshold="40%")
+    assert "legacy" in text and "unsupported format" in text and "italian" in text, text
+    actions("Back Back Back Down")
     text = rig.rendered_text(rig.shot("forced-preview"))
     assert "automatic audio: english" in text and "external" in text and "forced" in text, text
     actions("Back")

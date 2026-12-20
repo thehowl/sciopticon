@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
+import org.siloserver.silo.linux.playback.TrackOption
 import org.siloserver.silo.linux.playback.optionLabel
 import org.siloserver.silo.linux.playback.subtitleOptions
 import org.siloserver.silo.linux.ui.TvOption
@@ -22,6 +23,8 @@ import org.siloserver.silo.model.playback.SeriesSubtitleChoice
 import org.siloserver.silo.model.playback.seriesTrackChoiceKey
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.AuthScopeSnapshot
+
+internal fun TrackOption.unavailableOption() = TvOption("$title    ·    $detail", enabled = false) {}
 
 /** Separate explicit profile writes from temporary decoder, phone and Watch Party choices. */
 @Composable
@@ -78,7 +81,8 @@ internal fun TrackPreferences(
             option("Off", SeriesSubtitleChoice.Off)
             val labels = inventory.subtitleOptions()
             inventory.forEachIndexed { i, row ->
-                option(labels[i].label, SeriesSubtitleChoice.of(row))
+                if (row.unplayable) add(labels[i].unavailableOption())
+                else option(labels[i].label, SeriesSubtitleChoice.of(row))
             }
         }
     }

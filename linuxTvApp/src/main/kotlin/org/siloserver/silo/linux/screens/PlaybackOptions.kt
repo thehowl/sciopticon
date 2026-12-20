@@ -63,6 +63,7 @@ import org.siloserver.silo.linux.ui.TvCardShape
 import org.siloserver.silo.linux.ui.PromptText
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvPanelShape
+import org.siloserver.silo.linux.ui.nextEnabled
 import org.siloserver.silo.model.playback.PlaybackSubtitleModeV3
 import org.siloserver.silo.model.playback.SelectedPlaybackTracksV3
 import org.siloserver.silo.model.settings.PlaybackSettingsKeys
@@ -123,6 +124,7 @@ private data class Choice(
     val text: String,
     val selected: Boolean = false,
     val detail: String? = null,
+    val enabled: Boolean = true,
     val choose: () -> Unit,
 )
 
@@ -193,7 +195,7 @@ internal fun PlaybackOptions(
     // Off precedes the tracks. A missing or disabled selection lands there too.
     fun initialRow(name: String) = when (name) {
         "Audio" -> media.audio.indexOfFirst { it.id == audioId } + 1
-        "Subtitles" -> media.subtitles.indexOfFirst { it.id == subtitleId } + 1
+        "Subtitles" -> media.subtitleRows.indexOfFirst { it == activeSubtitle } + 1
         else -> 0
     }
     fun switchPanel(next: PlaybackPanel) {
@@ -346,7 +348,7 @@ internal fun PlaybackOptions(
             file?.audioTracks.orEmpty().forEachIndexed { i, track ->
                 row("Audio ${i + 1}", track.optionLabel(i) + if (track.isDefault) " · Default" else "")
             }
-            media.subtitles.forEachIndexed { i, track ->
+            media.subtitleRows.forEachIndexed { i, track ->
                 row("Subtitle ${i + 1}", track.label)
             }
         }
@@ -368,10 +370,10 @@ internal fun PlaybackOptions(
         "Subtitles" -> buildList {
             val syncState by sync.state.collectAsState()
             add(Choice("Off", subtitleId == null) { selectSubtitle(null) })
-            media.subtitles.forEachIndexed { i, track ->
-                val status = syncState.statusLabelFor(media.inventory.getOrNull(i))?.toDisplayString()
+            media.subtitleRows.forEachIndexed { i, track ->
+                val status = if (track.unplayable) null else syncState.statusLabelFor(media.inventory.getOrNull(i))?.toDisplayString()
                 val detail = listOfNotNull(track.detail?.takeIf { it.isNotBlank() }, status).joinToString("\n")
-                add(Choice(track.title, track.id == subtitleId, detail) { selectSubtitle(track) })
+                add(Choice(track.title, track == activeSubtitle, detail, enabled = !track.unplayable) { selectSubtitle(track) })
             }
             if (media.canDelay) {
                 add(Choice("Earlier (−100 ms)") { onDelay((subtitleDelayMs - 100).coerceIn(-10000, 10000)) })
@@ -471,6 +473,9 @@ internal fun PlaybackOptions(
         index = row
         list.requestScrollToItem(firstRow())
     }
+    LaunchedEffect(media) {
+        if (page == "Subtitles" && choices.getOrNull(index)?.enabled != true) focus(initialRow(page))
+    }
     LaunchedEffect(page) {
         if (stats != null) app.trace("media-info:${engine.name}:${stats.width}x${stats.height}:fps=${stats.fps}:dropped=${stats.droppedFrames}")
         if (page == "Audio") app.trace("audio-delay:decoder_ms=${engine.audioDelayMs()}")
@@ -484,9 +489,9 @@ internal fun PlaybackOptions(
             return@RegisterTvInput
         }
         when (action) {
-            TvAction.Up -> focus((index - 1).coerceAtLeast(0))
-            TvAction.Down -> focus((index + 1).coerceAtMost(choices.lastIndex))
-            TvAction.Select, TvAction.Right -> choices[index].choose()
+            TvAction.Up -> focus(choices.nextEnabled(index, -1) { it.enabled })
+            TvAction.Down -> focus(choices.nextEnabled(index, 1) { it.enabled })
+            TvAction.Select, TvAction.Right -> choices.getOrNull(index)?.takeIf { it.enabled }?.choose?.invoke()
             TvAction.Left, TvAction.Back -> back()
             TvAction.SeekBack, TvAction.SeekForward -> {
                 val delta = if (action == TvAction.SeekForward) 1 else -1
@@ -513,12 +518,16 @@ internal fun PlaybackOptions(
             LazyColumn(state = list, modifier = Modifier.weight(1f, fill = false).scrollEdges(list),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 itemsIndexed(choices) { i, choice ->
-                    val focused = index == i
-                    val color = if (focused) TvColors.FocusedContent else TvColors.OnSurface
+                    val focused = choice.enabled && index == i
+                    val color = when {
+                        focused -> TvColors.FocusedContent
+                        choice.enabled -> TvColors.OnSurface
+                        else -> TvColors.TertiaryText
+                    }
                     Row(
                         Modifier.fillMaxWidth().clip(TvCardShape)
                             .background(if (focused) TvColors.FocusedContainer else Color.Transparent)
-                            .clickable { focus(i); choice.choose() }
+                            .clickable(enabled = choice.enabled) { focus(i); choice.choose() }
                             .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -528,7 +537,7 @@ internal fun PlaybackOptions(
                             color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (!choice.detail.isNullOrBlank()) {
                             Text(choice.detail, modifier = Modifier.widthIn(max = 212.dp),
-                                style = MaterialTheme.typography.bodySmall, color = color.copy(alpha = 0.75f),
+                                style = MaterialTheme.typography.bodySmall, color = if (choice.enabled) color.copy(alpha = 0.75f) else color,
                                 maxLines = if (page == "Subtitles" || page == "Media info" || choice.text == "Audio") 2 else 1,
                                 overflow = TextOverflow.Ellipsis)
                         }

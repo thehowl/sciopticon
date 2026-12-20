@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Use the Android phone's SiloCast offer, approval and launch sequence."""
 import http.server
+import json
 import os
 import re
 import tempfile
@@ -21,9 +22,24 @@ from test_version_switch import VersionLink
 
 class LaunchLink(VersionLink):
     def do_GET(self):
-        if self.path.startswith("/api/v2/watch/") and not self.server.metadata.is_set():
-            self.server.waiting.set()
-            self.server.metadata.wait(12)
+        if self.path.startswith("/api/v2/watch/"):
+            if not self.server.metadata.is_set():
+                self.server.waiting.set()
+                self.server.metadata.wait(12)
+            if self.server.unknown_codec:
+                # Older Silo catalogs omit the codec for an unrecognized embedded track.
+                detail = api(self.server.origin, self.path.removeprefix("/api/v2/"), headers=self.server.headers)
+                for file in detail["versions"]:
+                    row = file["subtitle_tracks"][0]
+                    assert not row.get("external")
+                    row.pop("codec")
+                body = json.dumps(detail).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
         super().dispatch()
 
 
@@ -34,6 +50,7 @@ def listener(mark):
 
 def exercise(root, link):
     password, headers, movie, series = setup(link.origin)
+    link.headers, link.unknown_codec = headers, False
     base = f"http://127.0.0.1:{link.server_port}"
     profile = headers["X-Profile-Id"]
     episode = api(link.origin, f"catalog/series/{series}/seasons/1/episodes", headers=headers)["items"][0]["content_id"]
@@ -99,8 +116,15 @@ def exercise(root, link):
         assert receive()["sessionId"] == first and len(link.starts) == 1
         print("PASS declined, cancelled, wrong-profile, wrong-server and missing-file launches leave playback alone")
 
+        link.unknown_codec = link.refuse = True
         ready(offer())
-        link.refuse = True
+        launch(movie, startFromBeginning=True, fileId=file_id, subtitleTrackIndex=0)
+        assert receive("error", skip_state=True)["code"] == "launch_failed"
+        assert len(link.starts) == 1 and receive()["sessionId"] == first
+        link.unknown_codec = False
+        print("PASS an unsupported phone track is rejected before a playback request")
+
+        ready(offer())
         launch(episode, startFromBeginning=True)
         assert receive("error", skip_state=True)["code"] == "launch_failed"
         previous = receive()

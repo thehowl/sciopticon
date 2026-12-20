@@ -43,6 +43,7 @@ internal data class TrackOption(
     val title: String,
     val detail: String? = null,
     val source: PlaybackTrackIdentityV3? = null,
+    val unplayable: Boolean = false,
 ) {
     val label get() = listOfNotNull(title, detail?.takeIf(String::isNotBlank)).joinToString(" · ")
 }
@@ -179,6 +180,7 @@ internal fun List<PlayerSubtitleInfo>.subtitleOptions(): List<TrackOption> {
                 it.endsWith(".${track.codec}", ignoreCase = true)
         }
         val title = listOfNotNull(language, name, generated).joinToString(" · ").ifBlank { "Track ${track.index + 1}" }
+        if (track.unplayable) return@map TrackOption(track.index, title, "Unsupported format", unplayable = true)
         val detail = listOfNotNull(codec, "External".takeIf { external }, "Downloaded".takeIf { track.source == "downloaded" },
             "Forced".takeIf { track.forced == true }, "SDH".takeIf { track.hearingImpaired == true }).joinToString(" · ")
         TrackOption(track.index, title, detail, track.serverTrackId?.let { PlaybackTrackIdentityV3(it, track.index) })
@@ -199,6 +201,7 @@ internal fun PlaybackSubtitleInventoryItemV3.subtitleInfo() = PlayerSubtitleInfo
     index = combinedIndex, language = language, codec = codec, label = label,
     source = source, forced = forced, hearingImpaired = hearingImpaired, isDefault = isDefault,
     url = url.orEmpty(), serverTrackId = trackId, syncKey = syncKey, downloadId = downloadId,
+    unplayable = isUnplayableSubtitle(),
 )
 
 internal fun DesktopPlaybackSession.downloadedSubtitle(id: Int): PlaybackTrackIdentityV3? {
@@ -208,7 +211,7 @@ internal fun DesktopPlaybackSession.downloadedSubtitle(id: Int): PlaybackTrackId
     return PlaybackTrackIdentityV3(row.trackId, row.combinedIndex)
 }
 
-// The local menu and phone must offer the same tracks. An engine ID only
+// The local menu and phone must offer the same playable tracks. An engine ID only
 // selects a decoded stream; a source identity requires a new server plan.
 internal class VideoChoices(
     val session: DesktopPlaybackSession,
@@ -238,13 +241,17 @@ internal class VideoChoices(
         if (matched) sourceAudio[i].audioOption(i).copy(id = track.id) else TrackOption(track.id, track.label)
     }
 
-    val inventory = session.plan.subtitle.inventory.filterNot { it.isUnplayableSubtitle() }.map { it.subtitleInfo() }
-    val subtitles = if (inventory.isEmpty()) {
+    // Keep unavailable rows visible without offering their IDs to the phone
+    // or falling back to decoder tracks when every server row is unavailable.
+    val inventory = session.plan.subtitle.inventory.map { it.subtitleInfo() }
+    val subtitleRows = if (inventory.isEmpty()) {
         engine.subtitleTracks().map { TrackOption(it.id, it.label) }
     } else inventory.subtitleOptions()
+    val subtitles = subtitleRows.filterNot { it.unplayable }
 
     val audioId: Int? get() = engine.audioTrack().takeIf { it >= 0 }?.let { if (replanAudio) tracks.audio?.index else it }
-    val subtitleId: Int? get() = if (inventory.isEmpty()) engine.subtitleTrack().takeIf { it >= 0 } else session.plan.resolvedSelectedSubtitleIndex()
+    val subtitleId: Int? get() = if (inventory.isEmpty()) engine.subtitleTrack().takeIf { it >= 0 }
+        else session.plan.resolvedSelectedSubtitleIndex()?.takeIf { id -> subtitles.any { it.id == id } }
     val canDelay get() = engine.subtitleTrack() >= 0 || tracks.subtitle != null && session.plan.subtitle.artifact != null
 
     /** Returns the new selection only when the server must change the plan. */

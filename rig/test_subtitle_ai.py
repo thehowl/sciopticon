@@ -4,6 +4,7 @@ import http.server
 import json
 import os
 import re
+import subprocess
 import tempfile
 import threading
 import urllib.request
@@ -34,6 +35,8 @@ class SubtitleService(SlowLink):
             link.file = str(plan["source"]["media_file_id"])
             rows = [
                 ("embedded", "hdmv_pgs_subtitle", "ita", "Bitmap"),
+                ("embedded", "subrip", "eng", "Legacy"),
+                ("embedded", None, "por", "Archive"),
                 ("external", "ass", "spa", "Sidecar ASS"),
                 ("embedded", "ass", "fra", "Signs"),
                 ("external", "srt", "deu", "Film (2024).de.srt"),
@@ -41,10 +44,10 @@ class SubtitleService(SlowLink):
                 ("downloaded", "subrip", "eng", "Dutch → English (AI) (translated)"),
             ]
             if link.unsupported_only:
-                rows = rows[:2]
+                rows = rows[1:3]
             plan["subtitle"]["inventory"] = [
                 dict(track_id=f"sub:{i}", combined_index=i, source=source, codec=codec, language=lang,
-                     label=label, delivery="sidecar", url=f"/api/v2/captions/{i}.vtt")
+                     label=label, unplayable=label == "Legacy", delivery="sidecar", url=f"/api/v2/captions/{i}.vtt")
                 for i, (source, codec, lang, label) in enumerate(rows)
             ]
         elif path.endswith("/subtitles/ai/status"):
@@ -81,11 +84,29 @@ class SubtitleService(SlowLink):
     do_GET = do_POST = dispatch
 
 
-def text(name):
+def text(name, threshold="50%"):
     wait_screen(.4)
-    shown = " ".join(rig.rendered_text(rig.shot(name), threshold="50%").split())
+    shown = " ".join(rig.rendered_text(rig.shot(name), threshold=threshold).split())
     # Tesseract can read the capital I in AI as a lowercase L.
     return re.sub(r"\bal (jobs|translation|transcription)\b", r"ai \1", shown)
+
+
+def check_phone_tracks(expected):
+    if os.environ.get("SCIOPTICON_RIG_REMOTE") != "1":
+        return
+    from remote import phone
+    mark = len(read_log())
+    port = int(re.findall(r"remote:listening:(\d+)", wait_log("remote:listening:"))[-1])
+    with phone(port) as (send, receive, hello):
+        send("hello", **hello)
+        wait_log("remote:request", after=mark)
+        wait_screen(.35)
+        actions("Right Select")
+        state = receive()
+        assert not state["isPlaying"]
+        tracks = [row["trackId"] for row in state.get("subtitleTracks", [])]
+        assert tracks == expected, tracks
+    print("PASS the approved phone receives only playable subtitle IDs:", tracks)
 
 
 def exercise(root, link):
@@ -97,15 +118,19 @@ def exercise(root, link):
     session, _ = rig.wait_player(mark, "Film")
     drive.tap("X", .5)
     wait_log("video-state:PAUSED", after=mark)
+    check_phone_tracks([0, 3, 4, 5, 6, 7])
     pause = len(read_log())
     actions("Up Down Select")
-    wait_log("playback-menu:Subtitles:items=9:", after=pause)
+    wait_log("playback-menu:Subtitles:", after=pause)
+    shown = text("unplayable", threshold="39%")  # Dimmed rows use tertiary text.
+    assert "legacy" in shown and "archive" in shown and shown.count("unsupported format") == 2, shown
     actions("Down " * 7 + "Select")
     wait_log("subtitle-tools:search=false:translate=true:transcribe=true:", after=pause)
+    print("PASS the controller skips both a refused format and an unidentified embedded track")
     # Read unhighlighted text: OCR can skip the inverted active row.
     actions("Down Select Down Down Down Down")
     shown = text("sources")
-    assert "bitmap" not in shown and "sidecar ass" not in shown, shown
+    assert not any(word in shown for word in ("bitmap", "sidecar ass", "legacy", "archive")), shown
     assert "french" in shown and "signs" in shown and "german" in shown, shown
     assert "ai transcription" in shown and "ai translation" in shown, shown
     assert "film (2024)" not in shown and "dutch" not in shown, shown
@@ -115,10 +140,10 @@ def exercise(root, link):
     actions("Select Down Select")
     eventually(lambda: len(link.requests) == 1, 4)
     request, = link.requests
-    assert request["kind"] == "translate" and request["source_index"] == 2 and request["source_language"] == "fr"
+    assert request["kind"] == "translate" and request["source_index"] == 4 and request["source_language"] == "fr"
     assert request["session_id"] == session and request["media_file_id"] == link.file
     assert request["target_language"] == "en" and 0 <= request["start_position"] < 10
-    print("PASS confirmation translates the original combined index despite two filtered tracks")
+    print("PASS confirmation translates the original combined index despite four filtered tracks")
     actions("Back Down Down Select")
     shown = text("quota-empty")
     assert "limit reached" in shown and "week" in shown and "3" in shown and link.checks == 1, shown
@@ -175,7 +200,8 @@ def exercise(root, link):
     mark = start()
     drive.tap("X", .5)
     wait_log("video-state:PAUSED", after=mark)
-    actions("Up Down Select Down Down Down Select")
+    check_phone_tracks([])
+    actions("Up Down Select Down Select")
     wait_log("subtitle-tools:search=false:translate=true:transcribe=false:", after=mark)
     actions("Down Down Down Down Down")
     shown = text("unsupported")
@@ -195,6 +221,14 @@ if __name__ == "__main__":
         root = Path(folder).resolve()
         media(root / "media")
         alternate_audio(root / "media/movies")
+        # A decoder can see this track even when Silo rejects the whole inventory.
+        cue = root / "fallback.srt"
+        cue.write_text("1\n00:00:00,000 --> 00:01:28,000\nDecoder track\n")
+        for movie in (root / "media/movies").rglob("*.mkv"):
+            out = root / "remux.mkv"
+            subprocess.run(["ffmpeg", "-v", "error", "-i", movie, "-i", cue, "-map", "0", "-map", "1:s",
+                            "-c", "copy", "-disposition:s:0", "0", out], check=True)
+            out.replace(movie)
         with server(root / "media") as base, http.server.ThreadingHTTPServer(("127.0.0.1", 0), SubtitleService) as link:
             link.origin, link.media, link.changes = base, None, []
             link.requests, link.jobs, link.polled, link.remaining = [], [], [], 0

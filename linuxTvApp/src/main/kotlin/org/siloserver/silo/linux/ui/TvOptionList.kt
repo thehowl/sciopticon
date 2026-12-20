@@ -39,9 +39,19 @@ internal class TvOption(
     val deviceOverride: Boolean = false,
     val adjust: ((Int) -> Unit)? = null,
     val accessory: (@Composable (Color) -> Unit)? = null,
+    val enabled: Boolean = true,
     val select: () -> Unit,
 ) {
     constructor(label: String, select: () -> Unit) : this(label, false, select = select)
+}
+
+internal inline fun <T> List<T>.nextEnabled(from: Int, step: Int, enabled: (T) -> Boolean): Int {
+    var i = from + step
+    while (i in indices) {
+        if (enabled(this[i])) return i
+        i += step
+    }
+    return from
 }
 
 @Composable
@@ -62,15 +72,16 @@ internal fun TvOptionList(
     var position by focus
     fun focusedIndex() = position.coerceIn(0, items.lastIndex.coerceAtLeast(0))
     fun activate(i: Int) {
-        if (busy) return
+        val item = items.getOrNull(i) ?: return
+        if (busy || !item.enabled) return
         position = i
-        items.getOrNull(i)?.select?.invoke()
+        item.select()
     }
     RegisterTvInput { action ->
         val focused = focusedIndex()
         when (action) {
-            TvAction.Up -> position = (focused - 1).coerceAtLeast(0)
-            TvAction.Down -> if (items.isNotEmpty()) position = (focused + 1).coerceAtMost(items.lastIndex)
+            TvAction.Up -> position = items.nextEnabled(focused, -1) { it.enabled }
+            TvAction.Down -> position = items.nextEnabled(focused, 1) { it.enabled }
             TvAction.Left, TvAction.Right -> if (!busy) {
                 val change = items.getOrNull(focused)?.adjust ?: adjust
                 change?.invoke(if (action == TvAction.Left) -1 else 1)
@@ -126,7 +137,9 @@ internal fun OptionPanel(
         LazyColumn(Modifier.weight(.63f), state = scroll, contentPadding = PaddingValues(vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)) {
             itemsIndexed(labels) { i, label ->
-                val active = i == focused
+                val option = optionAt(i)
+                val enabled = option?.enabled != false
+                val active = enabled && i == focused
                 // Keep the heading in the same scroll item, outside the focus order.
                 heading?.invoke(i)?.let {
                     Text(it, Modifier.padding(start = 4.dp, top = if (i == 0) 0.dp else 12.dp, bottom = 9.dp),
@@ -135,15 +148,18 @@ internal fun OptionPanel(
                 Row(
                     Modifier.fillMaxWidth().clip(TvCardShape)
                         .background(if (active) TvColors.FocusedContainer else TvColors.SubtleSurface)
-                        .clickable { activate(i) }.padding(horizontal = 22.dp, vertical = 14.dp),
+                        .clickable(enabled = enabled) { activate(i) }.padding(horizontal = 22.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val parts = label.split("    ·    ", limit = 2)
-                    val color = if (active) TvColors.FocusedContent else TvColors.OnSurface
+                    val color = when {
+                        active -> TvColors.FocusedContent
+                        enabled -> TvColors.OnSurface
+                        else -> TvColors.TertiaryText
+                    }
                     Text(parts.first(), Modifier.weight(1f), color = color, style = MaterialTheme.typography.titleMedium,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val option = optionAt(i)
                     option?.accessory?.invoke(color)
                     if (option?.deviceOverride == true) {
                         Text("This device", Modifier.clip(RoundedCornerShape(5.dp))
@@ -154,7 +170,7 @@ internal fun OptionPanel(
                         // Keep the swatches in place when the selected color name changes.
                         val space = if (option?.accessory != null) 112.dp else 0.dp
                         Text(parts.last(), Modifier.widthIn(min = space, max = 300.dp).padding(start = 16.dp),
-                            color = if (active) color else TvColors.SecondaryText,
+                            color = if (active || !enabled) color else TvColors.SecondaryText,
                             style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.End,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }

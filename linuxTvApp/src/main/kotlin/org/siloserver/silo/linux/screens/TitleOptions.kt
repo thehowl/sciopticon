@@ -15,8 +15,10 @@ import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.ShelfLink
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
+import org.siloserver.silo.linux.playback.TrackOption
 import org.siloserver.silo.linux.playback.VersionTracks
 import org.siloserver.silo.linux.playback.audioCodecLabel
+import org.siloserver.silo.linux.playback.audioOption
 import org.siloserver.silo.linux.playback.inSubtitleMenuOrder
 import org.siloserver.silo.linux.playback.optionLabel
 import org.siloserver.silo.linux.playback.resumeSeconds
@@ -213,7 +215,7 @@ private class VersionOption(
     private val laterPart = timeline != null && resume * 1000 >= timeline.current.endMs
     val automaticAudio = index?.takeUnless { laterPart }?.let { tracks[it].optionLabel(it) }
     val inventory = buildPlaybackSubtitleChoices(file.subtitleTracks.orEmpty(), emptyList())
-        .filterNot { it.unplayable }.inSubtitleMenuOrder(context.preferredLanguage)
+        .inSubtitleMenuOrder(context.preferredLanguage)
     val subtitles = inventory.subtitleOptions()
 
     fun automaticSubtitle(audioIndex: Int? = null): String? {
@@ -336,10 +338,8 @@ private fun VersionTrackOptions(
     back: () -> Unit, play: (Double, VersionTracks) -> Unit,
 ) {
     val file = option.file
-    val audio = remember(file) {
-        file.audioTracks.orEmpty().mapIndexed { i, track -> i to track.optionLabel(i) }
-    }
-    val subtitles = remember(option) { listOf(-1 to "Off") + option.subtitles.map { it.id to it.label } }
+    val audio = remember(file) { file.audioTracks.orEmpty().mapIndexed { i, track -> track.audioOption(i) } }
+    val subtitles = remember(option) { listOf(TrackOption(-1, "Off")) + option.subtitles }
     // Keep one-play picks across preference updates only for the same inventory.
     var selection by remember(file.fileId, file.audioTracks, file.subtitleTracks) { mutableStateOf(VersionTracks(file, null, null)) }
     var page by remember { mutableStateOf<String?>(null) }
@@ -358,9 +358,12 @@ private fun VersionTrackOptions(
     if (kind != null) {
         val sound = kind == "Audio"
         val current = if (sound) selection.audioIndex else selection.subtitleIndex
-        val choices = listOf(null to if (sound) autoAudio else autoSubtitle) + if (sound) audio else subtitles
-        val active = choices.indexOfFirst { it.first == current }
-        TvOptionList(kind, choices.map { (index, label) ->
+        val choices = listOf(null) + if (sound) audio else subtitles
+        val active = choices.indexOfFirst { it?.id == current }
+        TvOptionList(kind, choices.map { track ->
+            if (track?.unplayable == true) return@map track.unavailableOption()
+            val index = track?.id
+            val label = track?.label ?: if (sound) autoAudio else autoSubtitle
             TvOption(if (index == current) "$label    ·    Selected" else label) {
                 selection = if (sound) selection.copy(audioIndex = index) else selection.copy(subtitleIndex = index)
                 page = null
@@ -372,10 +375,10 @@ private fun VersionTrackOptions(
         add(TvOption(option.start) { play(option.resume, selection) })
         if (option.resume > 0) add(TvOption("Start Over") { play(0.0, selection) })
         if (audio.size > 1) {
-            val label = audio.firstOrNull { it.first == selection.audioIndex }?.second ?: autoAudio
+            val label = audio.firstOrNull { it.id == selection.audioIndex }?.label ?: autoAudio
             add(TvOption("Audio    ·    $label") { page = "Audio" })
         }
-        val label = subtitles.firstOrNull { it.first == selection.subtitleIndex }?.second ?: autoSubtitle
+        val label = subtitles.firstOrNull { it.id == selection.subtitleIndex }?.label ?: autoSubtitle
         add(TvOption("Subtitles    ·    $label") { page = "Subtitles" })
         when {
             option.detail.type == "movie" -> add(TvOption("Movie track preferences") { page = "Preferences" })

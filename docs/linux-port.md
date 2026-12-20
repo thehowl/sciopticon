@@ -495,7 +495,10 @@ Added desktop platform actuals/sources:
     It follows a seek preview and keeps updating during a pause.
     With video options open, the same shoulder controls switch between
     Audio, Subtitles and Playback above the timeline. The audio and
-    subtitle menus open on the current track or **Off**. **Media info** shows
+    subtitle menus open on the current track or **Off**. If Silo cannot
+    play a subtitle, the track stays visible as **Unsupported format**.
+    Navigation skips it, and it is left out of phone controls and
+    translation sources. **Media info** shows
     decoder statistics, subtitle delivery and the source Silo actually
     selected. Catalog sizes and audio tracks appear only when that file
     matches the playback plan. When mpv maps HDR to SDR, **Player output**

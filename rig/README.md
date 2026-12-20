@@ -196,8 +196,8 @@ checks temporary subtitle positioning with mpv, including older numeric
 values, and verifies that VLC declines the same command.
 
 The phone launch test uses SiloCast v2 over loopback. It checks local
-approval, server and profile matching, cancelled offers, missing tracks
-and files, refused starts and disconnects during startup. It checks the
+approval, server and profile matching, cancelled offers, unsupported
+tracks, missing files, refused starts and disconnects during startup. It checks the
 actual playback requests for version pins, resume rewind and subtitle
 order. It also resolves idle and playing mDNS records and verifies that
 turning Remote Control off prevents discovery in standby.
@@ -289,7 +289,8 @@ The detail actions suite moves focus and immediately selects Favorites
 to check that Watchlist stays untouched. It also navigates while versions
 load, then opens the first version's track menu. It checks automatic
 previews with unknown audio, a saved subtitle track, forced captions
-and an explicit Off choice. A loopback proxy varies
+and an explicit Off choice. It checks that unsupported tracks stay
+visible and that navigation skips them in both directions. A loopback proxy varies
 description length, trailer permissions, responses and available trailers. It
 checks cancellation and decodes the selected trailer's QR code in memory.
 A private `xdg-open` records the browser request, refuses it once and
@@ -342,8 +343,10 @@ reload, local delay, subtitles Off and confirmation before a shared reset.
 The subtitle AI suite supplies a mixed subtitle inventory and simulates
 the server’s AI status, job responses and transcription limits. It checks
 the visible source labels and the exact file, session, language and track
-sent after confirmation. After a quota refusal, only the most recent
-accepted job should still be polled. It requires no AI provider or quota.
+sent after confirmation. With `SCIOPTICON_RIG_REMOTE=1`, it also checks
+that an approved phone receives only playable track IDs. After a quota
+refusal, only the most recent accepted job should still be polled. It
+requires no AI provider or quota.
 
 The subtitle search suite withholds a real Silo track until a simulated
 provider or AI job supplies it over the playback socket. It checks the

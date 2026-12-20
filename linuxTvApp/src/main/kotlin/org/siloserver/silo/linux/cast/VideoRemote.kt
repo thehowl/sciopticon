@@ -28,6 +28,7 @@ import org.siloserver.silo.linux.playback.VersionTracks
 import org.siloserver.silo.linux.playback.VideoEngine
 import org.siloserver.silo.linux.playback.startDesktopPlayback
 import org.siloserver.silo.model.playback.combinedSubtitleSelectionIndexes
+import org.siloserver.silo.model.playback.isUnplayableSubtitle
 import org.siloserver.silo.model.settings.SubtitlePositionPreset
 import org.siloserver.silo.network.AuthScopeSnapshot
 import org.siloserver.silo.network.getOrNull
@@ -122,8 +123,11 @@ internal class VideoRemote(private val app: SiloAppState, private val key: Strin
         val tracks = if (audio != null || subtitle != null) {
             if (file == null || audio != null && audio !in file.audioTracks.orEmpty().indices) return missing
             // Android sends the catalog position; playback numbers sidecars first.
-            val combined = if (subtitle == null || subtitle == -1) subtitle else
-                combinedSubtitleSelectionIndexes(file.subtitleTracks.orEmpty()).getOrNull(subtitle) ?: return missing
+            val combined = if (subtitle == null || subtitle == -1) subtitle else {
+                val catalog = file.subtitleTracks.orEmpty()
+                if (catalog.getOrNull(subtitle)?.isUnplayableSubtitle() != false) return missing
+                combinedSubtitleSelectionIndexes(catalog)[subtitle]
+            }
             VersionTracks(file, audio, combined)
         } else null
         if (!canReplace()) return busy

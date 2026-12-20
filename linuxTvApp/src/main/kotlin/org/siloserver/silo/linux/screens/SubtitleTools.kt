@@ -96,7 +96,9 @@ internal fun SubtitleTools(
     val scope = rememberCoroutineScope()
     val session = media.session
     val file = session.sourceFileId
-    val sources = remember(media) { media.inventory.zip(media.subtitles).filter { (track, _) -> track.canTranslate() } }
+    val sources = remember(media) {
+        media.inventory.zip(media.subtitleRows).filter { (track, _) -> !track.unplayable && track.canTranslate() }
+    }
     val audio = remember(media) {
         session.sourceVersion?.audioTracks.orEmpty().mapIndexed { index, track -> track.language to track.audioOption(index) }
             .ifEmpty { media.decodedAudio.mapIndexed { index, _ -> null to TrackOption(index, "Track ${index + 1}") } }
