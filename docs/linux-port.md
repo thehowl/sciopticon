@@ -663,10 +663,8 @@ Added desktop platform actuals/sources:
     Search results show provider warnings, match scores, language, SDH
     and download counts. After confirmation, the player selects the
     downloaded track when Silo supplies its exact identity for this
-    session and file. The same applies to a new AI job while the viewer
-    watches its progress or chooses a completed job. Leaving the menu
-    stops waiting. If the track hasn't arrived after five seconds, use
-    **Reload tracks**, then select it under **Subtitles**.
+    session and file. If the track hasn't arrived after five seconds,
+    use **Reload tracks**, then select it under **Subtitles**.
     **Subtitles → Find and manage subtitles → Sync on server** asks for
     confirmation before syncing or resetting a track for everyone. The
     player follows progress after the menu closes, including automatic
@@ -680,6 +678,12 @@ Added desktop platform actuals/sources:
     transcriptions. **Transcribe audio** checks the server’s allowance
     each time it opens. An exhausted transcription limit still lets
     viewers translate existing subtitles and check previous jobs.
+    **AI jobs** shows the newest submission first, with progress and
+    a cancellation option. Return to the video to keep watching. The
+    player selects the result when ready or shows the reason for a
+    failure. Only the latest accepted job can change subtitles. Choosing
+    a track or **Off**, cancelling the job, or switching files or sessions
+    stops automatic selection. Older results remain available in **AI jobs**.
   - Rig tests launch with `SCIOPTICON_MUTE_AUDIO=1`: VLC uses a dummy audio sink
     and mpv uses a null audio output. Normal launches keep audio.
 

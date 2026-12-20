@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindow
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -101,6 +103,7 @@ import org.siloserver.silo.linux.playback.VideoSizing
 import org.siloserver.silo.linux.playback.VlcFrame
 import org.siloserver.silo.linux.playback.atBrightness
 import org.siloserver.silo.linux.playback.absoluteUrl
+import org.siloserver.silo.linux.playback.downloadedSubtitle
 import org.siloserver.silo.linux.playback.listenForPlaybackCommands
 import org.siloserver.silo.linux.playback.localAudioSelection
 import org.siloserver.silo.linux.playback.lowerPartyQuality
@@ -325,6 +328,7 @@ private fun PlayerAttempt(
     val scope = rememberCoroutineScope()
     var partyMenu by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var subtitleNotice by remember { mutableStateOf<String?>(null) }
     val recovery = buffering.controller
     val pill by recovery.pill.collectAsState()
 
@@ -366,6 +370,9 @@ private fun PlayerAttempt(
     }
     LaunchedEffect(notice) {
         if (notice != null) { delay(3_500); notice = null }
+    }
+    LaunchedEffect(subtitleNotice) {
+        if (subtitleNotice != null) { delay(10_000); subtitleNotice = null }
     }
 
     // Session samples always use decoder time. For a multipart title Silo
@@ -1248,6 +1255,35 @@ private fun PlayerAttempt(
     val syncNotice = sync.follow(session?.takeIf { soloVideo && !ended && error == null }, engine, subtitleUrl) {
         subtitleOrigin + subtitleDelayMs()
     }
+    // Keep one poll and one delivery timeout across menu changes. A decoder
+    // replacement can resume the same job, but a new session or file cannot.
+    val selections = session?.selections
+    val job = selections?.subtitleJob
+    if (session != null && job != null && !loading && !stopped && !ended && error == null) {
+        LaunchedEffect(job, session.sessionId, session.sourceFileId) {
+            if (!job.belongsTo(session)) {
+                selections.subtitleJob = null
+                return@LaunchedEffect
+            }
+            val id = job.awaitDownload(appState.subtitles, session.owner) { activeSession?.downloadedSubtitle(it) != null }
+            // Never interrupt a gesture, approval, or another menu. A viewer
+            // following this result in AI jobs can use it there immediately.
+            snapshotFlow {
+                !changing && !showNext && gesture == null && speedHold == null && remote?.pending == null &&
+                    (!options || (job.focused && job.message == null))
+            }.first { it }
+            val current = activeSession ?: return@LaunchedEffect
+            if (stopped || ended || selections.subtitleJob !== job || !job.belongsTo(current) ||
+                appState.route !== playerRoute) return@LaunchedEffect
+            selections.subtitleJob = null
+            subtitleNotice = job.message
+            if (id == null) return@LaunchedEffect
+            val track = current.downloadedSubtitle(id) ?: return@LaunchedEffect
+            if (track != current.plan.selectedTracks.subtitle) {
+                replacePlan(current, current.request.qualityPreference, current.plan.selectedTracks.copy(subtitle = track))
+            }
+        }
+    }
     fun updateShuffle(advance: Boolean, starts: Int = 0) {
         if (shuffle == null || session == null || shuffling) return
         shuffling = true
@@ -1326,10 +1362,6 @@ private fun PlayerAttempt(
                 PartyCountdown(appState, countdown, title, ::back)
                 return@PlayerLayer
             }
-        }
-        val status = binding?.let { partyStatus(appState, it) }
-        (notice ?: status)?.let {
-            Box(Modifier.align(Alignment.TopCenter).padding(top = if (controlsVisible) 94.dp else 40.dp)) { PlaybackNotice(it) }
         }
         if (loading) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.86f))) {
@@ -1450,9 +1482,13 @@ private fun PlayerAttempt(
                 SeekPreview(appState, previews, previewPart, preview, session.itemDurationMs ?: durationMs,
                     Modifier.align(Alignment.BottomCenter).padding(horizontal = 48.dp).padding(bottom = 174.dp))
             }
-            if (syncNotice != null && !options && !showNext && !ended && !changing &&
-                notice == null && remote?.pending == null
-            ) {
+            val status = binding?.let { partyStatus(appState, it) }
+            val message = notice ?: subtitleNotice ?: status
+            if (message != null && !options && !showNext && !ended && !changing) {
+                Box(Modifier.align(Alignment.TopCenter).padding(top = if (controlsVisible) 94.dp else 40.dp)) {
+                    PlaybackNotice(message)
+                }
+            } else if (syncNotice != null && !options && !showNext && !ended && !changing && remote?.pending == null) {
                 SubtitleSyncCard(syncNotice, Modifier.align(Alignment.TopEnd)
                     .padding(top = if (controlsVisible) 100.dp else 34.dp, end = 48.dp))
             } else if (audio == null && !controlsVisible && !showNext && !ended && !changing && !options) {

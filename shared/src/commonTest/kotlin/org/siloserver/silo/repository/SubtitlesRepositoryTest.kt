@@ -199,6 +199,17 @@ class SubtitlesRepositoryTest {
     }
 
     @Test
+    fun `pollJob never delivers a result from another playback file`() = runTest {
+        val wrongFile = job(SubtitleAiJobStatus.Completed, resultSubtitleId = 313).copy(mediaFileId = 2048)
+        val api = FakeSubtitlesApi(mutableListOf(ApiResult.Success(SubtitleAiJobResponse(wrongFile))))
+        val outcome = SubtitlesRepository(api).pollJob(91L, expectedFile = 1048) {
+            error("Delivered an unrelated job")
+        }
+        assertTrue(outcome is SubtitlesRepository.SubtitleJobOutcome.Failed)
+        assertEquals(1, api.getJobCount)
+    }
+
+    @Test
     fun `pollJob failure carries the job error message`() = runTest {
         val api = FakeSubtitlesApi(
             jobResults = mutableListOf(

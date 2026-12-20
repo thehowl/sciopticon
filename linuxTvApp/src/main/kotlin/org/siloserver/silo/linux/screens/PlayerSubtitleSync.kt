@@ -133,14 +133,17 @@ internal fun SubtitleSyncCard(notice: SubtitleSyncNotice, modifier: Modifier) {
             notice.detail?.let {
                 Text(it.toDisplayString(), color = TvColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
             }
-            notice.percent?.let { percent ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.weight(1f).height(5.dp).background(TvColors.Outline, TvPillShape)) {
-                        Box(Modifier.fillMaxWidth(percent / 100f).height(5.dp).background(color, TvPillShape))
-                    }
-                    Text("$percent%", color = TvColors.OnSurface, style = MaterialTheme.typography.labelLarge)
-                }
-            }
+            notice.percent?.let { SubtitleProgress(it) }
         }
+    }
+}
+
+@Composable
+internal fun SubtitleProgress(percent: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.weight(1f).height(5.dp).background(TvColors.Outline, TvPillShape)) {
+            Box(Modifier.fillMaxWidth(percent / 100f).height(5.dp).background(TvColors.OnSurface, TvPillShape))
+        }
+        Text("$percent%", color = TvColors.OnSurface, style = MaterialTheme.typography.labelLarge)
     }
 }

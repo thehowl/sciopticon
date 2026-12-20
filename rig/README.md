@@ -336,13 +336,16 @@ reload, local delay, subtitles Off and confirmation before a shared reset.
 The subtitle AI suite supplies a mixed subtitle inventory and simulates
 the server’s AI status, job responses and transcription limits. It checks
 the visible source labels and the exact file, session, language and track
-sent after confirmation. It requires no AI provider or quota.
+sent after confirmation. After a quota refusal, only the most recent
+accepted job should still be polled. It requires no AI provider or quota.
 
 The subtitle search suite withholds a real Silo track until a simulated
 provider or AI job supplies it over the playback socket. It checks search
 details, confirmation, both orders of delivery, conflicting IDs, timeout,
-refusal and manual recovery. The disposable server handles track changes
-and serves the captions sampled from the video frame.
+refusal and manual recovery. It also checks job progress, completion
+after closing the menu, cancellation, failure and choosing Off while a
+job runs. The disposable server handles track changes and serves the
+captions sampled from the video frame.
 
 Useful environment switches:
 

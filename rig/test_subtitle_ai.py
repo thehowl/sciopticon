@@ -65,6 +65,10 @@ class SubtitleService(SlowLink):
                 status, data = 202, dict(job=job, live_delivery_attached=False)
         elif path.endswith("/subtitles/ai/jobs"):
             data = dict(jobs=link.jobs)
+        elif "/subtitles/ai/jobs/" in path:
+            job_id = path.rsplit("/", 1)[1]
+            link.polled.append(job_id)
+            data = dict(job=next(job for job in link.jobs if job["id"] == job_id))
         else:
             return super().dispatch()
         reply = json.dumps(data).encode()
@@ -156,7 +160,12 @@ def exercise(root, link):
     assert refused["kind"] == "transcribe" and refused["source_index"] == 1 and refused["source_language"] == "en"
     assert not refused["target_language"] and refused["session_id"] == session
     assert "video-state:PLAYING" not in read_log()[pause:] and not link.changes
-    actions("Back Back Back Back Back")
+    mark = len(link.polled)
+    actions("Back Back Back Back")
+    eventually(lambda: len(link.polled) > mark, 4)
+    assert set(link.polled[mark:]) == {"3"}, link.polled
+    print("PASS the latest accepted job supersedes earlier jobs and survives a refused submission")
+    actions("Back")
     wait_log("acknowledged=true", after=pause)
     wait_screen(.5)
     print("PASS a refused transcription refreshes the allowance without resubmitting")
@@ -187,7 +196,7 @@ if __name__ == "__main__":
         alternate_audio(root / "media/movies")
         with server(root / "media") as base, http.server.ThreadingHTTPServer(("127.0.0.1", 0), SubtitleService) as link:
             link.origin, link.media, link.changes = base, None, []
-            link.requests, link.jobs, link.remaining = [], [], 0
+            link.requests, link.jobs, link.polled, link.remaining = [], [], [], 0
             link.unsupported_only, link.checks = False, 0
             threading.Thread(target=link.serve_forever, daemon=True).start()
             try:

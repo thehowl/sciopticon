@@ -1,5 +1,8 @@
 package org.siloserver.silo.linux.playback
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import org.siloserver.silo.domain.player.MarkerTimeline
@@ -394,6 +397,7 @@ class VideoSelections internal constructor(
     internal var audioOff: Boolean = previous?.audioOff == true
     internal var subtitle: EpisodeSubtitleIntent = previous?.subtitle
         ?: captureEpisodeSubtitleIntent(picks?.subtitleIndex, picks?.version?.episodeSubtitles().orEmpty())
+    internal var subtitleJob by mutableStateOf<PendingSubtitleJob?>(null)
 
     internal fun appliesTo(current: AuthScopeSnapshot, title: String) =
         title == titleId && owner.profileId == current.profileId && owner.isSameIdentityAs(current)

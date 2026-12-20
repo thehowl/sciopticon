@@ -86,13 +86,24 @@ class SearchLink(SlowLink):
             data = dict(limited=False)
         elif path.endswith("/subtitles/ai/translate"):
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            link.job = dict(request, id="3", engine="", model="", status="pending", progress=0,
-                            progress_message="", result_subtitle_id=None, created_at="", updated_at="")
+            link.job = dict(request, id="3", engine="", model="", status="running", progress=.37,
+                            progress_message="Listening to speech", result_subtitle_id=None, created_at="", updated_at="")
             status, data = 202, dict(job=link.job, live_delivery_attached=False)
         elif path.endswith("/subtitles/ai/jobs"):
             older = dict(link.job, id="2", status="completed", progress=1, result_subtitle_id="82")
             data = dict(jobs=[older, link.job])
             link.listed.set()
+        elif path.endswith("/subtitles/ai/jobs/3"):
+            link.polls += 1
+            data = dict(job=link.job.copy())
+            if data["job"]["status"] in ("completed", "failed"):
+                link.finished.set()
+        elif path.endswith("/subtitles/ai/jobs/3/cancel"):
+            link.cancels += 1
+            link.job.update(status="cancelled")
+            self.send_response(204)
+            self.end_headers()
+            return
         else:
             return super().dispatch()
         body = json.dumps(data).encode()
@@ -174,12 +185,17 @@ def exercise(root, link):
 
     # Reverse the order: the row arrives before the current AI job finishes.
     # An older completed job already has an equally good language match.
-    wait_screen(.6)
-    session, paused = open_tools(transcribe=True)
-    actions("Select")
-    actions("Select Down Select")
-    assert link.listed.wait(5)
-    assert link.job["session_id"] == session and link.job["kind"] == "transcribe"
+    def transcribe():
+        wait_screen(.6)
+        link.listed.clear()
+        link.finished.clear()
+        session, paused = open_tools(transcribe=True)
+        actions("Select Select Down Select")
+        assert link.listed.wait(5)
+        assert link.job["session_id"] == session and link.job["kind"] == "transcribe"
+        return session, paused
+
+    session, paused = transcribe()
     ready(link.file, 82)
     wait_screen(.5)
     ready(link.file, 83, key="opaque-timing-key")
@@ -235,6 +251,96 @@ def exercise(root, link):
     wait_log("acknowledged=true", after=paused)
     print("PASS Reload tracks keeps subtitles Off until the viewer selects the track manually")
 
+    session, paused = transcribe()
+    wait_screen(.4)
+    shown = " ".join(rig.rendered_text(rig.shot("current-job"), threshold="48%").split())
+    actions("Back Back Back Back")
+    polls = link.polls
+    eventually(lambda: link.polls > polls, 4)
+    assert "37%" in shown and "listening to speech" in shown, shown
+    assert "video-state:PLAYING" not in read_log()[paused:]
+    link.job.update(status="completed", progress=1, result_subtitle_id="84")
+    assert link.finished.wait(4), "The player stopped watching this job"
+    ready(link.file, 82)
+    wait_screen(.4)
+    assert not link.changes
+    ready(link.file, 84)
+    loaded, _ = rig.wait_player(paused, "Film")
+    wait_log("video-state:PAUSED", after=paused)
+    assert loaded == session and len(link.changes) == 1
+    assert "selected-tracks:audio=0:subtitle=0" in read_log()[paused:] and "video-state:PLAYING" not in read_log()[paused:]
+    actions("Back")
+    wait_log("acknowledged=true", after=paused)
+    print("PASS transcription shows progress and still selects the correct result after leaving the menu")
+
+    session, paused = transcribe()
+    actions("Back Back Up Select")  # Explicitly keep subtitles Off.
+    wait_log("player-subtitle:id=-1", after=paused)
+    ready(link.file, 85)
+    link.job.update(status="completed", progress=1, result_subtitle_id="85")
+    wait_screen(2.5)
+    assert not link.changes and "player-started:" not in read_log()[paused:]
+    actions("Back")
+    wait_log("acknowledged=true", after=paused)
+    print("PASS choosing Off overrides a pending transcription even when Off was already selected")
+
+    session, paused = transcribe()
+    actions("Select Select")  # Cancel confirmation defaults to keeping the job running.
+    assert not link.cancels
+    actions("Select Down Select")
+    eventually(lambda: link.cancels == 1, 4)
+    actions("Back Back Back Back")
+    ready(link.file, 86)
+    link.job.update(status="completed", progress=1, result_subtitle_id="86")
+    wait_screen(2.5)
+    assert not link.changes and "video-state:PLAYING" not in read_log()[paused:]
+    actions("Back")
+    wait_log("acknowledged=true", after=paused)
+    print("PASS confirmation cancels the submitted job once and ignores a late completion")
+
+    session, paused = transcribe()
+    link.job.update(status="completed", progress=1, result_subtitle_id="87")
+    assert link.finished.wait(4), "The player must follow the submitted job even while showing recent jobs"
+    wait_screen(.4)
+    actions("Back Back Back Back")
+    ready(link.file, 87)
+    loaded, _ = rig.wait_player(paused, "Film")
+    wait_log("video-state:PAUSED", after=paused)
+    assert loaded == session and len(link.changes) == 1
+    assert "video-state:PLAYING" not in read_log()[paused:]
+    actions("Back")
+    wait_log("acknowledged=true", after=paused)
+    print("PASS leaving the jobs menu between completion and track delivery preserves the result")
+
+    session, paused = transcribe()
+    actions("Back Back Back")  # Stay in Playback.
+    ready(link.file, 88)
+    link.job.update(status="completed", progress=1, result_subtitle_id="88")
+    assert link.finished.wait(4)
+    wait_screen(.5)
+    assert not link.changes and "player-started:" not in read_log()[paused:]
+    actions("Select Up Select")  # Open Subtitles and keep Off.
+    wait_log("player-subtitle:id=-1", after=paused)
+    wait_screen(1)
+    assert not link.changes
+    actions("Back")
+    wait_log("acknowledged=true", after=paused)
+    print("PASS completion leaves another menu open and respects a later manual selection")
+
+    session, paused = transcribe()
+    actions("Back Back Back Back")
+    drive.tap("X", .5)
+    wait_log("video-state:PLAYING", after=paused)
+    link.job.update(status="failed", error_message="No speech found")
+    assert link.finished.wait(4)
+    wait_screen(.5)
+    shown = " ".join(rig.rendered_text(rig.shot("failed-job"), threshold="62%").split())
+    assert "subtitles" in shown and "no speech found" in shown, shown
+    assert not link.changes and "player-started:" not in read_log()[paused:]
+    actions("Back")
+    wait_log("acknowledged=true", after=paused)
+    print("PASS a background job failure shows the server’s reason without interrupting playback")
+
 
 if __name__ == "__main__":
     if not __debug__:
@@ -250,6 +356,8 @@ if __name__ == "__main__":
             link.origin, link.media, link.changes = base, None, []
             link.searches, link.downloads = [], []
             link.transcribe, link.refuse, link.listed = False, False, threading.Event()
+            link.finished = threading.Event()
+            link.polls, link.cancels = 0, 0
             threading.Thread(target=link.serve_forever, daemon=True).start()
             try:
                 exercise(root, link)

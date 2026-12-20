@@ -3,7 +3,10 @@ package org.siloserver.silo.linux.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -14,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -24,8 +28,10 @@ import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
 import org.siloserver.silo.linux.app.groupedCount
 import org.siloserver.silo.linux.app.toDisplayString
+import org.siloserver.silo.linux.playback.PendingSubtitleJob
 import org.siloserver.silo.linux.playback.TrackOption
 import org.siloserver.silo.linux.playback.VideoChoices
+import org.siloserver.silo.linux.playback.downloadedSubtitle
 import org.siloserver.silo.linux.ui.TvColors
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
@@ -102,8 +108,9 @@ internal fun SubtitleTools(
     var ai by remember { mutableStateOf(SubtitleAiStatus()) }
     val timing by controller.state.collectAsState()
     var results by remember { mutableStateOf(emptyList<SubtitleResult>()) }
-    var jobs by remember { mutableStateOf(emptyList<SubtitleAiJob>()) }
-    var submittedJob by remember { mutableStateOf<Long?>(null) }
+    var listedJobs by remember { mutableStateOf(emptyList<SubtitleAiJob>()) }
+    val pending = session.selections?.subtitleJob?.takeIf { it.belongsTo(session) }
+    val jobs = if (pending == null) listedJobs else listOf(pending.progress) + listedJobs.filter { it.id != pending.id }
     var pendingDownload by remember { mutableStateOf<Int?>(null) }
     var prompt by remember { mutableStateOf<TvOption?>(null) }
     var hint by remember { mutableStateOf("Checking server…") }
@@ -115,7 +122,7 @@ internal fun SubtitleTools(
         hint = message
         error = null
         prompt = null
-        submittedJob = null
+        if (next == SubtitlePage.Jobs) listedJobs = emptyList()
         pendingDownload = null
     }
 
@@ -128,6 +135,7 @@ internal fun SubtitleTools(
     }
 
     fun showDownload(id: Int) {
+        session.selections?.subtitleJob = null
         open(SubtitlePage.Tools, "Saved on the server. Waiting for the new track…")
         pendingDownload = id
     }
@@ -135,7 +143,8 @@ internal fun SubtitleTools(
     // The ready event and the HTTP response can arrive in either order. Only
     // use a server-issued row, and stop waiting when the viewer leaves.
     pendingDownload?.let { id ->
-        val track = media.downloadedSubtitle(id)
+        val source = session.downloadedSubtitle(id)
+        val track = source?.let { media.subtitles.singleOrNull { it.source == source } }
         LaunchedEffect(id, track) {
             if (track != null) {
                 pendingDownload = null
@@ -193,9 +202,8 @@ internal fun SubtitleTools(
         }
     }
 
-    // AI job polling belongs to the menu. Subtitle sync follows the playing file.
-    LaunchedEffect(page, saving && page == SubtitlePage.Jobs) {
-        if (saving) return@LaunchedEffect
+    LaunchedEffect(page, (saving || prompt != null) && page == SubtitlePage.Jobs) {
+        if (saving || prompt != null) return@LaunchedEffect
         while (true) {
             when (page) {
                 SubtitlePage.Audio -> {
@@ -211,15 +219,10 @@ internal fun SubtitleTools(
                     return@LaunchedEffect
                 }
                 SubtitlePage.Jobs -> {
-                    jobs = read(repo.listJobs(file))?.jobs ?: return@LaunchedEffect
-                    val finished = jobs.find { it.id == submittedJob && it.status == SubtitleAiJobStatus.Completed }
-                    if (finished?.resultSubtitleId != null && prompt == null) {
-                        showDownload(requireNotNull(finished.resultSubtitleId))
-                        return@LaunchedEffect
-                    }
-                    hint = if (jobs.isEmpty()) "No AI jobs for this video."
+                    listedJobs = read(repo.listJobs(file))?.jobs ?: return@LaunchedEffect
+                    hint = if (listedJobs.isEmpty()) "No AI jobs for this video."
                         else "Choose an active job to cancel it or a completed job to show its subtitles."
-                    if (jobs.all { it.isTerminal }) return@LaunchedEffect
+                    if (listedJobs.all { it.id == pending?.id || it.isTerminal }) return@LaunchedEffect
                 }
                 SubtitlePage.Timing -> {
                     if (timing.listFailed) controller.reload()
@@ -262,7 +265,7 @@ internal fun SubtitleTools(
         prompt = TvOption("$label? This uses the server’s AI service.") {
             save({ repo.translate(request, session.owner) }) {
                 open(SubtitlePage.Jobs, "Loading jobs…")
-                submittedJob = it.job.id
+                session.selections?.subtitleJob = PendingSubtitleJob(session.sessionId, it.job)
             }
         }
     }
@@ -272,6 +275,19 @@ internal fun SubtitleTools(
         val initial = if (page == SubtitlePage.Language) LanguageNames.dropdownOptions.indexOfFirst { it.first == language } else 0
         mutableIntStateOf(initial.coerceAtLeast(0))
     }
+    val following = page == SubtitlePage.Jobs && focus.intValue == 0 && pending != null && !saving && prompt == null
+    if (following) {
+        DisposableEffect(pending) {
+            pending.focused = true
+            onDispose { pending.focused = false }
+        }
+    }
+    val jobHint = if (following) when (pending.progress.status) {
+        SubtitleAiJobStatus.Completed -> if (pending.message == null) "Saved on the server. Waiting for the new track…" else null
+        SubtitleAiJobStatus.Cancelled -> "Job cancelled."
+        SubtitleAiJobStatus.Failed -> null
+        else -> "You can keep watching. Subtitles will appear when ready. Select the job to cancel it."
+    } else null
     var timingDetail: String? = null
     val options = buildList {
         if (pendingDownload != null) {
@@ -343,11 +359,16 @@ internal fun SubtitleTools(
                         SubtitleAiJobKind.Transcribe -> "Transcription"
                         else -> "Transcription and translation"
                     }
-                    val progress = job.progressMessage.ifBlank { "${(job.progress * 100).toInt()}%" }
-                    add(TvOption("$kind    ·    ${job.status}    $progress") {
-                        submittedJob = null
+                    val languages = listOf(job.sourceLanguage, job.targetLanguage)
+                        .filter { it.isNotBlank() && it != "und" }.map(LanguageNames::displayName)
+                    val label = listOf(kind, languages.joinToString(" → ")).filter(String::isNotEmpty).joinToString(" · ")
+                    val status = job.status.replaceFirstChar { it.uppercase() }
+                    add(TvOption("$label    ·    $status") {
                         if (!job.isTerminal) prompt = TvOption("Cancel this ${kind.lowercase()} job?") {
-                            save({ repo.cancelJob(job.id, session.owner) }) { hint = "Refreshing jobs…" }
+                            save({ repo.cancelJob(job.id, session.owner) }) {
+                                if (session.selections?.subtitleJob?.id == job.id) session.selections.subtitleJob = null
+                                hint = "Refreshing jobs…"
+                            }
                         } else if (job.status == SubtitleAiJobStatus.Completed && job.resultSubtitleId != null) {
                             showDownload(requireNotNull(job.resultSubtitleId))
                         } else hint = job.errorMessage ?: "Reload tracks to check for new subtitles."
@@ -401,10 +422,21 @@ internal fun SubtitleTools(
         val confirm = prompt
         key(page, confirm) {
             if (confirm != null) {
-                TvOptionList("Confirm", listOf(TvOption("Cancel", ::back), TvOption("Confirm", confirm.select)), ::back, confirm.label)
+                val cancelling = page == SubtitlePage.Jobs
+                TvOptionList("Confirm", listOf(TvOption(if (cancelling) "Keep running" else "Cancel", ::back),
+                    TvOption(if (cancelling) "Cancel job" else "Confirm", confirm.select)), ::back, confirm.label)
             } else {
-                TvOptionList(page.title, options, ::back, timingDetail ?: hint.ifBlank { "{Select} Select     {Back} Back" },
-                    error, saving, focus = focus)
+                TvOptionList(page.title, options, ::back, jobHint ?: timingDetail ?: hint.ifBlank { "{Select} Select     {Back} Back" },
+                    error ?: pending?.message?.takeIf { following }, saving, focus = focus, preview = {
+                        val job = jobs.getOrNull(focus.intValue)
+                        if (page == SubtitlePage.Jobs && job != null && !job.isTerminal) {
+                            SubtitleProgress((job.progress * 100).toInt())
+                            if (job.progressMessage.isNotBlank()) {
+                                Text(job.progressMessage, color = TvColors.OnSurface, style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    })
             }
         }
     }

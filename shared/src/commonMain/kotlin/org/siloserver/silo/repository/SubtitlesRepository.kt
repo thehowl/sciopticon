@@ -112,6 +112,7 @@ class SubtitlesRepository(
         jobId: Long,
         intervalMs: Long = 1_000L,
         expectedScope: org.siloserver.silo.network.AuthScopeSnapshot? = null,
+        expectedFile: Int? = null,
         onUpdate: (SubtitleAiJob) -> Unit = {},
     ): SubtitleJobOutcome {
         val ownerChanged = SubtitleJobOutcome.Failed("The subtitle job's account or profile changed.")
@@ -142,6 +143,9 @@ class SubtitlesRepository(
                 }
 
                 if (ownerLost()) return ownerChanged
+                if (expectedFile != null && job.mediaFileId != expectedFile) {
+                    return SubtitleJobOutcome.Failed("The subtitle job belongs to another file.")
+                }
                 onUpdate(job)
 
                 when (job.status) {
