@@ -85,14 +85,25 @@ def exercise(base):
     paused = len(read_log())
     position = choose(2, 2)
 
-    def red_sign(name):
+    def sign_color(name):
         wait_screen(.65)
-        rgb = subprocess.check_output(["convert", rig.shot(name), "-gravity", "West", "-crop", "8x8+12+0",
-                                       "-scale", "1x1!", "-depth", "8", "rgb:-"])
-        r, g, b = rgb
+        return subprocess.check_output(["convert", rig.shot(name), "-gravity", "West", "-crop", "8x8+12+0",
+                                        "-scale", "1x1!", "-depth", "8", "rgb:-"])
+
+    def red_sign(name):
+        r, g, b = sign_color(name)
         return r > 190 and g < 65 and b < 65
 
     assert choose(3, 3) == position and red_sign("sign")
+    mark = len(read_log())
+    actions("Up")
+    wait_log("playback-menu:Playback:", after=mark)
+    # Only the dimmed gray test pattern should remain at the left edge.
+    color = sign_color("menu")
+    assert min(color) > 80 and max(color) - min(color) < 10, tuple(color)
+    actions("Back")
+    assert red_sign("menu-closed"), "The cue must return without seeking"
+    print("PASS the playback menu hides the cue and closing it restores the same paused frame")
     assert choose(2, 2) == position and not red_sign("text")
     assert choose(3, 3) == position and red_sign("returned")
     assert choose(0, -1) == position and not red_sign("cleared")

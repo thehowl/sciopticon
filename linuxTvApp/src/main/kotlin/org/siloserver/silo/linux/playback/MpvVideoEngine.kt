@@ -305,6 +305,11 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
         command("set", "sub-pos", style.position.mpvPosition(visible))
     }
 
+    // Keep the track selected so even a paused ASS cue returns without a seek.
+    fun setSubtitlesVisible(visible: Boolean) {
+        command("set", "sub-visibility", if (visible) "yes" else "no")
+    }
+
     fun applySubtitleStyle(appearance: SubtitleAppearance) {
         style = appearance
         appearance.mpvOptions(controlsVisible).forEach { (key, value) -> command("set", key, value) }

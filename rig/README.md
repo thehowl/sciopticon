@@ -319,6 +319,10 @@ overrides leave that display alone. It samples rendered text after a restart.
 Set `SCIOPTICON_RIG_REMOTE=1` to also switch the audio from an approved loopback
 phone and check that changing subtitles keeps the new audio and pause state.
 
+The embedded subtitle suite samples a positioned ASS sign before, during
+and after opening the playback menu. It checks that closing the menu brings
+the sign back on the same paused frame without a seek or decoder restart.
+
 Useful environment switches:
 
 - `SCIOPTICON_RIG_REMOTE=1` runs the SiloCast phone checks during the main controller

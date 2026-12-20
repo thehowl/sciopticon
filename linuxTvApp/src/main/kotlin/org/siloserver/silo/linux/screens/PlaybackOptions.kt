@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -141,6 +142,12 @@ internal fun PlaybackOptions(
     onChange: (String, SelectedPlaybackTracksV3) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    if (engine is MpvVideoEngine) {
+        DisposableEffect(engine) {
+            engine.setSubtitlesVisible(false)
+            onDispose { engine.setSubtitlesVisible(true) }
+        }
+    }
     var page by remember { mutableStateOf(PlaybackPanel.Playback.name) }
     var root by remember { mutableStateOf(PlaybackPanel.Playback) }
     val panel = PlaybackPanel.entries.firstOrNull { it.name == page } ?: PlaybackPanel.Playback

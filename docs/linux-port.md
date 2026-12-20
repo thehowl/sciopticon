@@ -631,6 +631,8 @@ Added desktop platform actuals/sources:
     Both players apply text styles and SDR brightness. The bundled mpv
     also supports position changes and editing during playback. It lifts
     bottom captions above the timeline while the controls are visible.
+    Opening the playback menu hides captions on mpv. Closing it restores
+    the selected track’s cues, including on a paused frame.
     With `embedded_subtitles_v1`, mpv can switch between SubRip and ASS
     tracks in Matroska or timed text in MP4 and turn them off without
     restarting solo video. For ASS, mpv uses the font attachments and
