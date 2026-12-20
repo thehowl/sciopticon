@@ -79,8 +79,9 @@ class LanguageLink(SlowLink):
 
 def exercise(root, link):
     password, headers, link.movie, _ = setup(link.origin)
-    (root / "media/books").mkdir()
-    api(link.origin, "libraries", dict(name="Books", type="audiobooks", paths=["/mnt/media/books"]), headers)
+    for folder, kind in (("books", "audiobooks"), ("records", "music")):
+        (root / "media" / folder).mkdir()
+        api(link.origin, "libraries", dict(name=folder.capitalize(), type=kind, paths=["/mnt/media/" + folder]), headers)
     link.library = next(row["id"] for row in api(link.origin, "user/libraries", headers=headers)["items"]
                         if row["type"] == "movies")
     link.writes, link.languages, link.refuse = [], [], None
@@ -106,7 +107,8 @@ def exercise(root, link):
                      "-resize", "200%", "-negate", button])
             frame = button
         text = rendered_text(frame, threshold="45%")
-        assert all(w in text for w in words), (name, text)
+        # OCR can join words within a tab when all eight tabs are visible.
+        assert all(w.replace(" ", "") in text.replace(" ", "") for w in words), (name, text)
 
     set_language("es")
     for key, value in zip(MEDIA_KEYS, ("it", "en", "de")):
@@ -149,7 +151,7 @@ def exercise(root, link):
             {**headers, "X-Profile-Id": guest["id"]}, method="PUT")
     wait_log("viewing-settings:", after=mark)
     drive.tap("LB", .55)
-    screen("french", "rechercher", "accueil", "pour vous")
+    screen("french", "rechercher", "accueil", "musique", "livre audio", "pour vous", "calendrier")
     assert saved("other") == "es" and saved(link.device) == "fr"
     mark = len(read_log())
     link.filtered = None
@@ -222,13 +224,13 @@ def exercise(root, link):
     switch("Left", "Test")
     assert link.initial_language[headers["X-Profile-Id"]] == "en"
     wait_log("inbox-unread:123", after=read_log().rindex("profile-selected:Test"))
-    screen("lithuanian", "pagrindinis", "kalendorius", "garso")
+    screen("lithuanian", "pagrindinis", "kalendorius", "muzika", "audioknygos")
     print("PASS switching viewers restores independent languages; Arabic keeps the library name and controller navigation")
     mark = len(read_log())
     with rig.background_app():
         link.offline = True
     wait_log("server-reachable:false", 5, after=mark)
-    actions("Back " + "Right " * 6)
+    actions("Back " + "Right " * 7)
     frame = rig.shot("offline")
     # Check both edges of the focused 40 dp profile ring beside the unread count.
     width, height = map(int, rig.run(["identify", "-format", "%w %h", frame]).stdout.split())
@@ -244,7 +246,7 @@ def exercise(root, link):
     drive.tap("Y", .4)
     wait_log("server-reachable:true", 5, after=mark)
     actions("Back")
-    print("PASS all seven tabs, offline retry and the unread count leave room for the profile")
+    print("PASS all eight tabs, offline retry and the unread count leave room for the profile")
     link.requested = False
     link.incompatible = True
     switch("Right", "Guest")

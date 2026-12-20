@@ -42,6 +42,7 @@ import org.siloserver.silo.model.catalog.toSearchCard
 import org.siloserver.silo.model.feature.RequestsFeatureStore
 import org.siloserver.silo.model.navigation.MediaMode
 import org.siloserver.silo.model.navigation.tvMediaModeForLibraryType
+import org.siloserver.silo.model.navigation.isAudiobookLikeLibraryType
 import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.personal.UserLibrary
 import org.siloserver.silo.model.profile.Profile
@@ -94,7 +95,11 @@ import org.siloserver.silo.viewmodel.HomeViewModel
 import org.siloserver.silo.viewmodel.CalendarViewModel
 import org.siloserver.silo.viewmodel.ProgressDismissals
 
-enum class ShellTab { Home, Movies, Shows, Audio, ForYou, Calendar, Search }
+enum class ShellTab(val labelKey: String) {
+    Home("topBar_home"), Movies("topBar_movies"), Shows("topBar_series"),
+    Music("topBar_music"), Audio("topBar_audiobooks"), ForYou("topBar_forYou"),
+    Calendar("topBar_calendar"), Search("topBar_search"),
+}
 
 enum class SearchArea { Field, Titles, People, Requests }
 
@@ -509,7 +514,7 @@ class SiloAppState(
     val browseSection = mutableStateMapOf<ShellTab, Int>()
     internal var discoverFocus by mutableStateOf<SectionFocus?>(null)
 
-    private val libraryTabs = listOf(ShellTab.Movies, ShellTab.Shows, ShellTab.Audio)
+    private val libraryTabs = listOf(ShellTab.Movies, ShellTab.Shows, ShellTab.Music, ShellTab.Audio)
 
     private fun librarySelectionKey(tab: ShellTab): String? {
         val server = serverRegistry.activeEntry.value ?: return null
@@ -539,7 +544,9 @@ class SiloAppState(
 
     private fun filterKey(filterId: String): String {
         val server = serverRegistry.activeEntry.value
-        return "library:${server?.id}:${server?.accountId}:${activeProfile?.id}:$filterId:$selectedTab"
+        // Existing music filters live under Audio, keyed by their own library ID.
+        val tab = if (selectedTab == ShellTab.Music) ShellTab.Audio else selectedTab
+        return "library:${server?.id}:${server?.accountId}:${activeProfile?.id}:$filterId:$tab"
     }
 
     private val sessionFilters = mutableMapOf<String, LibraryFilter>()
@@ -1193,7 +1200,8 @@ class SiloAppState(
         when (tab) {
             ShellTab.Movies -> library.type in listOf("movie", "movies", "video", "mixed")
             ShellTab.Shows -> library.type in listOf("series", "show", "shows", "tv", "mixed")
-            ShellTab.Audio -> tvMediaModeForLibraryType(library.type) == MediaMode.Audio
+            ShellTab.Music -> tvMediaModeForLibraryType(library.type) == MediaMode.Audio && !isAudiobookLikeLibraryType(library.type)
+            ShellTab.Audio -> isAudiobookLikeLibraryType(library.type)
             else -> false
         }
     }

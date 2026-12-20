@@ -179,6 +179,7 @@ private fun SystemInformation(app: SiloAppState, useMpv: Boolean, onBack: () -> 
 @Composable
 private fun GeneralOptions(app: SiloAppState, onBack: () -> Unit) {
     val settings = app.viewing
+    val strings = LocalStrings.current
     val focus = remember { mutableIntStateOf(0) }
     val deviceOnly = settings.overridden(SettingKeys.UI_CARD_PRESENTATION)
     val size = settings.cards.posterSize
@@ -249,7 +250,8 @@ private fun GeneralOptions(app: SiloAppState, onBack: () -> Unit) {
             choosingProfile = true
         })
         if (app.librariesFor(ShellTab.Audio).isNotEmpty()) {
-            add(TvOption("Show Audio tab    ·    ${if (settings.showAudio) "On" else "Off"}", settings::toggleAudioTab))
+            val state = strings[if (settings.showAudio) "settings_on" else "settings_off"]
+            add(TvOption("${strings["settings_general_audiobooksTitle"]}    ·    $state", settings::toggleAudioTab))
         }
         if (settings.supports(SettingKeys.UI_TITLE_ART)) {
             val art = settings.titleArt

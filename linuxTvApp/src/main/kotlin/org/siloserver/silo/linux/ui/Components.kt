@@ -135,7 +135,7 @@ fun TvPillButton(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = if (compact) 14.dp else 18.dp, vertical = 9.dp),
+            .padding(horizontal = if (compact) 10.dp else 18.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

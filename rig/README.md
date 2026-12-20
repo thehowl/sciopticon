@@ -314,7 +314,7 @@ to episodes and compatibility with servers without `item_collections`.
 The request search suite delays and refuses a lookup, then checks that
 retrying leaves library results in place. It distinguishes an empty response
 from titles already in the library and follows a simulated audiobook through
-Search, detail, My requests and a paged Discover row. Hiding Audio removes
+Search, detail, My requests and a paged Discover row. Hiding Audiobooks removes
 the audiobook results. The test never contacts a request provider.
 
 The voice search suite puts temporary stand-ins for `pw-record` and
@@ -460,8 +460,9 @@ library stays selected and the saved profile count during an outage. It
 delays a settings response until after a new edit to verify that the
 viewer’s choice survives.
 The library selection suite omits a saved library from the first response
-after a restart. It checks the retry, independent choices for two tabs and
-two viewers, and replacement of a hidden selection after a second restart.
+after a restart. It checks the retry, independent choices for four tabs
+and two viewers, and replacement of a hidden selection only when another
+library is visible. Hiding Audiobooks keeps Music and its sort order.
 The reconnect suite interrupts discovery and library reads independently.
 It checks tab visibility, controller retry, automatic recovery and anonymous
 server checks that pause during playback.

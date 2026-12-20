@@ -39,6 +39,7 @@ import org.siloserver.silo.linux.app.AppRoute
 import org.siloserver.silo.linux.app.AppRoute.Shelf
 import org.siloserver.silo.linux.app.LocalCards
 import org.siloserver.silo.linux.app.LocalStrings
+import org.siloserver.silo.linux.app.ShellTab
 import org.siloserver.silo.linux.app.ShelfLink
 import org.siloserver.silo.linux.app.SiloAppState
 import org.siloserver.silo.linux.app.displayError
@@ -75,7 +76,6 @@ import org.siloserver.silo.model.catalog.personMetadataBadges
 import org.siloserver.silo.model.catalog.personWorksCountLabel
 import org.siloserver.silo.model.catalog.personWorksFiltersForTv
 import org.siloserver.silo.model.navigation.MediaMode
-import org.siloserver.silo.model.navigation.isAudiobookLikeLibraryType
 import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.section.SectionCollectionCard
 import org.siloserver.silo.network.ApiResult
@@ -406,8 +406,8 @@ private fun personFilters(app: SiloAppState, page: Shelf.Person) = personWorksFi
     when {
         type == null || type == page.mediaType -> true
         page.works?.contains(type) == false -> false
-        type == "audiobook" -> app.viewing.showAudio && app.libraries.any { isAudiobookLikeLibraryType(it.type) }
-        type == "music" -> app.libraries.any { it.type in setOf("music", "audio") }
+        type == "audiobook" -> app.viewing.showAudio && app.librariesFor(ShellTab.Audio).isNotEmpty()
+        type == "music" -> app.librariesFor(ShellTab.Music).isNotEmpty()
         else -> true
     }
 }

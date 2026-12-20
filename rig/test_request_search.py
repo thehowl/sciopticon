@@ -179,7 +179,7 @@ def exercise(root, link):
     text = shown("hidden-audio")
     assert "film reels" in text and "film stories" not in text and "audiobook" not in text, text
     assert link.lookups[-1] == ("film", "all") and not link.unexpected, link.unexpected
-    print("PASS hiding Audio returns Search to all titles and excludes audiobook requests")
+    print("PASS hiding Audiobooks returns Search to all titles and excludes audiobook requests")
 
 
 if __name__ == "__main__":

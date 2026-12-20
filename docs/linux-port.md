@@ -165,7 +165,8 @@ Added desktop platform actuals/sources:
 - **TV shell**
   - The shoulder controls switch tabs. Home shows the active controller's
     shortcut for title options.
-  - Top menu with Search, Home, Movies, Shows, Audio, For You, Calendar and profile avatar.
+  - Top menu with Search, Home, Movies, Shows, Music, Audiobooks, For You,
+    Calendar and the profile avatar.
     The profile menu opens History in For You and the account picker directly.
     Its header uses the profile picture and distinguishes multiple saved
     logins on the active server.
@@ -244,8 +245,10 @@ Added desktop platform actuals/sources:
     Automatic description translation requires a featured row, a full second
     of focus and a live check of the profile's target language. Hidden episode
     descriptions never trigger translation here.
-  - Movies, Shows and Audio each remember the last library chosen on this
-    device for the current server, account and profile. Home opens first.
+  - Movies, Shows, Music and Audiobooks each remember the last library
+    chosen on this device for the current server, account and profile.
+    Home opens first. **Display and startup → Show Audiobooks tab**
+    leaves Music available, including in the row editor.
     A short response that omits a saved library is checked again. If the
     library is hidden or gone, the first visible one of that type replaces
     it. Grids fetch additional pages with catalog continuation tokens.
@@ -346,7 +349,7 @@ Added desktop platform actuals/sources:
     passes the server's status check. Server-defined discovery rows and
     movie/series search lead to credits, recommendations and download progress.
     Search, My requests and Discover also show audiobook results when the
-    server supplies them and the profile shows Audio. Provider support for
+    server supplies them and the profile shows Audiobooks. Provider support for
     creating audiobook requests is unverified.
     Viewers can request, follow or cancel their own pending requests. On
     compatible servers they can remove a failed request that delivered

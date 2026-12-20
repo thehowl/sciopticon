@@ -23,7 +23,7 @@ import org.siloserver.silo.linux.input.TvAction
 import org.siloserver.silo.linux.ui.OptionPanel
 import org.siloserver.silo.linux.ui.TvOption
 import org.siloserver.silo.linux.ui.TvOptionList
-import org.siloserver.silo.model.navigation.MediaMode
+import org.siloserver.silo.model.navigation.isAudiobookLikeLibraryType
 import org.siloserver.silo.model.navigation.isEbookLikeLibraryType
 import org.siloserver.silo.model.navigation.tvMediaModeForLibraryType
 import org.siloserver.silo.model.section.ProfileSectionSetting
@@ -66,11 +66,7 @@ internal fun HomeRows(app: SiloAppState, homeOnly: Boolean = false, onBack: () -
         val editor = selected
         if (editor == null) {
             val libraries = app.libraries.filter {
-                when (tvMediaModeForLibraryType(it.type)) {
-                    MediaMode.Video -> true
-                    MediaMode.Audio -> app.viewing.showAudio
-                    else -> false
-                }
+                tvMediaModeForLibraryType(it.type) != null && (app.viewing.showAudio || !isAudiobookLikeLibraryType(it.type))
             }
             val choices = buildList {
                 add(TvOption(strings["topBar_home"]) { selected = pages.page(null) })

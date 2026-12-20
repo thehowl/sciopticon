@@ -112,6 +112,7 @@ internal class ViewingSettings(
         private set
     var audioDelayMs by mutableStateOf(0)
         private set
+    // The existing device preference now controls Audiobooks independently of Music.
     var showAudio by mutableStateOf(true)
         private set
     private var limitKey = ""

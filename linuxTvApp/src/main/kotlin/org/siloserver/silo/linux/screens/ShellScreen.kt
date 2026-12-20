@@ -144,7 +144,7 @@ import java.time.format.DateTimeFormatter
 
 private sealed interface TopItem {
     data object Search : TopItem
-    data class Tab(val tab: ShellTab, val labelKey: String) : TopItem
+    data class Tab(val tab: ShellTab) : TopItem
     data object Profile : TopItem
 }
 
@@ -195,14 +195,15 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
     val topItems = remember(appState.libraries, appState.viewing.showAudio) {
         buildList {
             add(TopItem.Search)
-            add(TopItem.Tab(ShellTab.Home, "topBar_home"))
-            if (appState.hasMovieLibrary()) add(TopItem.Tab(ShellTab.Movies, "topBar_movies"))
-            if (appState.hasShowLibrary()) add(TopItem.Tab(ShellTab.Shows, "topBar_series"))
+            add(TopItem.Tab(ShellTab.Home))
+            if (appState.hasMovieLibrary()) add(TopItem.Tab(ShellTab.Movies))
+            if (appState.hasShowLibrary()) add(TopItem.Tab(ShellTab.Shows))
+            if (appState.librariesFor(ShellTab.Music).isNotEmpty()) add(TopItem.Tab(ShellTab.Music))
             if (appState.viewing.showAudio && appState.librariesFor(ShellTab.Audio).isNotEmpty()) {
-                add(TopItem.Tab(ShellTab.Audio, "search_filter_audio"))
+                add(TopItem.Tab(ShellTab.Audio))
             }
-            add(TopItem.Tab(ShellTab.ForYou, "topBar_forYou"))
-            add(TopItem.Tab(ShellTab.Calendar, "topBar_calendar"))
+            add(TopItem.Tab(ShellTab.ForYou))
+            add(TopItem.Tab(ShellTab.Calendar))
             add(TopItem.Profile)
         }
     }
@@ -358,6 +359,7 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
                 SciopticonLogo(dimmed = !topFocused)
                 Spacer(Modifier.width(34.dp))
             }
+            val spacedTabs = !appState.serverOffline && topItems.lastIndex < ShellTab.entries.size
             topItems.forEachIndexed { index, item ->
                 if (item is TopItem.Profile) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
@@ -410,7 +412,7 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
                         TopItem.Search -> appState.selectedTab == ShellTab.Search
                         is TopItem.Tab -> appState.selectedTab == item.tab
                     }
-                    val label = strings[if (item is TopItem.Tab) item.labelKey else "topBar_search"]
+                    val label = strings[if (item is TopItem.Tab) item.tab.labelKey else ShellTab.Search.labelKey]
                     TvPillButton(
                         label = label,
                         focused = focused,
@@ -421,9 +423,9 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
                             topIndex = index
                             activateTop(index)
                         },
-                        modifier = if (appState.serverOffline) Modifier else Modifier.padding(horizontal = 3.dp),
+                        modifier = if (spacedTabs) Modifier.padding(horizontal = 3.dp) else Modifier,
                     )
-                    if (!appState.serverOffline) Spacer(Modifier.width(6.dp))
+                    if (spacedTabs) Spacer(Modifier.width(6.dp))
                 }
             }
         }
@@ -433,7 +435,7 @@ fun ShellScreen(appState: SiloAppState, onExit: () -> Unit) {
             ) {
                 when (val tab = appState.selectedTab) {
                     ShellTab.Home -> HomeContent(appState, shellInput)
-                    ShellTab.Movies, ShellTab.Shows, ShellTab.Audio, ShellTab.ForYou -> key(tab, appState.accessRevision, appState.libraries) {
+                    ShellTab.Movies, ShellTab.Shows, ShellTab.Music, ShellTab.Audio, ShellTab.ForYou -> key(tab, appState.accessRevision, appState.libraries) {
                         LibraryContent(appState, tab, shellInput)
                     }
                     ShellTab.Calendar -> CalendarContent(appState, shellInput)
@@ -1401,11 +1403,7 @@ private fun LibraryContent(appState: SiloAppState, tab: ShellTab, shellInput: Sh
                 }
             }
         } else {
-            Text(strings[when (tab) {
-                ShellTab.Movies -> "topBar_movies"
-                ShellTab.Shows -> "topBar_series"
-                else -> "search_filter_audio"
-            }], color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall,
+            Text(strings[tab.labelKey], color = TvColors.OnSurface, style = MaterialTheme.typography.displaySmall,
                 modifier = Modifier.padding(horizontal = 48.dp, vertical = 10.dp))
         }
         val hint = "{PlayPause} " + strings[if (header || empty) "library_collections" else "common_play"]
