@@ -402,9 +402,11 @@ from the movie and series rows, supplies a real video as a local extra
 and checks its still, file ID, start position and focus after playback.
 
 The buffering suite creates its own server. A loopback proxy throttles a
-generated video after startup. The test checks the measured throughput, the
-server's lower HLS stream, the controller prompt and a return to the original
-file. Any learned limit stays on that disposable server.
+generated video after startup. The test checks the delayed loading indicator,
+measured throughput, the server's lower HLS stream, the controller prompt
+and a return to the original file. Any learned limit stays on that disposable
+server. Set `SCIOPTICON_RIG_REMOTE=1` with Python 3.13+ to check that an
+approved phone sees the stall and recovery separately from loading.
 
 The seek preview suite supplies different thumbnail sheets for two discs.
 It measures the playhead, thumbnail and chapter gaps in screenshots, reads

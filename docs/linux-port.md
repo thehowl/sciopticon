@@ -733,6 +733,10 @@ Added desktop platform actuals/sources:
     the profile’s current limit and future changes. Both quality menus open
     on the saved choice. A manual quality pick carries the selected
     stream’s bitrate through track changes and retries. Auto restores the cap.
+    A loading indicator appears after half a second and stays visible for
+    at least half a second. It follows the picture into Up Next. Approved
+    phones receive the same buffering state, even when the decoder reports
+    that it is playing while waiting for data.
     `BufferingQualityController` handles sustained stalls, prompts and undo.
     At normal speed, Auto also checks for dropped frames on original and
     remuxed video up to 60 fps. After five seconds of playback, two

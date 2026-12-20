@@ -40,6 +40,7 @@ internal class RemotePlayer(
     private val sizing: MutableState<VideoSizing>,
     private val onControl: () -> Unit,
     private val isPlaying: () -> Boolean,
+    private val isBuffering: () -> Boolean,
     private val speed: () -> Double,
     private val busy: () -> Boolean,
     private val changing: () -> Boolean,
@@ -63,7 +64,7 @@ internal class RemotePlayer(
         SiloCastPlaybackState(
             contentId = session.contentId, sessionId = session.sessionId, title = session.title, subtitle = session.subtitle,
             isPlaying = !loading && !changing() && isPlaying(), isLoading = loading || changing(),
-            isBuffering = !loading && video.state() == uk.co.caprica.vlcj.player.base.State.BUFFERING,
+            isBuffering = !loading && !changing() && isBuffering(),
             currentTime = positionMs() / 1000.0, duration = durationMs() / 1000.0,
             audioTracks = choices?.audio.orEmpty().map { it.wire("audio") },
             subtitleTracks = choices?.subtitles.orEmpty().map { it.wire("subtitle") },

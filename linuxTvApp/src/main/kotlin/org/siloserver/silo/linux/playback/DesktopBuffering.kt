@@ -1,5 +1,8 @@
 package org.siloserver.silo.linux.playback
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -30,7 +33,9 @@ internal class DesktopBuffering(private val app: SiloAppState, scope: CoroutineS
     private var session: DesktopPlaybackSession? = null
     private var transfers: MediaTransfers? = null
     private var summaryJob: Job? = null
-    private var previous: State? = null
+    private var previous by mutableStateOf<State?>(null)
+    // Both players can still report PLAYING while the media clock is stuck.
+    val waiting get() = previous == State.BUFFERING
     private var outage = false
     private var seeking = false
     private var lastTime = -1L
@@ -140,6 +145,7 @@ internal class DesktopBuffering(private val app: SiloAppState, scope: CoroutineS
 
     fun stop(): Job? {
         controller.onPlaybackStopped()
+        previous = null
         session = null
         transfers = null
         return summaryJob

@@ -20,10 +20,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,6 +71,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -114,6 +118,7 @@ import org.siloserver.silo.linux.playback.VlcFrame
 import org.siloserver.silo.linux.playback.atBrightness
 import org.siloserver.silo.linux.playback.absoluteUrl
 import org.siloserver.silo.linux.playback.downloadedSubtitle
+import org.siloserver.silo.linux.playback.elapsedMs
 import org.siloserver.silo.linux.playback.listenForPlaybackCommands
 import org.siloserver.silo.linux.playback.localAudioSelection
 import org.siloserver.silo.linux.playback.lowerPartyQuality
@@ -131,7 +136,6 @@ import org.siloserver.silo.linux.playback.withPlayingAudio
 import org.siloserver.silo.linux.playback.withServerEvent
 import org.siloserver.silo.linux.ui.BackdropCard
 import org.siloserver.silo.linux.ui.ControllerIcon
-import org.siloserver.silo.linux.ui.LoadingView
 import org.siloserver.silo.linux.ui.MediaGlyph
 import org.siloserver.silo.linux.ui.MediaIcon
 import org.siloserver.silo.linux.ui.PreviewBackdrop
@@ -230,11 +234,16 @@ internal fun PlayerScreen(
     val frame = remember { VlcFrame() }
     DisposableEffect(frame) { onDispose { frame.bitmap.close() } }
     var useNative by remember { mutableStateOf(playerWindow != null) }
+    // The replacement decoder opens during the same wait. Keep both
+    // spinner deadlines outside the decoder's composition.
+    val loading = remember(attempt) { mutableStateOf(true) }
+    val changing = remember(attempt) { mutableStateOf(false) }
+    val spinner = rememberPlayerSpinner(loading.value || changing.value || buffering.waiting)
     // A replacement plan keeps its session; Replay starts a new one.
     key(attempt) {
         PlayerAttempt(
             appState, request, replacement, paused, playerWindow.takeIf { useNative }, listening, starts, canRenew, frame, remote,
-            buffering, sizing, subtitleDelay, sync, finishedEpisode, prompt,
+            buffering, sizing, subtitleDelay, sync, finishedEpisode, prompt, loading, changing, spinner,
             fallback = { session ->
                 useNative = false
                 replacement = session
@@ -300,6 +309,9 @@ private fun PlayerAttempt(
     sync: PlayerSubtitleSync,
     finishedEpisode: MutableState<Boolean>,
     prompt: MutableState<NextPrompt>,
+    loadingState: MutableState<Boolean>,
+    changingState: MutableState<Boolean>,
+    spinner: Boolean,
     fallback: (DesktopPlaybackSession) -> Unit,
     remount: (DesktopPlaybackSession, Boolean, AppRoute.Player) -> Unit,
     restart: (AppRoute.Player, Boolean) -> Unit,
@@ -313,7 +325,7 @@ private fun PlayerAttempt(
     }
     var activeSession by remember { mutableStateOf(replacement) }
     var proxy by remember { mutableStateOf<StreamProxy?>(null) }
-    var loading by remember { mutableStateOf(true) }
+    var loading by loadingState
     LaunchedEffect(loading, sizing.value) {
         if (!loading) (engine as? MpvVideoEngine)?.setSizing(sizing.value)
     }
@@ -476,7 +488,7 @@ private fun PlayerAttempt(
         leavePlayback(end.notice)
     }
 
-    var changing by remember { mutableStateOf(false) }
+    var changing by changingState
     var options by remember { mutableStateOf(false) }
     var resumeAfterMenu by remember { mutableStateOf(false) }
     var pauseAfterRestart by remember { mutableStateOf<Boolean?>(null) }
@@ -1406,7 +1418,8 @@ private fun PlayerAttempt(
         DisposableEffect(remote, session, loading) {
             remote.player = RemotePlayer(
                 remote, engine, session, loading, sizing,
-                isPlaying = { isPlaying }, busy = { options || stopped || shuffling || gesture != null }, changing = { changing },
+                isPlaying = { isPlaying }, isBuffering = { buffering.waiting },
+                busy = { options || stopped || shuffling || gesture != null }, changing = { changing },
                 positionMs = { positionMs + session.itemOffsetMs }, durationMs = { session.itemDurationMs ?: durationMs },
                 delayMs = ::subtitleDelayMs,
                 nextTitle = { next?.title }, toggle = ::togglePlayback, speed = ::videoSpeed,
@@ -1444,7 +1457,7 @@ private fun PlayerAttempt(
         }
         if (loading) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.86f))) {
-                LoadingView("Preparing playback…")
+                if (spinner) PlayerSpinner("Preparing playback…")
             }
         }
         if (error != null) {
@@ -1466,7 +1479,7 @@ private fun PlayerAttempt(
             val previewPart = preview?.let { session.videoParts?.at(it) }
             val previews = rememberPreviews(appState, session, previewPart?.file ?: session.sourceVersion)
             if (changing) {
-                LoadingView(when {
+                if (spinner) PlayerSpinner(when {
                     pauseAfterRestart == null -> "Changing playback…"
                     seekingPart -> "Opening another part…"
                     options -> "Switching versions…"
@@ -1499,6 +1512,7 @@ private fun PlayerAttempt(
                     session = session,
                     engine = engine,
                     frame = frame,
+                    spinner = spinner,
                     ended = ended,
                     prompt = prompt,
                     remainingMs = durationMs - positionMs,
@@ -1543,6 +1557,7 @@ private fun PlayerAttempt(
                 PlayerHud(session, globalMs, session.itemDurationMs ?: durationMs, bufferedMs, videoSpeed(), isPlaying,
                     canHoldSpeed, down, taps, holdDelta, ::togglePlayback) { seekBy(it, tap = true) }
             }
+            if (spinner && !options && !upNext.visible && !ended && !changing && audio == null) PlayerSpinner()
             if (!options && !upNext.visible && !ended && !changing && !pill.isVisible &&
                 remote?.pending == null && notice == null
             ) {
@@ -1662,11 +1677,42 @@ private fun PlayerLayer(owner: Window?, content: @Composable BoxScope.() -> Unit
     }
 }
 
+// Ignore brief waits. Once visible, give the indicator half a second on
+// screen so a stream that recovers just after it appears doesn't flash.
+@Composable
+private fun rememberPlayerSpinner(waiting: Boolean): Boolean {
+    var shownAt by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(waiting) {
+        val start = shownAt
+        if (waiting && start == null) {
+            delay(500)
+            shownAt = elapsedMs()
+        } else if (!waiting && start != null) {
+            delay(start + 500 - elapsedMs())
+            shownAt = null
+        }
+    }
+    return shownAt != null
+}
+
+@Composable
+private fun BoxScope.PlayerSpinner(label: String? = null) {
+    CircularProgressIndicator(color = Color.White, strokeWidth = 4.dp,
+        modifier = Modifier.align(Alignment.Center).size(64.dp)
+            .background(Color.Black.copy(alpha = .55f), CircleShape).padding(10.dp)
+            .semantics { contentDescription = label ?: "Buffering" })
+    if (label != null) {
+        Text(label, Modifier.align(Alignment.Center).offset(y = 58.dp), color = TvColors.SecondaryText,
+            style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
 @Composable
 private fun PlaybackChoices(
     session: DesktopPlaybackSession,
     engine: VideoEngine?,
     frame: VlcFrame,
+    spinner: Boolean,
     ended: Boolean,
     prompt: MutableState<NextPrompt>,
     remainingMs: Long,
@@ -1790,7 +1836,10 @@ private fun PlaybackChoices(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(36.dp)) {
                     if (!ended && engine != null) {
-                        VideoPreview(engine, frame, Modifier.width(cardWidth * 2 + gutter).aspectRatio(16f / 9f))
+                        Box(Modifier.width(cardWidth * 2 + gutter).aspectRatio(16f / 9f)) {
+                            VideoPreview(engine, frame, Modifier.matchParentSize())
+                            if (spinner) PlayerSpinner()
+                        }
                     }
                     PlaybackPreview(heading, next?.label ?: session.subtitle ?: session.title, next, image, ended)
                 }
