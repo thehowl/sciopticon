@@ -22,7 +22,8 @@ def embedded_movie(root):
             f"{i + 1}\n00:00:{i * 2:02},000 --> 00:00:{i * 2 + 2:02},000\n{text}\n\n"
             for i in range(29)
         ))
-    # A red square at the left edge of the video, outside the title-safe area.
+    # A positioned square outside the title-safe area and ordinary ASS
+    # dialogue whose authored style puts it just below the picture center.
     sign = root / "sign.ass"
     sign.write_text(r"""[Script Info]
 ScriptType: v4.00+
@@ -31,9 +32,11 @@ PlayResY: 360
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Edge,Arial,24,&H000000FF,&H00000000,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+Style: Spoken,Arial,24,&H000000FF,&H00000000,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,2,0,0,140,1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 Dialogue: 0,0:00:00.00,0:00:58.00,Edge,,0,0,0,,{\pos(3,170)\p1}m 0 0 l 20 0 20 20 0 20
+Dialogue: 0,0:00:00.00,0:00:58.00,Spoken,,0,0,0,,Hello
 """)
     # The second subtitle has source stream index 4, container ID 5 and mpv sid 2.
     subprocess.run([
@@ -100,6 +103,12 @@ def exercise(base):
         return r > 190 and g < 65 and b < 65
 
     assert choose(3, 3) == position and red_sign("sign")
+    # Moving the entire subtitle plane with sub-pos shifts dialogue, even
+    # though the explicitly positioned sign above stays put.
+    ink = rig.run(["convert", str(rig.shot("dialogue")), "-gravity", "Center", "-crop", "12%x10%+0+55",
+                   "-fx", "r>.75&&g<.3&&b<.3?1:0", "-format", "%[fx:mean]", "info:"])
+    assert float(ink.stdout) > .015, "The HUD moved the authored ASS dialogue"
+    print("PASS the paused controls leave ordinary ASS dialogue at its authored vertical margin")
     mark = len(read_log())
     actions("Up")
     wait_log("playback-menu:Playback:", after=mark)

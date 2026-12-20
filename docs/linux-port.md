@@ -770,8 +770,13 @@ Added desktop platform actuals/sources:
     saved choice. Colors and SDR brightness can also be adjusted directly
     on the row. Brightness changes in 10-point steps from the saved value.
     Both players apply text styles and SDR brightness. The bundled mpv
-    also supports position changes and editing during playback. It lifts
-    bottom captions above the timeline while the controls are visible.
+    also supports position changes and editing during playback. For plain
+    text, **Top** and **Lower third** follow the visible picture, taking
+    account of fitting, cropping and any encoded bars reported by Silo.
+    **Bottom** follows the screen and can use the space below the picture.
+    Captions move clear of the title and timeline when controls appear.
+    Changes to video sizing and display resolution take effect even while
+    paused, without a seek. Styled ASS tracks keep their authored placement.
     Opening the playback menu hides locally rendered captions on mpv.
     Closing it restores the selected track’s cues, including on a paused
     frame. When Silo burns captions into the video, the subtitle menu

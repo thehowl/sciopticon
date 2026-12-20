@@ -9,6 +9,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -18,6 +19,7 @@ import kotlinx.serialization.json.putJsonArray
 import uk.co.caprica.vlcj.player.base.State
 import org.siloserver.silo.linux.platform.packageRoot
 import org.siloserver.silo.model.playback.PlaybackEmbeddedSubtitleV3
+import org.siloserver.silo.model.playback.PlaybackSourceDescriptorV3
 import org.siloserver.silo.model.settings.SubtitleAppearance
 import org.siloserver.silo.model.settings.SubtitlePositionPreset
 import java.awt.Window
@@ -95,6 +97,7 @@ internal val mpvCanToneMap get() = directRendering && mpvExecutable == packageRo
  */
 class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : VideoEngine {
     private var controlsVisible = true
+    private var subtitleSource: PlaybackSourceDescriptorV3? = null
     override val name = "mpv"
     private val windowId = Native.getWindowID(window)
     // Both bundled mpv and Java 21 reject 107-byte socket paths, even
@@ -162,7 +165,7 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
             builder.command().add("--vo=x11")
         }
         if (startPaused) builder.command().add("--pause")
-        if (!audioOnly) style.mpvOptions(controlsVisible).forEach { (key, value) -> builder.command().add("--$key=$value") }
+        if (!audioOnly) style.mpvOptions().forEach { (key, value) -> builder.command().add("--$key=$value") }
         if (mute) builder.command().add("--ao=null")
         builder.environment().remove("WAYLAND_DISPLAY")
         builder.environment()["XDG_SESSION_TYPE"] = "x11"
@@ -180,7 +183,7 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
                     channel = socket
                     val keys = mutableListOf("hwdec-current", "video-out-params/w", "track-list", "aid", "sid",
                         "pause", "paused-for-cache", "time-pos", "duration", "seekable", "audio-delay", "sub-delay")
-                    if (!audioOnly) keys.addAll(listOf("video-out-params/h", "container-fps", "video-format",
+                    if (!audioOnly) keys.addAll(listOf("video-out-params/h", "osd-dimensions", "container-fps", "video-format",
                         "audio-codec-name", "frame-drop-count", "decoder-frame-drop-count", "demuxer-cache-duration"))
                     if (trace) keys.addAll(listOf("speed", "volume"))
                     keys.forEachIndexed { index, key -> command("observe_property", index, key) }
@@ -193,6 +196,7 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
                                     val key = msg.getValue("name").jsonPrimitive.content
                                     val data = msg["data"]
                                     if (data == null) properties.remove(key) else properties[key] = data
+                                    if (key == "osd-dimensions") updateSubtitleMargin()
                                     if (trace && (key == "speed" || key == "volume")) {
                                         System.err.println("[rig] mpv-$key:${value(key)?.toDoubleOrNull()}")
                                     }
@@ -315,10 +319,23 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
         get() = style.position
         set(value) { applySubtitleStyle(style.copy(position = value)) }
 
-    fun positionSubtitles(visible: Boolean) {
-        if (controlsVisible == visible) return
+    @Synchronized
+    fun positionSubtitles(visible: Boolean, source: PlaybackSourceDescriptorV3) {
         controlsVisible = visible
-        command("set", "sub-pos", style.position.mpvPosition(visible))
+        subtitleSource = source
+        updateSubtitleMargin()
+    }
+
+    // Either the UI or mpv can change the layout, even on a paused frame.
+    @Synchronized
+    private fun updateSubtitleMargin() {
+        val source = subtitleSource ?: return
+        val osd = properties["osd-dimensions"] as? JsonObject ?: return
+        fun pixels(key: String) = osd[key]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
+        val height = pixels("h")
+        if (height <= 0) return
+        val margin = style.position.mpvMargin(source, controlsVisible, height, pixels("mt"), pixels("mb"))
+        command("set", "sub-margin-y", margin.toString())
     }
 
     // Keep the track selected so even a paused ASS cue returns without a seek.
@@ -326,9 +343,11 @@ class MpvVideoEngine(window: Window, private var style: SubtitleAppearance) : Vi
         command("set", "sub-visibility", if (visible) "yes" else "no")
     }
 
+    @Synchronized
     fun applySubtitleStyle(appearance: SubtitleAppearance) {
         style = appearance
-        appearance.mpvOptions(controlsVisible).forEach { (key, value) -> command("set", key, value) }
+        appearance.mpvOptions().forEach { (key, value) -> command("set", key, value) }
+        updateSubtitleMargin()
     }
 
     override fun setSubtitleDelay(ms: Long) { command("set_property", "sub-delay", ms / 1000.0) }

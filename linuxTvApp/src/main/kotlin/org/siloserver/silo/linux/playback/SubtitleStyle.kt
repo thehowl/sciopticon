@@ -1,8 +1,10 @@
 package org.siloserver.silo.linux.playback
 
+import org.siloserver.silo.model.playback.PlaybackSourceDescriptorV3
 import org.siloserver.silo.model.settings.SubtitleAppearance
 import org.siloserver.silo.model.settings.SubtitleBackgroundStylePreset
 import org.siloserver.silo.model.settings.SubtitlePositionPreset
+import kotlin.math.roundToInt
 
 private fun String.rgb() = removePrefix("#")
 
@@ -28,14 +30,39 @@ private val SubtitleAppearance.family: String
 private val SubtitleAppearance.outlined: Boolean
     get() = textOutline || backgroundStyle == SubtitleBackgroundStylePreset.Outline
 
-internal fun SubtitlePositionPreset.mpvPosition(controlsVisible: Boolean) = when (this) {
-    SubtitlePositionPreset.Top -> "100"
-    SubtitlePositionPreset.LowerThird -> "77"
-    SubtitlePositionPreset.Bottom -> if (controlsVisible) "77" else "100"
+// mpv expresses text margins in a 720-line window. Keep sub-pos at its
+// default: moving the whole subtitle plane also shifts styled ASS dialogue.
+internal fun SubtitlePositionPreset.mpvMargin(
+    source: PlaybackSourceDescriptorV3,
+    controlsVisible: Boolean,
+    height: Int,
+    top: Int,
+    bottom: Int,
+): Int {
+    // mpv's margins include fitting (positive) or cropping (negative).
+    // Silo's scan describes bars inside the video, before either operation.
+    val video = (height - top - bottom).toDouble()
+    val above = source.letterboxTopFraction
+    val below = source.letterboxBottomFraction
+    val scanned = above >= 0 && below >= 0 && above + below < 1
+    val first = (top + if (scanned) video * above else 0.0).coerceAtLeast(0.0)
+    val last = (height - bottom - if (scanned) video * below else 0.0).coerceAtMost(height.toDouble())
+    val picture = last - first
+    val inset = when (this) {
+        SubtitlePositionPreset.Top -> (first + .06 * picture) / height
+        SubtitlePositionPreset.LowerThird -> (height - last + .18 * picture) / height
+        SubtitlePositionPreset.Bottom -> .06
+    }
+    val clearance = when {
+        !controlsVisible -> 0.0
+        this == SubtitlePositionPreset.Top -> .20
+        else -> .26
+    }
+    return (720 * inset.coerceIn(clearance, .45)).roundToInt()
 }
 
 // Include neutral values too: leaving Top or Shadow must undo the previous setting.
-internal fun SubtitleAppearance.mpvOptions(controlsVisible: Boolean) = mapOf(
+internal fun SubtitleAppearance.mpvOptions() = mapOf(
     "sub-font" to family,
     "sub-font-size" to listOf(26, 32, 38, 48, 58)[fontSize.ordinal].toString(),
     "sub-color" to fontColor.argb(textOpacity),
@@ -50,7 +77,7 @@ internal fun SubtitleAppearance.mpvOptions(controlsVisible: Boolean) = mapOf(
         else -> "0"
     },
     "sub-align-y" to if (position == SubtitlePositionPreset.Top) "top" else "bottom",
-    "sub-pos" to position.mpvPosition(controlsVisible),
+    "sub-use-margins" to "yes",
 )
 
 internal fun SubtitleAppearance.vlcOptions(): List<String> = buildList {

@@ -111,6 +111,7 @@ python3 rig/test_badges.py    # profile isolation and badge placement at 1280×8
 python3 rig/test_buffering.py # throttle video, verify a lower plan and restore
 python3 rig/test_connection.py # automatic test, redirects and four-stream comparison
 python3 rig/test_subtitle_style.py  # saved preferences and rendered subtitle color
+python3 rig/test_caption_position.py  # mpv text placement on widescreen video (Python 3.13+)
 python3 rig/test_subtitle_sync.py   # server timing, live updates and cue changes (Tesseract with English data)
 python3 rig/test_subtitle_ai.py     # translation sources and transcription limits (Tesseract with English data)
 python3 rig/test_subtitle_search.py # provider results and live caption selection (Tesseract with English data)
@@ -445,9 +446,16 @@ overrides leave that display alone. It samples rendered text after a restart.
 Set `SCIOPTICON_RIG_REMOTE=1` to also switch the audio from an approved loopback
 phone and check that changing subtitles keeps the new audio and pause state.
 
-The embedded subtitle suite samples a positioned ASS sign before, during
-and after opening the playback menu. It checks that closing the menu brings
-the sign back on the same paused frame without a seek or decoder restart.
+The caption position suite measures yellow text against the edges of a
+gray picture with and without black bars encoded in the file. It supplies
+the asymmetric bar measurements in Silo's playback plan. An approved phone
+changes the position and stretches the video, then pauses it so the test
+can check clearance above the timeline and below the title.
+
+The embedded subtitle suite checks ordinary ASS dialogue at its authored
+margin and samples a positioned sign before, during and after opening the
+playback menu. Closing the menu must bring the sign back on the same paused
+frame without a seek or decoder restart.
 
 The burn-in suite generates a VobSub track and selects it while paused.
 It samples the picture to verify that the cue appears on the transcoded

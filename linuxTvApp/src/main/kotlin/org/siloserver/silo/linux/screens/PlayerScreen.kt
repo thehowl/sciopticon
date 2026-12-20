@@ -1147,8 +1147,11 @@ private fun PlayerAttempt(
         LaunchedEffect(Unit) { keepScreenAwake() }
     }
 
-    LaunchedEffect(controlsVisible || options) {
-        (engine as? MpvVideoEngine)?.positionSubtitles(controlsVisible || options)
+    val subtitleSource = activeSession?.plan?.source
+    LaunchedEffect(controlsVisible || options, subtitleSource) {
+        if (engine is MpvVideoEngine && subtitleSource != null) {
+            engine.positionSubtitles(controlsVisible || options, subtitleSource)
+        }
     }
 
     LaunchedEffect(isPlaying, controlsTick, loading, showNext, options, gesture) {
