@@ -70,6 +70,7 @@ import org.siloserver.silo.repository.DeviceLoginRepository
 import org.siloserver.silo.repository.PersonalDataRepository
 import org.siloserver.silo.repository.PlaybackRepository
 import org.siloserver.silo.repository.ProfileCommitResult
+import org.siloserver.silo.repository.HiddenLibrariesStore
 import org.siloserver.silo.repository.HomeLayoutChanges
 import org.siloserver.silo.repository.HomeRealtimeCoordinator
 import org.siloserver.silo.repository.ProfileHomeLayoutRepository
@@ -421,6 +422,7 @@ class SiloAppState(
     val calendarRepository: CalendarRepository = koin.get()
     var calendarReturn: CalendarReturn? = null
     val personalDataRepository: PersonalDataRepository = koin.get()
+    private val hiddenLibraries: HiddenLibrariesStore = koin.get()
     val recommendations: RecommendationRepository = koin.get()
     val sectionRepository: SectionRepository = koin.get()
     internal val homeRealtime: HomeRealtimeCoordinator = koin.get()
@@ -761,16 +763,25 @@ class SiloAppState(
         profilesError = null
     }
 
-    fun loadProfiles() {
+    fun loadProfiles(background: Boolean = false) {
+        if (background && profilesLoading) return
         profilesJob?.cancel()
-        profilesLoading = true
-        profilesError = null
+        if (!background) {
+            profilesLoading = true
+            profilesError = null
+        }
         profilesJob = scope.launch {
             val expected = profileRepository.captureIdentityScope()
+            if (background && expected?.profileId == null) return@launch
             val result = profileRepository.householdProfiles()
             if (!profileRepository.identityScopeUnchanged(expected)) return@launch
+            ensureActive()
+            if (background && result !is ApiResult.Success) return@launch
             when (result) {
-                is ApiResult.Success -> onProfilesLoaded(result.data)
+                is ApiResult.Success -> {
+                    onProfilesLoaded(result.data)
+                    if (background) profiles.find { it.id == activeProfile?.id }?.let { activeProfile = it }
+                }
                 is ApiResult.Error -> {
                     profilesLoading = false
                     if (result.isPasswordChangeRequired()) onAuthenticated(passwordChangeRequired = true)
@@ -852,6 +863,21 @@ class SiloAppState(
         }
     }
 
+    internal val browsing get() = when (route) {
+        AppRoute.Shell, AppRoute.Settings, is AppRoute.Notifications, is AppRoute.Detail,
+        is AppRoute.Shelf, is AppRoute.Links, is AppRoute.LibraryOptions, is AppRoute.Requests, AppRoute.HomeRows -> true
+        else -> false
+    }
+
+    internal fun returnedToForeground() {
+        if (activeProfile == null || route is AppRoute.Player) return
+        scope.launch { requestsFeature.refreshAfterReturnToForeground() }
+        if (!browsing) return
+        loadProfiles(background = true)
+        loadLibraries(onReturn = true)
+        viewing.refreshOnReturn()
+    }
+
     internal fun viewerAccessChanged() {
         accessRevision = accessChanges.revision.value
         if (accessRevision != foregroundRevision) {
@@ -868,6 +894,8 @@ class SiloAppState(
         librariesLoading = known.isEmpty()
         librariesJob = scope.launch {
             val checkedAt = accessChanges.connectionTime()
+            // Silo still lists libraries the viewer hid on another device.
+            if (onReturn) hiddenLibraries.refresh()
             val result = if (known.isEmpty() && !onReturn) personalDataRepository.listUserLibraries()
                 else personalDataRepository.recheckUserLibraries(known)
             ensureActive()

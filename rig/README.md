@@ -92,6 +92,7 @@ python3 rig/test_remote_episode.py  # approved phone and reordered episode track
 python3 rig/test_remote_launch.py   # launch from a phone during standby or solo video (Python 3.13+)
 python3 rig/test_speed_hold.py      # temporary 2× and restoration of the previous rate (Python 3.13+)
 python3 rig/test_viewing.py   # marker skips and undo, rewind and preferences
+python3 rig/test_foreground.py  # library visibility, viewing preferences and profile changes on Xvfb
 python3 rig/test_up_next.py   # previews, spoilers and autoplay (Tesseract with English data)
 python3 rig/test_library_rows.py  # profile-specific Home and library rows
 python3 rig/test_legacy_taps.py  # local audiobook skips and explicit import after upgrade
@@ -363,6 +364,10 @@ The viewing suite covers a profile switch, saved and temporary library
 filters, clearing a device override, saved rewind time, cycling intro
 preferences after an undo, early Up Next and resetting playback without
 clearing profile spoiler settings.
+The foreground suite changes library visibility, spoilers and the household
+list on a disposable server while the window is inactive. It checks which
+library stays selected and delays a settings response until after a new
+edit to verify that the viewer's choice survives.
 The series links suite checks where focus lands after seeking over credits,
 playing into them while the next season loads and leaving a replay early.
 The Up Next suite checks both the artwork requests and the displayed

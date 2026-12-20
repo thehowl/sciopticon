@@ -145,6 +145,11 @@ Added desktop platform actuals/sources:
     checks the household again before asking for the primary PIN.
     Settings, Sign out and Exit Sciopticon are always available. Requests
     and Watch Party appear when available.
+    Returning to Sciopticon while browsing refreshes the household list,
+    library visibility and viewing preferences from Silo. The selected
+    library stays selected if another library moves or reappears. The
+    viewing preferences check runs at most once every 30 seconds after
+    a successful read. A new edit takes priority over a pending refresh.
   - Home rows from `HomeViewModel`, with poster rows and 16:9 backdrop/progress
     rows, a preview of the focused item and per-card actions. Home refreshes
     watch status when you return to its tab or switch back to Sciopticon.

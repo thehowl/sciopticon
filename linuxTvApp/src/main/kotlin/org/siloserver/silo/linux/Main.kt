@@ -33,7 +33,6 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import org.koin.core.context.startKoin
 import org.siloserver.silo.di.sharedModules
 import org.siloserver.silo.linux.app.AppRoute
@@ -183,10 +182,7 @@ fun main() {
                     }
 
                     override fun windowActivated(event: WindowEvent) {
-                        if (appState.activeProfile != null && appState.route !is AppRoute.Player) {
-                            appScope.launch { appState.requestsFeature.refreshAfterReturnToForeground() }
-                            if (appState.homeViewModel != null) appState.loadLibraries(onReturn = true)
-                        }
+                        appState.returnedToForeground()
                     }
                 }
                 window.addWindowListener(listener)

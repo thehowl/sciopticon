@@ -41,6 +41,9 @@ import org.siloserver.silo.model.settings.SubtitleBrightness
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.api.OverlayConfigResponse
 import org.siloserver.silo.repository.SettingsRepository
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 internal val LocalSpoilers = compositionLocalOf { EpisodeSpoilerPrefs.NONE }
 internal val LocalShowAdvisoryAge = compositionLocalOf { false }
@@ -67,6 +70,7 @@ internal class ViewingSettings(
     var badges by mutableStateOf<CardOverlayUiState?>(null)
         private set
     private var operation: Job? = null
+    private var lastForegroundRefresh: TimeMark? = null
     // Buttons repeat faster than a settings round trip. Keep the last choice for
     // each control until the previous write has resolved for this viewer.
     private val pendingPlayback = mutableMapOf<String, JsonPrimitive>()
@@ -203,6 +207,7 @@ internal class ViewingSettings(
 
     fun clear() {
         operation?.cancel()
+        lastForegroundRefresh = null
         pendingPlayback.clear()
         localTaps.clear()
         allowProfileSubtitles = false
@@ -292,6 +297,13 @@ internal class ViewingSettings(
     }
 
     fun refresh() = resolve(null, null)
+
+    fun refreshOnReturn() {
+        // As on TV, avoid reloading the full settings contract for every brief focus change.
+        if (operation?.isActive == true || lastForegroundRefresh?.elapsedNow()?.let { it < 30.seconds } == true) return
+        resolve(null, null, background = true)
+    }
+
     fun save(key: String, value: JsonElement?) = resolve(key, value)
 
     val playbackOverrides get() = Keys.PlaybackResetDeviceSettings.filter(::overridden)
@@ -362,6 +374,7 @@ internal class ViewingSettings(
 
     fun saveTitleArt(choice: TitleArtPreference) {
         if (busy || !supports(TitleArtController.KEY)) return
+        operation?.cancel()
         busy = true
         error = null
         operation = app.scope.launch {
@@ -391,15 +404,20 @@ internal class ViewingSettings(
         deviceChanges: Map<String, JsonElement?> = emptyMap(), shareSubtitles: Boolean? = null,
         tapChanges: Map<String, Int> = emptyMap(),
         styleReset: Map<String, JsonElement> = emptyMap(),
+        background: Boolean = false,
     ) {
         if (busy) return
-        busy = true
-        error = null
+        // A foreground recheck never blocks the controls or wins over a later edit.
+        operation?.cancel()
+        if (!background) {
+            busy = true
+            error = null
+        }
         operation = app.scope.launch {
             try {
                 val owner = app.tokenManager.snapshotCurrentScope()
                 if (owner?.profileId == null) {
-                    error = "Choose a profile to change viewing preferences."
+                    if (!background) error = "Choose a profile to change viewing preferences."
                     return@launch
                 }
                 // Opt out of profile writes immediately, even if saving this device's copy fails.
@@ -466,6 +484,10 @@ internal class ViewingSettings(
                 val result = app.settingsApi.effectiveValues(keys + extras, emptyList(), emptyList(), owner)
                 if (!isActive) return@launch
                 if (result is ApiResult.Success) {
+                    if (background) {
+                        lastForegroundRefresh = TimeSource.Monotonic.markNow()
+                        if (values.isEmpty()) error = null
+                    }
                     values = result.data.settings.associateBy { it.key }
                     val presentation = CardPresentation.decodeOrDefault(values[SettingKeys.UI_CARD_PRESENTATION]?.value)
                     if (presentation != cards) {
@@ -527,9 +549,9 @@ internal class ViewingSettings(
                         badges = badgeConfig?.let { CardOverlayUiState(it, values, result.data.revision) }
                         badges?.let { app.trace("badges:enabled=${it.enabled}:preset=${it.prefs.preset.raw}:custom=${it.customLayout}") }
                     } else badges = null
-                } else error = result.displayError("Couldn't load viewing preferences.")
+                } else if (!background) error = result.displayError("Couldn't load viewing preferences.")
             } finally {
-                if (isActive) {
+                if (isActive && !background) {
                     busy = false
                     pendingPlayback.keys.firstOrNull()?.let { next ->
                         save(next, pendingPlayback.remove(next))
